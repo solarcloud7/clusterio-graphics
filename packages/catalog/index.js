@@ -14,9 +14,12 @@ function check(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-function decode(bytes) {
+function decode(bytes, expected) {
   check(Buffer.isBuffer(bytes) && bytes.length >= 24 && bytes.length <= 80 * 1024 ** 2
+    && bytes.toString("ascii", 12, 16) === "IHDR" && bytes.readUInt32BE(8) === 13
     && bytes.readUInt32BE(16) * bytes.readUInt32BE(20) <= maxPixels, "Invalid sheet size");
+  if (expected) check(bytes.readUInt32BE(16) === expected.width && bytes.readUInt32BE(20) === expected.height,
+    "Invalid sheet dimensions");
   return PNG.sync.read(bytes);
 }
 
@@ -67,27 +70,35 @@ export function openLegacy(metadata, png) {
   return reader(entries, [decode(png)], true);
 }
 
-export async function openCatalog(directory, {packId, revision}) {
-  const file = join(directory, "catalog.json");
-  check((await stat(file)).size <= 32 * 1024 ** 2, "Index too large");
-  const index = JSON.parse(await readFile(file, "utf8"));
+// Validate the complete layout before publication or any sheet I/O.
+export function validateIndex(index, {packId, revision}) {
   check(index.schema === 1 && Number.isSafeInteger(packId) && typeof revision === "string"
     && revision && index.packId === packId && index.revision === revision, "Catalog revision mismatch");
   check(Array.isArray(index.entries) && index.entries.length > 0 && Array.isArray(index.sheets)
     && index.sheets.length > 0 && index.sheets.length <= 16, "Invalid catalog");
-  const images = [];
   let pixels = 0;
-  for (const {sha256, width, height} of index.sheets) {
+  for (const {sha256, width, height, bytes} of index.sheets) {
     check(typeof sha256 === "string" && /^[0-9a-f]{64}$/.test(sha256), "Invalid sheet digest");
-    const path = join(directory, sha256 + ".png");
-    check((await stat(path)).size <= 80 * 1024 ** 2, "Sheet too large");
+    check(Number.isSafeInteger(bytes) && bytes >= 24 && bytes <= 80 * 1024 ** 2, "Invalid sheet length");
+    pixels += width * height;
+    check([width, height].every(n => Number.isInteger(n) && n > 0 && n <= 8192)
+      && width * height <= maxPixels && pixels <= 4 * maxPixels, "Invalid catalog dimensions");
+  }
+  reader(index.entries, index.sheets);
+}
+
+export async function openCatalog(directory, scope) {
+  const file = join(directory, "catalog.json");
+  check((await stat(file)).size <= 32 * 1024 ** 2, "Index too large");
+  const index = JSON.parse(await readFile(file, "utf8"));
+  validateIndex(index, scope);
+  const images = [];
+  for (const sheet of index.sheets) {
+    const path = join(directory, sheet.sha256 + ".png");
+    check((await stat(path)).size === sheet.bytes, "Sheet digest or length mismatch");
     const bytes = await readFile(path);
-    check(digest(bytes) === sha256, "Sheet digest mismatch");
-    const image = decode(bytes);
-    pixels += image.width * image.height;
-    check(image.width === width && image.height === height && pixels <= 4 * maxPixels,
-      "Invalid catalog dimensions");
-    images.push(image);
+    check(digest(bytes) === sheet.sha256, "Sheet digest mismatch");
+    images.push(decode(bytes, sheet));
   }
   return reader(index.entries, images);
 }

@@ -18,11 +18,14 @@ async function archive(path, mod) {
   const zip = await promisify(yauzl.open)(path, {lazyEntries: true, autoClose: false, strictFileNames: true});
   try {
     const entries = new Map();
+    let selectedRoot;
     if (zip.entryCount > 100000) throw new Error("Archive index too large");
     await new Promise((ok, fail) => {
       zip.on("error", fail).once("end", ok).on("entry", entry => {
         const [root, ...parts] = entry.fileName.split("/");
         if ((root === mod || (root.startsWith(mod + "_") && /^\d+\.\d+\.\d+$/.test(root.slice(mod.length + 1)))) && entry.fileName.endsWith(".png")) {
+          if (selectedRoot && selectedRoot !== root) return fail(new Error("Multiple mod roots"));
+          selectedRoot = root;
           const key = parts.join("/");
           if (entries.has(key)) return fail(new Error("Ambiguous archive entry"));
           entries.set(key, entry);

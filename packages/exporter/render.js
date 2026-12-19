@@ -53,7 +53,8 @@ export async function render(spec, cap, readTexture) {
       unit = size / (native * scale);
     }
     const side = Math.round(native * scale * unit);
-    const [dx, dy] = layer.shift ?? [0, 0];
+    const shift = layer.shift ?? [0, 0];
+    const [dx, dy] = Array.isArray(shift) ? shift : [shift.x, shift.y];
     if (!Number.isInteger(side) || side < 1 || side > 2048 || !Number.isFinite(dx) || !Number.isFinite(dy)) {
       throw new Error("Invalid layer transform");
     }

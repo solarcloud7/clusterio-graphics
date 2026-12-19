@@ -49,7 +49,7 @@ Before deployment, characterize simple and layered icons, mod archives, duplicat
 
 - Graphics owns pack identity, approved source roots, mod ZIP access, original texture reads, prototype icon rendering, deduplication and catalog validation. Both icon and original texture access are available offline.
 - Blueprint signals use the same catalog as other consumers. An omitted type means item. A virtual signal resolves under `virtual-signal`. Keep item, fluid, recipe and quality identities separate.
-- Factograph and Factorio Blueprint Editor retain blueprint decoding, connections, scene geometry, shadows, and texture transcoding. Their existing Basis pipeline needs an adapter and real render comparisons before switching any inputs. The icon PNG cannot replace a frame sheet.
+- A native blueprint renderer owns blueprint decoding, connections, scene geometry and shadows. Consume original Factorio prototypes and textures directly. Verify clean builds and rendering against game references without any editor dependency or map database.
 - Atlas retains terrain capture, directional entity rendering, connected rails, sprite padding and anchors, and live map state. Identify shared frame geometry with fixtures before moving any rendering logic into Graphics.
 
 The GitHub tracker covers the standalone library and full export in #1 and #2, automation in #3 and #7, and adapters in #4 through #6, #8 and #9.

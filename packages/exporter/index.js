@@ -2,7 +2,7 @@ import {randomUUID} from "node:crypto";
 import {mkdir, rename, rm, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {PNG} from "pngjs";
-import {limits, digest, maxPixels} from "@solarcloud7/graphics-catalog";
+import {limits, digest, maxPixels, validateIndex} from "@solarcloud7/graphics-catalog";
 import {artwork, render} from "./render.js";
 
 export {openSources} from "./sources.js";
@@ -94,11 +94,9 @@ export async function buildCatalog({packId, revision, defines, prototypes, readT
   if (!refs.length) throw new Error("Missing icon artwork for this pack");
   await mkdir(directory, {recursive: true});
   const sheets = await pack(unique.values(), directory, width);
-  if (sheets.length > 16 || sheets.reduce((n, s) => n + s.width * s.height, 0) > 4 * maxPixels) {
-    throw new Error("Packed catalog too large");
-  }
   const entries = refs.map(({tile, ...entry}) => ({...entry, ...tile.pos}));
   const index = {schema: 1, packId, revision, entries, sheets};
+  validateIndex(index, {packId, revision});
   const bytes = Buffer.from(JSON.stringify(index));
   if (bytes.length > 32 * 1024 ** 2) throw new Error("Index too large");
   // Publish the index only when every content-addressed sheet is available.

@@ -15,3 +15,4 @@ export const maxPixels: number;
 export function digest(data: Uint8Array): string;
 export function openCatalog(directory: string, scope: Scope): Promise<Reader>;
 export function openLegacy(metadata: Record<string, LegacyIcon[]>, png: Buffer): Reader;
+export function validateIndex(index: unknown, scope: Scope): void;

@@ -86,10 +86,15 @@ test("a missing starmap falls back to ordinary art, incomplete layers never repl
 test("rejects corrupted sheets and coordinates", async t => {
   const {options, path} = await fixture(t);
   const index = await buildCatalog(options);
+  const valid = JSON.stringify(index);
   index.entries[0].x = -1;
   await writeFile(join(path, "catalog.json"), JSON.stringify(index));
   await assert.rejects(openCatalog(path, scope), /bounds/);
-  await writeFile(join(path, index.sheets[0].sha256 + ".png"), "broken");
+  await writeFile(join(path, "catalog.json"), valid);
+  const sheet = join(path, index.sheets[0].sha256 + ".png");
+  const corrupt = await readFile(sheet);
+  corrupt[corrupt.length - 1] ^= 1;
+  await writeFile(sheet, corrupt);
   await assert.rejects(openCatalog(path, scope), /digest/);
 });
 
@@ -154,4 +159,46 @@ test("legacy and preferred lookups share one signal mapping without sharing revi
   await buildCatalog(options);
   assert.equal((await openCatalog(path, scope)).getSignalIcon(signal).width, 64);
   assert.equal(legacy.getSignalIcon(signal).width, 32);
+});
+
+test("duplicate concrete types cannot publish an unreadable replacement", async t => {
+  const {options, path} = await fixture(t);
+  const original = await buildCatalog(options);
+  options.defines.prototypes.entity.item = 1;
+  await assert.rejects(buildCatalog(options), /Duplicate icon/);
+  assert.deepEqual(JSON.parse(await readFile(join(path, "catalog.json"))), original);
+  assert.ok((await openCatalog(path, scope)).getIcon("item", "sample"));
+});
+
+test("validate the whole manifest before reading any sheet", async t => {
+  const {options, path} = await fixture(t);
+  const index = await buildCatalog(options);
+  await rm(join(path, index.sheets[0].sha256 + ".png"));
+  index.sheets.push({...index.sheets[0], width: 999999});
+  await writeFile(join(path, "catalog.json"), JSON.stringify(index));
+  await assert.rejects(openCatalog(path, scope), /dimensions/);
+});
+
+test("named shift coordinates compose like array coordinates", async t => {
+  const {options, path} = await fixture(t);
+  options.prototypes.item.sample.icons = [{icon: ref},
+    {icon: "__base__/planet.png", scale: 0.0625, shift: {x: 8, y: 0}}];
+  await buildCatalog(options);
+  const icon = (await openCatalog(path, scope)).getIcon("item", "sample");
+  assert.deepEqual(pixel(icon, 0, 0), [240,0,0,255]);
+  assert.deepEqual(pixel(icon, 48, 32), [0,0,200,255]);
+});
+
+test("an archive with two versions cannot mix artwork across mod revisions", async t => {
+  const {path} = await fixture(t);
+  const archive = new ZipFile();
+  const body = buffer(archive.outputStream);
+  archive.addBuffer(red, "demo_1.0.0/a.png");
+  archive.addBuffer(blue, "demo_2.0.0/b.png");
+  archive.end();
+  const zip = join(path, "demo.zip");
+  await writeFile(zip, await body);
+  const source = openSources({demo: zip});
+  t.after(() => source.close());
+  await assert.rejects(source.readTexture("__demo__/a.png"), /Multiple mod roots/);
 });
