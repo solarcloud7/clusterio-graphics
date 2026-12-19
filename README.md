@@ -1,12 +1,8 @@
 # Clusterio Graphics
 
-Build all available prototype icons once per Factorio mod pack. Use the same offline Node library for Chat Relay, Atlas, Surface Export and blueprint tools.
+Export Factorio prototype icons to PNG sheets and look them up by type and name. The Node library also reads original textures from installed game directories and mod archives.
 
-[Design](docs/graphics.md) · [Full-pack comparison](docs/review.md) · [Integration tracker](https://github.com/solarcloud7/clusterio-graphics/issues)
-
-## Status
-
-The offline exporter and shared reader are available in this workspace. The [Clusterio host and controller plugin](https://github.com/solarcloud7/clusterio-graphics/issues/3) and consumer integrations are planned. No change to Clusterio core is needed. Neither package has been published.
+[Choosing artwork by consumer](docs/graphics.md) · [Measurements](docs/review.md)
 
 ## Run the tests
 
@@ -42,7 +38,7 @@ Use exported `defines.json` and `prototypes.json` from the same Clusterio revisi
 pnpm export-pack .local/pack.json .local/catalog
 ```
 
-Give each pack its own directory and run one writer at a time. The exporter builds every category listed in the [design](docs/graphics.md), skips prototypes without an icon definition, and falls back to ordinary icons if starmap art is absent. A required missing layer fails the build. Only a complete job replaces `catalog.json`. Older content-addressed PNGs remain for active readers.
+Give each pack its own directory and run one writer at a time. The exporter builds every category listed in the [category table](docs/graphics.md), skips prototypes without an icon definition, and falls back to ordinary icons if starmap art is absent. A required missing layer fails the build. Only a complete job replaces `catalog.json`. Older content-addressed PNGs remain for active readers.
 
 ## Shared APIs
 
@@ -62,6 +58,8 @@ Each result is `{ width, height, png }` or `undefined`. A reader rejects mismatc
 For offline renderers that need an original PNG, import `openSources` from `@solarcloud7/graphics-exporter/sources`. Pass an operator-defined map of absolute mod roots. Restrict requests to references from the selected prototype set and close the source after the build.
 
 ```js
+import { openSources } from "@solarcloud7/graphics-exporter/sources";
+
 const sources = openSources(roots);
 try {
   const texture = await sources.readTexture(prototype.filename);
@@ -71,4 +69,4 @@ try {
 }
 ```
 
-This preserves the full texture. The icon catalog contains reduced tiles. Atlas and Factograph continue to own frame selection, placement, shadows and compositing. No game artwork is distributed with this project.
+This preserves the full texture. The icon catalog contains reduced tiles. Renderers control frame selection, placement, shadows and compositing. No game artwork is distributed with this project.

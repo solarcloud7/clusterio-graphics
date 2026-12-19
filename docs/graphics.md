@@ -1,55 +1,29 @@
-# Clusterio Graphics
+# Choosing artwork for a consumer
 
-**Decision** — Build an optional, independent plugin. Enabling it exports all available prototype icons in one job for each configured mod pack. No Clusterio changes, upstream request, or dependency on Atlas. Keep the standard 32 px export intact.
+Use the catalog for a single icon. Read a source PNG when the renderer needs animation frames, orientation or shadows.
 
-[Full-pack measurements](review.md)
+## What each consumer needs
 
-## What gets exported
+These examples show where the shared APIs fit in existing code. The [offline example](../README.md#shared-apis) runs independently of those applications.
 
-The nine-category benchmark adds 20,256.7 KB per pack. Together with the matching 32 px sheet the PNGs total 24,064.1 KB. This excludes the index, Atlas terrain, directional sprites and prior revisions. Separate copies on the host and controller would each use disk space.
-
-| Category | Maximum side |
-| --- | ---: |
-| Items, fluids, recipes, virtual signals, quality, entities | 64 px |
-| Technologies and achievements | 128 px |
-| Space locations, including planets | 128 px |
-
-Use the starmap source for locations when available, then the ordinary icon. Respect smaller source artwork and render layered definitions with their shifts, scales, tint and alpha. Render once per distinct source and composition. Store the real bounds, concrete type and source identity in the index. Expose one logical catalog even if a large mod pack needs multiple PNGs. No asset generation on first lookup.
-
-## Reuse across repositories
-
-| Existing work | What to adapt | Boundary |
+| Consumer | Input and output | Why use Graphics here? |
 | --- | --- | --- |
-| Clusterio Docker · `docs/asset-export.md` and `tests/spritesheet-pixels.cjs` | Reuse a host with the client volume and an existing export. Add a blank-sheet smoke check. | Require matching game and mod versions. Other hosts may remain headless. |
-| Atlas · `tools/sprites/extract-game-art.mjs` and `tools/sprites/build-movers-sheet.mjs` | Resolve prototype artwork, identify the leading image in an icon strip, check missing files and validate packing. | Use a safe file and mod archive reader. Keep Docker tooling and map-specific padding out of the plugin. |
-| Atlas · `tools/sprites/catalog/open.mjs` | Pair the index and PNG with a revision and validate their dimensions together. | Atlas keeps its own keys, scale, anchors, draw order, directional sprites, terrain, rails and live state. |
-| Chat Relay · `lib/exportedIcons.ts`, `lib/iconTiles.ts` and `controller.ts` | Adapt validated PNG reads, cached lookups, mod-pack change detection and pixel digests. | Preserve the old 32 px path and digest. Include actual dimensions for new tiles. Quality overlays, Discord uploads and emoji approval stay in Chat Relay. |
-| Surface Export · `shared/icon-pack.ts` and `web/icons.tsx` | Reuse pack selection for unscoped previews and typed UI lookups. | Instance-bound reads require the exact pack revision. Never substitute an unrelated pack for missing art. |
+| [Chat Relay emoji sync](https://github.com/PHIDIAS0303/chat_relay/blob/main/lib/iconTiles.ts) | `getIcon("item", "iron-plate")` returns the item PNG and its dimensions. A separate `getIcon("quality", "legendary")` supplies badge art. | Discord can receive more detail from the original artwork. Chat Relay keeps the badge placement, upload size, emoji approvals and Discord IDs. |
+| [Atlas mover catalog](https://github.com/solarcloud7/clusterio-atlas/blob/d778e48f4a24f356c8bde33049cc218a43100c56/tools/sprites/build-movers-sheet.mjs#L280-L309) | `getIcon("spider-vehicle", "spidertron")` supplies a 64 × 64 tile. Atlas adds a one-pixel border and sets the anchor to (33, 33). | Graphics extracts the main frame from the 120 × 64 strip once. Atlas can pack its 66 × 66 marker offline without opening the client files or changing map coordinates. |
+| [Surface Export gateway view](https://github.com/solarcloud7/clusterio-surface-export/blob/main/docker/seed-data/external_plugins/surface_export/web/icons.tsx) | After selecting the instance’s pack, the controller can return the PNG from `getIcon("planet", "nauvis")` for the destination. | The browser needs only the selected planet. It can retain a fixed display size and avoid decoding the entire catalog. |
+| Blueprint signal list | `getSignalIcon({type: "virtual", name: "signal-A"})` resolves a virtual signal. Omitting the type selects an item. | A signal, fluid and item with the same name resolve separately. The renderer can use the same lookup for blueprint labels and filters. |
+| Blueprint and Atlas entity rendering | `readTexture(layer.filename)` returns the complete PNG identified by a prototype layer. The renderer uses the layer’s frame size, direction and offset to select pixels. | Both renderers can read installed mods and ZIPs through one resolver, preserving original frame geometry. Placement, rail connectivity, shadows and world state stay with the renderer. |
 
-## Deployment and API
+## Why build the full catalog?
 
-1. An operator designates a graphics-capable host. The controller detects a changed export, coalesces duplicate events and requests a complete build. Also check current packs on startup and allow an explicit rebuild. Keep the host job independent of starting or stopping a game.
-2. Use the pack’s exported prototypes and the exact matching host graphics and mod archives. Verify source availability before rendering. Restrict file reads to known roots and named mod entries. Limit dimensions and decoded memory. The benchmark used Clusterio test helpers. Production should use a supported renderer owned by the plugin.
-3. Transfer completed sheets and index through a plugin-owned authenticated channel. Check revision, hashes and bounds before atomic publication. Discard stale results. Keep a valid same-revision catalog on a failed rebuild and report missing artwork. Remove unreferenced revisions after active readers finish.
-4. Provide a small shared reader usable by both the controller and offline Atlas tools. Bind it to a pack and revision before calling `getIcon("planet", "nauvis")`. Return the actual dimensions and image or a missing result. Consumer integrations are optional. A disabled provider, mismatch or missing tile uses the consumer’s existing behavior.
-5. Build everything once. Consumers may read only the tiles they need. An export never registers Discord emojis automatically or forces a browser to download every sheet.
+A single export shares identical pixels across all nine categories. The [measured pack](review.md) had 2,398 references and 1,643 distinct tiles. The reader verifies the pack ID, revision, bounds and sheet hashes at open time. Reuse that reader across lookups to avoid decoding the sheets for every request.
 
-## First integrations and acceptance checks
+| Icon category | Maximum side | Reason |
+| --- | ---: | --- |
+| Items, fluids, recipes, virtual signals, entities and quality | 64 px | Retain the common inventory frame without enlarging small originals. |
+| Technologies and achievements | 128 px | Keep fine details for larger notification artwork. |
+| Planets and other space locations | 128 px | Reduce starmap artwork once for previews. Use the ordinary icon if the starmap is missing. |
 
-- **Chat Relay** — Use the optional catalog during icon sync and for previews. Verify an unchanged legacy pack produces the same registry entries. Make new art visible in the existing review step before any external changes.
-- **Atlas** — Start with `spidertron|icon` during the offline movers build. The current Atlas catalog crops a 64 px icon from a 120 × 64 source and adds a transparent one-pixel border. Preserve the 66 × 66 output and centered (33, 33) anchor. With Graphics absent or mismatched, keep Atlas’s current source. Live map requests continue to use the built catalog.
-- **Local evidence** — In the nine-category sample, the closest 64 px tile matched the Atlas Spidertron crop’s alpha at all 4,096 pixels. The 138 differing visible pixels varied by at most one RGB level. The installed client’s Spidertron artwork also matched the alpha and stayed within one level. The sample comparison used pixels, so the integration test must additionally verify the pack and named lookup.
-- **Surface Export** — Later, use higher-detail planet icons in gateway views while retaining fixed UI dimensions and the current metadata fallback.
+## Picking the right pack
 
-Before deployment, characterize simple and layered icons, mod archives, duplicate names across packs, missing client graphics, stale and interrupted builds, invalid sheet bounds, headless fallback and concurrent consumers. Verify the standard export remains unchanged with Graphics enabled and disabled. Use synthetic fixtures in CI and keep full client artwork local.
-
-## Shared extraction and blueprint ownership
-
-[Atlas migration #8](https://github.com/solarcloud7/clusterio-graphics/issues/8) and [blueprint integration #9](https://github.com/solarcloud7/clusterio-graphics/issues/9) share the same source resolution and icon catalog. Keep the Node APIs independent of a live Clusterio controller. Move one consumer at a time and compare existing output before removing its earlier path.
-
-- Graphics owns pack identity, approved source roots, mod ZIP access, original texture reads, prototype icon rendering, deduplication and catalog validation. Both icon and original texture access are available offline.
-- Blueprint signals use the same catalog as other consumers. An omitted type means item. A virtual signal resolves under `virtual-signal`. Keep item, fluid, recipe and quality identities separate.
-- A native blueprint renderer owns blueprint decoding, connections, scene geometry and shadows. Consume original Factorio prototypes and textures directly. Verify clean builds and rendering against game references without any editor dependency or map database.
-- Atlas retains terrain capture, directional entity rendering, connected rails, sprite padding and anchors, and live map state. Identify shared frame geometry with fixtures before moving any rendering logic into Graphics.
-
-The GitHub tracker covers the standalone library and full export in #1 and #2, automation in #3 and #7, and adapters in #4 through #6, #8 and #9.
+Bind each reader to the exact revision of its mod pack. Two packs can use the same prototype name for different images. If the catalog is missing or mismatched, use the consumer’s existing artwork for that pack. The [reader](../packages/catalog/index.js) also exposes `openLegacy` for Clusterio metadata and its corresponding PNG.

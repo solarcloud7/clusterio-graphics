@@ -1,6 +1,6 @@
 # Clusterio icon export review
 
-[Standalone Graphics plugin plan](graphics.md)
+[Choosing artwork by consumer](graphics.md)
 
 ## First independent exporter run
 
