@@ -4,7 +4,9 @@ import {transfer} from "./transfer.js";
 import {runWorker} from "./util.js";
 
 // A single render slot per controller. A newer revision invalidates an in-flight job.
-export function createQueue({getPack, hostId, connected, root, staticDir, send, warn, build = transfer, onPublish}) {
+export function createQueue({getPack, getOverrides, hostId, connected, root, staticDir, send, warn,
+  build = transfer, onPublish}) {
+  const describe = id => describePack(getPack(id), getOverrides?.());
   const deferred = new Set();
   const published = new Map();
   const states = new Map(), waiting = new Map();
@@ -17,7 +19,7 @@ export function createQueue({getPack, hostId, connected, root, staticDir, send, 
     const previous = status(id);
     const host = hostId();
     let spec, error;
-    try { spec = describePack(getPack(id)); } catch (e) { error = e.message; }
+    try { spec = describe(id); } catch (e) { error = e.message; }
     const revision = spec?.revision ?? "";
     const key = host + ":" + revision;
     const blocked = error || (!spec ? "No exported prototypes" :
@@ -52,7 +54,7 @@ export function createQueue({getPack, hostId, connected, root, staticDir, send, 
       const {state, spec, host} = job;
       const directory = join(root, String(id));
       const current = () => !stopped && states.get(id) === state && hostId() === host
-        && describePack(getPack(id))?.revision === spec.revision;
+        && describe(id)?.revision === spec.revision;
       function publish(fingerprint, finished = true) {
         if (!current()) return;
         const previous = published.get(id);
@@ -104,7 +106,7 @@ export function createQueue({getPack, hostId, connected, root, staticDir, send, 
     const snapshot = published.get(id);
     if (!snapshot || !Number.isSafeInteger(hostId())) return undefined;
     try {
-      if (describePack(getPack(id))?.revision === snapshot.revision) return snapshot;
+      if (describe(id)?.revision === snapshot.revision) return snapshot;
     } catch { /* Malformed exports have no usable revision. */ }
   }
   function invalidate(snapshot) {

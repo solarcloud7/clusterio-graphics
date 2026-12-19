@@ -5,7 +5,7 @@ import {mkdir, mkdtemp, readFile, rename, rm, writeFile} from "node:fs/promises"
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {setTimeout as sleep} from "node:timers/promises";
-import {Address, Link, VirtualConnector, registerPluginMessages} from "@clusterio/lib";
+import {Address, Link, ModPack, VirtualConnector, registerPluginMessages} from "@clusterio/lib";
 import {openCatalog} from "@solarcloud7/graphics-catalog";
 import {PNG} from "pngjs";
 import {GraphicsTransfer, GraphicsCommand, plugin, chunkSize} from "../index.js";
@@ -178,15 +178,155 @@ function startController(t, {pack, dir, params}) {
     "shutdown"].map(k => [k, {attach: (_, fn) => { listeners[k] = fn; }}]));
   let handle;
   const connections = new Map();
+  const fields = {"graphics.host_id": 4, "controller.database_directory": dir, "graphics.pack_overrides": {}};
   const controller = {hooks, modPacks: new Map([[7, pack]]), wsServer: {hostConnections: connections},
-    config: {get: field => field === "graphics.host_id" ? 4 : dir},
+    config: {get: field => fields[field]},
     handle: (cls, fn) => { assert.equal(cls, GraphicsCommand); handle = fn; },
     sendTo: (_, req) => params.send(req)};
   const warnings = [];
   const queue = setupController({controller, plugin, logger: {warn: msg => warnings.push(msg)}}, dir);
   t.after(listeners.shutdown);
-  return {queue, controller, listeners, handle, connections, warnings};
+  return {queue, controller, listeners, handle, connections, warnings, fields};
 }
+
+async function legacyEnvironment(t) {
+  const env = await environment(t);
+  await buildFixture(env.dir);
+  const archive = await readFile(join(env.dir, "sample_1.0.0.zip"));
+  const prototypes = JSON.stringify({item: {sample: {icon: "__sample__/plate.png"}}});
+  const assets = {...env.pack.exportManifest.assets, prototypes: "prototypes." + sha1(prototypes) + ".json"};
+  await writeFile(join(env.dir, assets.prototypes), prototypes);
+  const exportedAt = "2026-10-01T12:00:00.000Z";
+  const pack = ModPack.fromJSON({
+    id: 7, factorio_version: "2.0", mods: [{name: "sample", version: "1.0.0", enabled: true}],
+    export_manifest: {assets, exportedAt},
+  });
+  const pin = {factorioVersion: "2.0", game, ...assets, exportedAt, builtins: ["base"],
+    mods: {sample: {version: "1.0.0", sha1: sha1(archive)}}};
+  return {...env, pack, pin};
+}
+
+test("legacy input pins bind one export and cannot replace concrete versions or existing checksums", async t => {
+  const {pack, pin} = await legacyEnvironment(t);
+  const describe = value => describePack(pack, {7: value});
+  const original = structuredClone(pack.toJSON());
+  const originalPin = structuredClone(pin);
+  assert.equal(pack.mods.get("base").version, "2.0.0");
+  assert.throws(() => describePack(pack), /full Factorio/);
+  assert.throws(() => describePack(pack, {8: pin}), /full Factorio/);
+  const resolved = describe(pin);
+  assert.equal(resolved.game, game);
+  assert.deepEqual(resolved.mods, [{name: "base", version: game, sha1: undefined},
+    {name: "sample", ...pin.mods.sample}]);
+  assert.deepEqual(structuredClone(pack.toJSON()), original);
+  assert.deepEqual(pin, originalPin);
+  for (const change of [
+    {factorioVersion: "2.1"}, {game: "2.1"}, {game: [game]}, {defines: "stale"},
+    {prototypes: "stale"}, {exportedAt: "stale"}, {builtins: ["base", "base"]},
+    {builtins: ["quality"]}, {builtins: ["base", "quality"]}, {mods: {}},
+    {mods: {other: pin.mods.sample}}, {mods: {sample: {...pin.mods.sample, version: "1.0.1"}}},
+    {mods: {sample: {...pin.mods.sample, sha1: "wrong"}}}, {extra: true},
+  ]) assert.throws(() => describe({...pin, ...change}), /override|pin/);
+  assert.notEqual(describe({...pin, game: "2.1.26"}).revision, resolved.revision);
+  const newExport = "2026-10-02T12:00:00.000Z";
+  pack.exportManifest.exportedAt = newExport;
+  assert.throws(() => describe(pin), /export/);
+  assert.notEqual(describe({...pin, exportedAt: newExport}).revision, resolved.revision);
+  pack.exportManifest.exportedAt = pin.exportedAt;
+  pack.mods.get("sample").sha1 = pin.mods.sample.sha1;
+  assert.equal(describe(pin).revision, resolved.revision);
+  pack.mods.get("sample").sha1 = sha1("conflict");
+  assert.throws(() => describe(pin), /conflicting/);
+  delete pack.mods.get("sample").sha1;
+  pack.mods.get("base").version = "2.0.1";
+  assert.throws(() => describe(pin), /built-in/);
+  pack.factorioVersion = "2.0.1";
+  assert.throws(() => describe({...pin, factorioVersion: "2.0.1"}), /partial/);
+});
+
+test("only a verified implicit 2.1 recycler can supplement a 2.0 pack with no recycler record", async t => {
+  const {pack, pin, dir, params} = await legacyEnvironment(t);
+  assert.equal(pack.mods.has("recycler"), false);
+  const prototypes = JSON.stringify({item: {recycled: {icon: "__recycler__/test.png"}}});
+  pin.prototypes = pack.exportManifest.assets.prototypes = "prototypes." + sha1(prototypes) + ".json";
+  await writeFile(join(dir, pin.prototypes), prototypes);
+  const ordinary = describePack(pack, {7: pin});
+  assert.equal(ordinary.mods.some(m => m.name === "recycler"), false);
+  const verified = {...pin, builtins: ["recycler", "base"]};
+  const describe = override => describePack(pack, {7: override});
+  const spec = describe(verified);
+  assert.notEqual(spec.revision, ordinary.revision);
+  assert.equal(spec.mods.find(m => m.name === "recycler").version, game);
+  assert.equal(pack.mods.has("recycler"), false);
+  assert.throws(() => describe({...verified, game: "2.2.0"}), /override/);
+  assert.throws(() => describe({...verified, builtins: ["base", "recycler", "recycler"]}), /override/);
+  for (const name of ["quality", "other"]) {
+    assert.throws(() => describe({...verified, builtins: ["base", name]}), /override/);
+  }
+  pack.mods.set("recycler", {name: "recycler", enabled: false, version: "2.0.0"});
+  assert.throws(() => describe(verified), /override/);
+  pack.mods.delete("recycler");
+  await assert.rejects(resolveRoots(spec, dir, dir), /ENOENT/);
+  await mkdir(join(dir, "recycler"));
+  const info = join(dir, "recycler", "info.json");
+  await writeFile(info, JSON.stringify({name: "recycler", version: "2.1.24"}));
+  await assert.rejects(resolveRoots(spec, dir, dir), /version mismatch/);
+  await writeFile(info, JSON.stringify({name: "recycler", version: game}));
+  await writeFile(join(dir, "recycler", "test.png"), await readFile(join(dir, "base", "test.png")));
+  await transfer({...params, spec});
+  const reader = await openCatalog(params.directory, spec);
+  assert.equal(reader.getIcon("item", "recycled").width, 64);
+});
+
+test("verified legacy ZIPs cross the host link and config changes revoke cached readers and jobs", async t => {
+  const env = await legacyEnvironment(t);
+  const {pin, pack} = env;
+  const {queue, controller, listeners, connections, fields} = startController(t, env);
+  connections.set(4, {});
+  const events = [];
+  queue.onCatalogPublished(snapshot => events.push(snapshot));
+  const set = async value => {
+    fields["graphics.pack_overrides"] = value ? {7: value} : {};
+    await listeners.controllerConfigFieldChanged("graphics.pack_overrides");
+  };
+  assert.equal(queue.status(7).state, "unavailable");
+  await set(pin);
+  await waitFor(() => queue.status(7).state === "ready");
+  const first = queue.catalog(7);
+  const reader = await queue.openReader(first);
+  assert.equal(reader.getPixels("item", "sample").data[0], 40);
+  assert.equal(pack.factorioVersion, "2.0");
+  assert.equal(pack.mods.get("sample").sha1, undefined);
+  await set({...pin, mods: {sample: {...pin.mods.sample, sha1: sha1("wrong archive")}}});
+  assert.equal(reader.getIcon("item", "sample"), undefined);
+  assert.notEqual(queue.status(7).revision, first.revision);
+  await waitFor(() => queue.status(7).state === "failed");
+  assert.match(queue.status(7).detail, /checksum mismatch/);
+  await set({...pin, game: "2.1.26"});
+  await waitFor(() => queue.status(7).state === "failed");
+  assert.match(queue.status(7).detail, /version mismatch/);
+  assert.equal(queue.catalog(7), undefined);
+  await set(pin);
+  await waitFor(() => queue.status(7).state === "ready");
+  const restored = await queue.openReader(queue.catalog(7));
+  await set(undefined);
+  assert.equal(queue.status(7).state, "unavailable");
+  assert.equal(restored.getIcon("item", "sample"), undefined);
+
+  const send = controller.sendTo;
+  let released = false;
+  controller.sendTo = async (address, request) => {
+    const response = await send(address, request);
+    if (request.action === "read") await set(undefined);
+    if (request.action === "release") released = true;
+    return response;
+  };
+  pack.exportManifest.exportedAt = "2026-10-03T12:00:00.000Z";
+  await set({...pin, exportedAt: pack.exportManifest.exportedAt});
+  await waitFor(() => released);
+  assert.equal(queue.catalog(7), undefined);
+  assert.deepEqual(events, [first, first]);
+});
 
 test("startup defers offline hosts, resumes on connect and reuses a verified revision", async t => {
   const env = await environment(t);

@@ -21,6 +21,7 @@ export function setupController({controller, plugin, logger}, staticDir) {
   }
   const queue = createQueue({
     getPack: id => controller.modPacks.get(id), hostId,
+    getOverrides: () => controller.config.get("graphics.pack_overrides"),
     connected: id => controller.wsServer.hostConnections.has(id),
     root,
     staticDir,
@@ -36,7 +37,7 @@ export function setupController({controller, plugin, logger}, staticDir) {
   const {hooks} = controller;
   hooks.modPacksUpdated.attach(plugin.name, async packs => refresh(packs));
   hooks.controllerConfigFieldChanged.attach(plugin.name, async field => {
-    if (field === "graphics.host_id") refresh();
+    if (field === "graphics.host_id" || field === "graphics.pack_overrides") refresh();
   });
   hooks.hostConnectionEvent.attach(plugin.name, async (connection, event) => {
     if (connection.id === hostId() && ["connect", "resume"].includes(event)) refresh();
