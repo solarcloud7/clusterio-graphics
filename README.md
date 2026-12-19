@@ -2,7 +2,7 @@
 
 Export Factorio prototype icons to PNG sheets and look them up by type and name. The Node library also reads original textures from installed game directories and mod archives.
 
-[Choosing artwork by consumer](docs/graphics.md) · [Measurements](docs/review.md)
+[Clusterio setup](docs/clusterio.md) · [Choosing artwork by consumer](docs/graphics.md) · [Measurements](docs/review.md)
 
 ## Run the tests
 
