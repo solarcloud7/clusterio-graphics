@@ -22,20 +22,22 @@ Rebuild queues work and returns the current state. Repeat status until the state
 ## Use a catalog in another controller plugin
 
 ```js
-import { openCatalog } from "@solarcloud7/graphics-catalog";
-
-const graphics = await context.plugins.waitFor("graphics");
-const snapshot = graphics?.catalog(packId);
-if (snapshot) {
-  const reader = await openCatalog(snapshot.directory, snapshot);
-  const icon = reader.getIcon("planet", "nauvis");
+const graphics = context.plugins.checkEnabled("graphics")
+  ? await context.plugins.waitFor("graphics") : undefined;
+const snapshot = graphics?.catalog?.(packId);
+if (snapshot && graphics.openReader) {
+  const reader = await graphics.openReader(snapshot).catch(() => undefined);
+  const planet = reader?.getIcon("planet", "nauvis");
+  // Send only the selected PNG and dimensions to the view.
 }
 ```
 
-Scope any cached reader to the pack and revision. Invalidate it on pack updates. If the catalog is absent or fails to open during a revision change, use the consumer’s ordinary lookup for that pack.
+Cache by pack, revision and fingerprint. Use the same pack’s ordinary lookup when Graphics or a tile is unavailable. See the [Chat Relay contract](chat-relay.md) for publication events, reader lifetime and local integration tests.
 
 ## Operations
 
-Each job uses Clusterio’s authenticated controller-to-host messages in chunks of up to 196.6 KB. The controller sends only the two export inputs and a pack descriptor. The host verifies those files and the selected mod archives, builds in a temporary directory, then returns the index and PNGs. Worker threads keep PNG processing off the main event loop. The controller verifies the staged files and rechecks the current revision before switching the index.
+Each job uses Clusterio’s authenticated controller-to-host messages in chunks of up to 196.6 KB. The controller sends only the two export inputs and a pack descriptor. The host verifies those files and the selected mod archives, builds in a temporary directory, then returns the index and PNGs. Workers render and verify the staged catalog. The controller rechecks the current revision before switching the index.
+
+On a cold `openReader`, a worker validates and decodes the files and transfers ownership of the RGBA buffers to the controller. The provider serializes cold opens and keeps one reader warm across packs. Each catalog is limited to 16 sheets and 67,108,864 pixels in total (256 MiB of RGBA). Budget separately for worker scratch space, the index and readers still held by consumers. The standalone `openCatalog` API decodes on its calling thread.
 
 Allow space for a staged build and older PNGs still in use by readers. Old content-addressed PNGs remain until manually retired. The worker timeout is ten minutes. Input files are limited to 268,435.5 KB each. The controller processes one build at a time.

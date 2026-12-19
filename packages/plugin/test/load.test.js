@@ -28,6 +28,12 @@ test("Clusterio discovers host, controller and ctl entries with opt-in configura
   for (const [type, context] of Object.entries(contexts)) {
     const result = await lib.PluginLoader.load({type, logger, installed: infos, load: infos, context});
     assert.equal(result.loaded.size, 1);
+    if (type === "controller") {
+      const api = result.loaded.get(infos[0]);
+      assert.equal(api.catalog(42), undefined);
+      assert.equal(typeof api.onCatalogPublished(() => {}), "function");
+      await assert.rejects(api.openReader(undefined), /Stale/);
+    }
   }
   assert.equal(typeof handlers.get(GraphicsTransfer), "function");
   assert.equal(GraphicsCommand.permission, "graphics.manage");

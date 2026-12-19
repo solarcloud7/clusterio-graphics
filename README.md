@@ -2,7 +2,7 @@
 
 Export Factorio prototype icons to PNG sheets and look them up by type and name. The Node library also reads original textures from installed game directories and mod archives.
 
-[Clusterio setup](docs/clusterio.md) · [Choosing artwork by consumer](docs/graphics.md) · [Measurements](docs/review.md)
+[Clusterio setup](docs/clusterio.md) · [Choosing artwork by consumer](docs/graphics.md) · [Chat Relay contract](docs/chat-relay.md) · [Measurements](docs/review.md)
 
 ## Run the tests
 
@@ -51,9 +51,13 @@ const icons = await openCatalog(".local/catalog", {
 const planet = icons.getIcon("planet", "nauvis");
 const marker = icons.getIcon("spider-vehicle", "spidertron");
 const signal = icons.getSignalIcon({ type: "virtual", name: "signal-A" });
+const locations = [...icons.listIcons("space-location")];
+const pixels = icons.getPixels("item", "iron-plate");
 ```
 
-Each result is `{ width, height, png }` or `undefined`. A reader rejects mismatched packs, revisions, corrupt hashes and invalid geometry. Consumers can use `openLegacy(metadata, pngBuffer)` for the same pack’s existing 32 px assets when detail is unavailable. The reader loads the sheets at open time. Reuse it for the lifetime of the revision.
+`getIcon` and `getSignalIcon` return `{ width, height, png }`. `getPixels` returns a fresh RGBA buffer in `{ width, height, data }`. Missing tiles return `undefined`. `listIcons` enumerates concrete `{type, name}` pairs in a category without encoding tiles.
+
+The reader rejects mismatched packs, revisions, corrupt hashes and invalid geometry. Pass an optional `fingerprint` in the scope to require a specific index. Reuse the decoded reader until the publication changes. Consumers can use `openLegacy(metadata, pngBuffer)` for the same pack’s existing 32 px assets.
 
 For offline renderers that need an original PNG, import `openSources` from `@solarcloud7/graphics-exporter/sources`. Pass an operator-defined map of absolute mod roots. Restrict requests to references from the selected prototype set and close the source after the build.
 
