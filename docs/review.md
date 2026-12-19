@@ -1,0 +1,47 @@
+# Clusterio icon export review
+
+[Standalone Graphics plugin plan](graphics.md)
+
+## Total spritesheet cost per pack
+
+**24,064.1 KB with all nine categories enabled**, including the unchanged 32 px sheet. That is 6.32× the storage of the equivalent 32 px export. The optional sheet accounts for 20,256.7 KB. The existing web UI would still fetch only the 32 px sheet.
+
+| Pack coverage | 32 px PNG alone | Optional PNG added | Total PNGs with both | Increase |
+| --- | ---: | ---: | ---: | ---: |
+| Installed export, 8 categories | 3,536.1 KB | 17,019.2 KB | **20,555.3 KB** | +481.3% |
+| Same pack including achievements, 9 categories | 3,807.4 KB | 20,256.7 KB | **24,064.1 KB** | +532.0% |
+
+These are measured file sizes from a local rendering experiment using Factorio 2.1.25 and a modded Space Age pack. The installed sheet has 2,308 icon references. Its reconstruction matched the original PNG byte for byte. The second row includes 90 achievement icons from the same prototype data on both sides. Each row compares identical coverage. The nine-category result is a local benchmark for the optional Graphics plugin.
+
+All sizes use decimal KB. Totals cover complete PNG files only and exclude metadata, transport overhead and Discord uploads. Results depend on the mod pack, packing layout and encoder.
+
+### Decoded pixel memory
+
+| Pack coverage | 32 px sheet | Optional sheet | Both decoded |
+| --- | ---: | ---: | ---: |
+| 8 categories | 6,815.7 KB | 44,236.8 KB | **51,052.5 KB** |
+| 9 categories | 7,209.0 KB | 50,528.3 KB | **57,737.2 KB** |
+
+Calculated as width × height × 4 for RGBA pixels, divided by 1,000. Actual peak memory will also include the decoder, caches and any working buffers. Disk size and decoded memory are separate costs.
+
+### Full-pack measurement method
+
+1. Read the installed Clusterio metadata, prototypes and PNG. Reuse the host’s simple and layered icon loaders with Factorio 2.1.25 client graphics and matching mod artwork. Four gateway icons required the archived 0.7.11 graphics because those paths are absent from the installed 0.8.3 mod.
+2. Reproduce the existing 1,024 × 1,664 PNG with the same row growth and compositing order. Check all 2,308 references, their 1,664 tile positions and exact PNG equality. Add the 90 achievements from the pack’s prototype data for the 1,024 × 1,760 comparison baseline.
+3. Render one additional sheet with the caps in the [plugin plan](graphics.md). Use starmap sources where available, clamp sizes to the base artwork, reuse simple icons by source and size, and compose layered icons individually. Pack like-sized tiles together in rows on a 2,048 px wide canvas. Encode with the host’s Jimp PNG encoder. No icons failed to load.
+4. Measure the resulting 2,048 × 5,400 and 2,048 × 6,168 PNGs on disk. The nine-category optional sheet has 403 tiles at 128 px, 1,346 at 64 px, three at 56 px and one at 32 px. The PNG totals above include row padding. Keep full mod-pack exports local.
+
+## Planet examples at Discord upload size
+
+The original comparison images remain local.
+
+These samples illustrate how the choice of artwork affects detail. All three rows display 128 × 128 output. The current pipeline enlarges 32 px tiles with nearest neighbor and encodes with pngjs. The other rows use Sharp with Lanczos3 for the visual comparison. The full-pack benchmark above uses the Clusterio host renderer.
+
+| Five-planet sample | PNG file size |
+| --- | ---: |
+| 32 px current sheet | 14.0 KB |
+| 64 px ordinary artwork | 49.8 KB |
+| 128 px proposed detail | 169.3 KB |
+| 512 px starmap source | 2,589.2 KB |
+
+Each strip contains the same five planets without padding. The proposed 128 px strip is 93.5% smaller than the full starmap source strip. For the individual [Discord emoji uploads](https://docs.discord.com/developers/resources/emoji#create-guild-emoji), the five 128 px examples range from 36.1 KB to 42.9 KB each. Subsequent messages reference the emoji ID. These samples are separate from the full-pack totals.
