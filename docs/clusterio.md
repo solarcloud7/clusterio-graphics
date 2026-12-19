@@ -10,6 +10,8 @@ Use one graphics-capable host to generate catalogs for exported mod packs. The c
 4. Set `graphics.host_id` on the controller to the numeric Clusterio host ID. Clear it to disable builds. The controller queues exported packs on startup, host reconnection and pack changes. Packs need the standard exported defines and prototype data.
 5. Grant operators the `graphics.manage` permission to check status or request an explicit rebuild.
 
+For containers, install and build inside the target platform so Sharp can load its native dependencies. Keep the workspace links intact. If using local tarballs, build first and pack `packages/catalog`, `packages/exporter` and `packages/plugin` from the same commit. Install all three together. The plugin tarball includes the built `dist/web` manifest and assets but depends on the two private libraries. Leave client files, mod ZIPs and exports outside the packages.
+
 ## Check a pack
 
 ```sh

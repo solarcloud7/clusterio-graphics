@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "main": "index.js",
+  "files": [
+    "*.js",
+    "!vite.config.js",
+    "dist/web"
+  ],
   "keywords": [
     "clusterio-plugin"
   ],
