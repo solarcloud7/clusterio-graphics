@@ -2,7 +2,29 @@
 
 [Standalone Graphics plugin plan](graphics.md)
 
-## Total spritesheet cost per pack
+## First independent exporter run
+
+The offline Graphics implementation produced **18,742.4 KB** of supplemental PNG data and a **465.0 KB** index. The original installed sheet plus this supplemental sheet total **22,278.6 KB** before the index. The installed baseline omits achievements. The nine-category comparison below uses a reconstructed baseline for equivalent coverage.
+
+The named lookup test found all 2,308 existing references and 90 achievements. Pixel deduplication reduced 2,398 entries to 1,643 distinct tiles on a single 2,048 × 5,400 sheet. The original host-based experiment below used a different renderer and deduplication scheme, so the sizes are separate measurements.
+
+| Category | References |
+| --- | ---: |
+| Items | 400 |
+| Fluids | 41 |
+| Recipes | 532 |
+| Virtual signals | 157 |
+| Entities | 853 |
+| Quality | 6 |
+| Technologies | 303 |
+| Achievements | 90 |
+| Space locations | 16 |
+
+The current Atlas movers catalog supplied a 64 × 64 Spidertron reference inside a one-pixel guard. Looking up `spider-vehicle/spidertron` in the new catalog matched every alpha value. The 73 visible pixels with differing RGB values were within one level per channel. This checks one map marker. Blueprint rendering and whole-map parity remain unverified.
+
+The local test used archived gateway graphics matching the original snapshot. The pack ID and revision were isolated test identifiers. The test did not change the running cluster.
+
+## Earlier sizing experiment
 
 **24,064.1 KB with all nine categories enabled**, including the unchanged 32 px sheet. That is 6.32× the storage of the equivalent 32 px export. The optional sheet accounts for 20,256.7 KB. The existing web UI would still fetch only the 32 px sheet.
 

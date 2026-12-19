@@ -42,3 +42,14 @@ Use the starmap source for locations when available, then the ordinary icon. Res
 - **Surface Export** — Later, use higher-detail planet icons in gateway views while retaining fixed UI dimensions and the current metadata fallback.
 
 Before deployment, characterize simple and layered icons, mod archives, duplicate names across packs, missing client graphics, stale and interrupted builds, invalid sheet bounds, headless fallback and concurrent consumers. Verify the standard export remains unchanged with Graphics enabled and disabled. Use synthetic fixtures in CI and keep full client artwork local.
+
+## Shared extraction and blueprint ownership
+
+[Atlas migration #8](https://github.com/solarcloud7/clusterio-graphics/issues/8) and [blueprint integration #9](https://github.com/solarcloud7/clusterio-graphics/issues/9) share the same source resolution and icon catalog. Keep the Node APIs independent of a live Clusterio controller. Move one consumer at a time and compare existing output before removing its earlier path.
+
+- Graphics owns pack identity, approved source roots, mod ZIP access, original texture reads, prototype icon rendering, deduplication and catalog validation. Both icon and original texture access are available offline.
+- Blueprint signals use the same catalog as other consumers. An omitted type means item. A virtual signal resolves under `virtual-signal`. Keep item, fluid, recipe and quality identities separate.
+- Factograph and Factorio Blueprint Editor retain blueprint decoding, connections, scene geometry, shadows, and texture transcoding. Their existing Basis pipeline needs an adapter and real render comparisons before switching any inputs. The icon PNG cannot replace a frame sheet.
+- Atlas retains terrain capture, directional entity rendering, connected rails, sprite padding and anchors, and live map state. Identify shared frame geometry with fixtures before moving any rendering logic into Graphics.
+
+The GitHub tracker covers the standalone library and full export in #1 and #2, automation in #3 and #7, and adapters in #4 through #6, #8 and #9.
