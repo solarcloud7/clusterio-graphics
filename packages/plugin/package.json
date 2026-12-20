@@ -1,0 +1,31 @@
+{
+  "name": "@solarcloud7/clusterio-graphics",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "files": [
+    "*.js",
+    "!vite.config.js",
+    "dist/web"
+  ],
+  "keywords": [
+    "clusterio-plugin"
+  ],
+  "peerDependencies": {
+    "@clusterio/lib": "^2.1.2"
+  },
+  "devDependencies": {
+    "@clusterio/lib": "2.1.2",
+    "@clusterio/web_ui": "2.1.2",
+    "vite": "^8.3.4"
+  },
+  "dependencies": {
+    "@solarcloud7/graphics-catalog": "workspace:*",
+    "@solarcloud7/graphics-exporter": "workspace:*",
+    "@sinclair/typebox": "^0.34.52"
+  },
+  "scripts": {
+    "build": "vite build"
+  }
+}

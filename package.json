@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test test/*.test.js packages/plugin/test/*.test.js",
     "export-pack": "node packages/exporter/cli.js"
   },
   "devDependencies": {
