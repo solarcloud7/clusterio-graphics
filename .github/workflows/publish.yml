@@ -1,0 +1,218 @@
+name: Publish Graphics libraries
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  schedule:
+    - cron: '9,24,39,54 * * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tested tag such as v0.1.0 (leave blank only for check-publisher)
+        type: string
+      artifact_id:
+        description: Optional artifact ID from the successful tag CI run
+        type: string
+      operation:
+        description: Perform one step after checking both public versions
+        type: choice
+        options: [status, check-publisher, stage-catalog, stage-exporter, finalize]
+        default: status
+      no_pending:
+        description: I checked npm Staged Packages and there is no pending stage for the selected package and version
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: graphics-npm
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || vars.GRAPHICS_PUBLISH }}
+  ARTIFACT_ID: ${{ inputs.artifact_id }}
+  OPERATION: ${{ inputs.operation || 'auto' }}
+
+jobs:
+  rehearsal:
+    if: >-
+      github.repository == 'solarcloud7/clusterio-graphics' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.operation == 'check-publisher'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      artifact_id: ${{ steps.pair.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run release:prepare
+      - id: pair
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: rehearsal-${{ github.run_attempt }}
+          path: dist/release/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  check-publisher:
+    needs: rehearsal
+    environment: npm-publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - *node
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.rehearsal.outputs.artifact_id }}
+          merge-multiple: true
+          path: rehearsal
+      - name: Require positive npm OIDC exchanges for both packages
+        shell: bash
+        run: |
+          failed=0
+          for pkg in catalog exporter; do
+            if npm stage publish "./rehearsal/$pkg.tgz" --ignore-scripts --access=public --provenance=false \
+              --dry-run --force --tag rehearsal --loglevel verbose 2>&1 |
+              grep -F 'oidc Successfully retrieved and set token' >/dev/null; then
+              echo "npm accepted the $pkg identity."
+            else
+              echo "::error::No confirmed npm OIDC exchange for $pkg."
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+  source:
+    if: >-
+      github.repository == 'solarcloud7/clusterio-graphics' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.operation != 'check-publisher' && inputs.tag != '') ||
+       (startsWith(vars.GRAPHICS_PUBLISH, 'v') &&
+        (github.event_name == 'schedule' ||
+         (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.head_branch == vars.GRAPHICS_PUBLISH &&
+          github.event.workflow_run.head_repository.full_name == github.repository))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_id: ${{ steps.source.outputs.run_id }}
+      artifact_id: ${{ steps.source.outputs.artifact_id }}
+      sha: ${{ steps.source.outputs.sha }}
+      object: ${{ steps.source.outputs.object }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: ci
+      - *node
+      - name: Verify the tag, commit, CI run and artifact identity
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/publish.mjs source
+
+  plan:
+    if: needs.source.outputs.artifact_id != ''
+    needs: source
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    outputs:
+      operation: ${{ steps.plan.outputs.operation }}
+      label: ${{ steps.plan.outputs.label }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci
+      - *node
+      - &download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.source.outputs.run_id }}
+          artifact-ids: ${{ needs.source.outputs.artifact_id }}
+          merge-multiple: true
+          path: dist/release
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NO_PENDING: ${{ inputs.no_pending }}
+        run: node ci/publish.mjs plan
+
+  # Unique label creation is atomic. A failed or ambiguous npm submission leaves
+  # the claim in place until a maintainer has inspected Staged Packages.
+  reserve:
+    if: startsWith(needs.plan.outputs.operation, 'stage-') && github.run_attempt == 1
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Reserve one attempt for the package and version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABEL: ${{ needs.plan.outputs.label }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name="$LABEL" \
+            -f color=0969da -f description="Reserved by Actions run $GITHUB_RUN_ID before npm staging"
+
+  stage:
+    if: needs.reserve.result == 'success' && github.run_attempt == 1
+    needs: [source, plan, reserve]
+    environment: npm-publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - *checkout
+      - *node
+      - *download
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_OBJECT: ${{ needs.source.outputs.object }}
+          PLANNED: ${{ needs.plan.outputs.operation }}
+        run: node ci/publish.mjs stage
+
+  finalize:
+    if: needs.plan.outputs.operation == 'finalize'
+    needs: [source, plan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - *checkout
+      - *node
+      - *download
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PLANNED: ${{ needs.plan.outputs.operation }}
+          TAG_SHA: ${{ needs.source.outputs.sha }}
+          TAG_OBJECT: ${{ needs.source.outputs.object }}
+        run: node ci/publish.mjs finalize

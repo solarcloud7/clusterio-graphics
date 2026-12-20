@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {copyFile, mkdir, mkdtemp, readFile, rm, stat} from "node:fs/promises";
+import {copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {pathToFileURL} from "node:url";
+import {libraries, normalizeGzip, saveTested} from "./release.mjs";
 
 const workspace = await mkdtemp(join(tmpdir(), "graphics-package-"));
-const packages = ["catalog", "exporter", "plugin"];
+const packages = [...libraries, "plugin"];
 const json = async path => JSON.parse(await readFile(path, "utf8"));
 
 function pnpm(cwd, args, stdio = "inherit") {
@@ -29,6 +30,7 @@ try {
     const {name, version} = await json(path);
     versions.set(name, version);
   }
+  for (const file of ["package.json", "packages/plugin/package.json"]) assert.equal((await json(file)).private, true);
   pnpm(workspace, ["install", "--offline", "--frozen-lockfile", "--ignore-scripts"]);
 
   for (const pkg of packages) {
@@ -38,10 +40,11 @@ try {
     const {files} = JSON.parse(pnpm(dir, ["pack", "--json", "--out", archive], "pipe"));
     assert.ok(files.some(file => file.path === "package.json"), `Missing manifest in ${pkg}`);
     for (const {path} of files) {
-      const runtime = /^(package\.json|[\w-]+\.(js|d\.ts))$/.test(path);
+      const runtime = /^(README\.md|package\.json|[\w-]+\.(js|d\.ts))$/.test(path);
       const web = pkg === "plugin" && /^dist\/web\/(manifest\.json|static\/[\w-]+\.js(\.map)?)$/.test(path);
       assert.ok(runtime || web, `Unexpected file in ${pkg}: ${path}`);
     }
+    if (libraries.includes(pkg)) await writeFile(archive, normalizeGzip(await readFile(archive)));
     execFileSync("tar", ["-xzf", archive, "--strip-components=1", "-C", dest]);
     const source = await json(join(dir, "package.json"));
     const packed = await json(join(dest, "package.json"));
@@ -66,6 +69,9 @@ try {
     "test/fixtures/chat-relay-v1.json", "test/fixtures/open-chat-relay.mjs"]) await copy(path);
   execFileSync(process.execPath, ["--test", "test/chat-relay.test.js", "packages/plugin/test/load.test.js"],
     {cwd: workspace, stdio: "inherit"});
+  const tag = process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME
+    : "v" + versions.get("@solarcloud7/graphics-catalog");
+  await saveTested(workspace, tag);
 } finally {
   await rm(workspace, {recursive: true, force: true});
 }

@@ -2,7 +2,15 @@
   "name": "@solarcloud7/graphics-exporter",
   "type": "module",
   "version": "0.1.0",
-  "private": true,
+  "description": "Build Factorio icon catalogs and read original textures from game directories and mod ZIPs.",
+  "engines": {"node": ">=24"},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/solarcloud7/clusterio-graphics.git",
+    "directory": "packages/exporter"
+  },
+  "publishConfig": {"access": "public", "registry": "https://registry.npmjs.org/"},
+  "files": ["README.md", "cli.js", "index.js", "render.js", "sources.d.ts", "sources.js"],
   "exports": {
     ".": "./index.js",
     "./sources": "./sources.js"
