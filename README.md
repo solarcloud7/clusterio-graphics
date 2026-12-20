@@ -4,14 +4,21 @@ Export Factorio prototype icons to PNG sheets and look them up by type and name.
 
 [Clusterio setup](docs/clusterio.md) · [Choosing artwork by consumer](docs/graphics.md) · [Chat Relay contract](docs/chat-relay.md) · [Measurements](docs/review.md)
 
-## Run the tests
+## Run the CI checks
 
-Use Node 24 and pnpm 11.25.0 from the repository root. Fixtures are generated in temporary directories. These tests require no Factorio installation, Docker, database or network after installation.
+The [CI workflow](.github/workflows/ci.yml) runs on pull requests, pushes to `main` and manual dispatch. To reproduce it, use Node 24.22.3, pnpm 11.25.0 and `tar` from the repository root. The syntax command uses Bash.
 
 ```sh
 pnpm install --frozen-lockfile
+git ls-files -z -- '*.js' '*.mjs' | xargs -0 -n1 node --check
 pnpm test
+pnpm run test:package
 ```
+
+- **test** checks JavaScript syntax, the shared core, catalog and exporter, Clusterio transport and the generated [Chat Relay fixture](docs/chat-relay.md). The fixture must regenerate byte for byte.
+- **package** builds the web bundle and packs the catalog, exporter and plugin. It checks the tarball contents and dependency versions, then loads the web bundle and runs Clusterio discovery and fixture tests against the unpacked files in a temporary workspace.
+
+Both jobs use generated artwork and the frozen lockfile. After installation the checks run offline, without another checkout, Factorio, Docker or live services. The package check discards the temporary tarballs.
 
 ## Export an entire mod pack
 

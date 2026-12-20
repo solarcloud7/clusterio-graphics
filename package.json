@@ -8,6 +8,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js packages/plugin/test/*.test.js",
+    "test:package": "pnpm --filter @solarcloud7/clusterio-graphics build && node ci/package.mjs",
     "export-pack": "node packages/exporter/cli.js"
   },
   "devDependencies": {
