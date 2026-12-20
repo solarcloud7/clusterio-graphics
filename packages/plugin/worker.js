@@ -1,15 +1,20 @@
 import {workerData, parentPort} from "node:worker_threads";
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
-import {openCatalog} from "@solarcloud7/graphics-catalog";
-import {buildCatalog, openSources} from "@solarcloud7/graphics-exporter";
+import {loadCatalog} from "@solarcloud7/graphics-catalog/internal";
 import {checkHash, resolveRoots, inputFiles} from "./pack.js";
 
 // PNG processing is synchronous in several places. Keep it off the Clusterio event loop.
-const {directory, spec, dataDir, modsDir, verify} = workerData;
-if (verify) {
-  await openCatalog(directory, spec);
+const {directory, spec, dataDir, modsDir, verify, openReader} = workerData;
+if (verify || openReader) {
+  const catalog = await loadCatalog(directory, spec);
+  if (openReader) {
+    parentPort.postMessage(catalog, catalog.images.map(image => image.data.buffer));
+  } else {
+    parentPort.postMessage({fingerprint: catalog.fingerprint});
+  }
 } else {
+  const {buildCatalog, openSources} = await import("@solarcloud7/graphics-exporter");
   const sources = openSources(await resolveRoots(spec, dataDir, modsDir));
   try {
     const input = {};
@@ -22,5 +27,5 @@ if (verify) {
   } finally {
     await sources.close();
   }
+  parentPort.postMessage({built: true});
 }
-parentPort.postMessage("done");

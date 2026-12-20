@@ -51,6 +51,11 @@ export const plugin = {
       type: "number", optional: true, title: "Graphics host ID",
       description: "Use a host with the matching full client and mods. Clear to disable builds.",
     },
+    "graphics.pack_overrides": {
+      type: "object", initialValue: {}, access: ["controller", "control"],
+      title: "Verified legacy pack inputs",
+      description: "Pin a verified export, exact client version and enabled mods by pack ID. See docs/clusterio.md.",
+    },
   },
   hostConfigFields: {
     "graphics.data_directory": {

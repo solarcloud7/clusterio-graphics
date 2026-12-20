@@ -17,7 +17,7 @@ async function publish(directory, filename, bytes) {
   }
 }
 
-async function pack(tiles, directory, width) {
+async function pack(tiles, directory, width, maxHeight) {
   const sheets = [];
   const ordered = [...tiles].sort((a, b) => b.image.height - a.image.height);
   let x = 0, y = 0, row = 0, batch = [];
@@ -41,7 +41,7 @@ async function pack(tiles, directory, width) {
       y += row;
       row = 0;
     }
-    if ((y + size) * width > maxPixels || y + size > 8192) await flush();
+    if ((y + size) * width > maxPixels || y + size > maxHeight) await flush();
     row = size;
     tile.pos = {sheet: sheets.length, x, y, size};
     x += size;
@@ -51,9 +51,12 @@ async function pack(tiles, directory, width) {
   return sheets;
 }
 
-export async function buildCatalog({packId, revision, defines, prototypes, readTexture, directory, width = 2048}) {
+export async function buildCatalog({packId, revision, defines, prototypes, readTexture, directory,
+  width = 2048, maxHeight = 8192}) {
   if (!Number.isSafeInteger(packId) || typeof revision !== "string" || !revision
-    || !Number.isInteger(width) || width < 128 || width > 8192) throw new Error("Invalid build parameters");
+    || ![width, maxHeight].every(n => Number.isInteger(n) && n >= 128 && n <= 8192)) {
+    throw new Error("Invalid build parameters");
+  }
   const rendered = new Map(), unique = new Map(), refs = [];
   let pixels = 0;
   async function resolve(spec, cap) {
@@ -93,7 +96,7 @@ export async function buildCatalog({packId, revision, defines, prototypes, readT
   }
   if (!refs.length) throw new Error("Missing icon artwork for this pack");
   await mkdir(directory, {recursive: true});
-  const sheets = await pack(unique.values(), directory, width);
+  const sheets = await pack(unique.values(), directory, width, maxHeight);
   const entries = refs.map(({tile, ...entry}) => ({...entry, ...tile.pos}));
   const index = {schema: 1, packId, revision, entries, sheets};
   validateIndex(index, {packId, revision});

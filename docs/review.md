@@ -24,6 +24,32 @@ The current Atlas movers catalog supplied a 64 × 64 Spidertron reference inside
 
 The local test used archived gateway graphics matching the original snapshot. The pack ID and revision were isolated test identifiers. The test did not change the running cluster.
 
+### Reading a full inventory
+
+Local probes found 64 px iron plate, legendary quality and Spidertron, and 128 px Nauvis and mining productivity in place of their 32 px tiles. A 128 px achievement was available only in the new export. Some mod icons retained their 56 px source size.
+
+On Node 24.22.3, opening the existing local catalog with the standalone reader took 311 ms. The 2,048 × 5,400 sheet alone occupies 44,236.8 KB decoded as RGBA. For all 2,398 entries, the raw crop matched every byte of the decoded named PNG, including transparent pixels.
+
+| Operation on an open offline reader | Three full passes (ms) | Median (ms) |
+| --- | --- | ---: |
+| `getPixels(type, name)` | 26, 14, 27 | 26 |
+| `PNG.sync.read(getIcon(type, name).png)` | 1,471, 1,418, 1,382 | 1,418 |
+
+These local timings exclude enumeration, controller freshness checks, consumer hashing, overlays and Discord. Use the raw copy when reviewing many tiles and encode PNGs only when needed. See the [consumer contract](chat-relay.md) for the fixture and fallback checks.
+
+### Opening a controller reader
+
+Three local Windows runs used Node 24.22.3 and a temporary copy of the 2,398-entry transport catalog. Each run started a fresh Graphics controller plugin with a simulated offline host, waited for startup verification, then called `openReader(snapshot)` twice. A 4 ms interval ran from 12 ms before each call until 12 ms after it returned. The table reports median elapsed time and the longest gap between timer callbacks across the three runs.
+
+| Controller path | Median open | Longest timer gap |
+| --- | ---: | ---: |
+| Original cold open | 312.1 ms | 308.9 ms |
+| Original repeat open | 305.5 ms | 298.7 ms |
+| Worker cold open | 365.3 ms | 16.6 ms |
+| Cached repeat open | 0.7 ms | 15.7 ms |
+
+The timer’s longest gap during an idle sample was 17.6 ms on this machine. Starting a worker added latency to the first request while allowing the controller to keep processing events. Repeat opens reused the same reader after file checks. These figures exclude plugin startup, builds, transfer and Chat Relay processing. CI checks which thread decodes the PNGs and whether readers are reused, without timing thresholds.
+
 ## Earlier sizing experiment
 
 **24,064.1 KB with all nine categories enabled**, including the unchanged 32 px sheet. That is 6.32× the storage of the equivalent 32 px export. The optional sheet accounts for 20,256.7 KB. The existing web UI would still fetch only the 32 px sheet.

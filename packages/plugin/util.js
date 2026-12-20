@@ -9,13 +9,13 @@ export function runWorker(workerData) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./worker.js", import.meta.url), {workerData, execArgv: []});
     const timeout = setTimeout(() => worker.terminate(), 10 * 60_000);
-    let done = false;
-    worker.once("message", msg => { done = msg === "done"; });
+    let result;
+    worker.once("message", msg => { result = msg; });
     worker.once("error", reject);
     worker.once("exit", code => {
       clearTimeout(timeout);
-      if (code || !done) reject(new Error("Graphics worker stopped before completion"));
-      else resolve();
+      if (code || !result) reject(new Error("Graphics worker stopped before completion"));
+      else resolve(result);
     });
   });
 }

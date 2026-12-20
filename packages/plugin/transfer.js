@@ -7,7 +7,7 @@ import {GraphicsTransfer, chunkSize} from "./index.js";
 import {inputFiles} from "./pack.js";
 import {readChunk, runWorker, inputLimit, indexLimit} from "./util.js";
 
-export async function transfer({spec, directory, staticDir, send, current}) {
+export async function transfer({spec, directory, staticDir, send, current, publish}) {
   const job = randomUUID();
   async function rpc(request) {
     let timer;
@@ -69,7 +69,7 @@ export async function transfer({spec, directory, staticDir, send, current}) {
     for (const sheet of index.sheets) {
       await download(sheet.sha256 + ".png", sheet.bytes);
     }
-    await runWorker({verify: true, directory: stage, spec});
+    const {fingerprint} = await runWorker({verify: true, directory: stage, spec});
     for (const sheet of index.sheets) {
       check();
       const file = sheet.sha256 + ".png";
@@ -78,6 +78,7 @@ export async function transfer({spec, directory, staticDir, send, current}) {
     // No await between the final freshness test and the atomic index switch.
     check();
     renameSync(join(stage, "catalog.json"), join(directory, "catalog.json"));
+    publish?.(fingerprint);
   } finally {
     await rm(stage, {force: true, recursive: true});
     if (started) await rpc(new GraphicsTransfer({job, action: "release"})).catch(() => {});

@@ -13,6 +13,11 @@ test("Clusterio discovers host, controller and ctl entries with opt-in configura
   const controllerConfig = new lib.ControllerConfig("controller");
   const hostConfig = new lib.HostConfig("host");
   assert.equal(controllerConfig.get("graphics.host_id"), null);
+  assert.deepEqual(controllerConfig.get("graphics.pack_overrides"), {});
+  controllerConfig.set("graphics.pack_overrides", '{"7":{"game":"2.1.25"}}');
+  assert.deepEqual(controllerConfig.get("graphics.pack_overrides"), {"7": {game: "2.1.25"}});
+  controllerConfig.setProp("graphics.pack_overrides", "7", undefined);
+  assert.deepEqual(controllerConfig.get("graphics.pack_overrides"), {});
   assert.equal(hostConfig.get("graphics.data_directory"), null);
   const handlers = new Map(), hooks = {};
   for (const name of ["hostConnectionEvent", "modPacksUpdated", "shutdown", "controllerConfigFieldChanged", "addCommands"]) {
@@ -28,6 +33,12 @@ test("Clusterio discovers host, controller and ctl entries with opt-in configura
   for (const [type, context] of Object.entries(contexts)) {
     const result = await lib.PluginLoader.load({type, logger, installed: infos, load: infos, context});
     assert.equal(result.loaded.size, 1);
+    if (type === "controller") {
+      const api = result.loaded.get(infos[0]);
+      assert.equal(api.catalog(42), undefined);
+      assert.equal(typeof api.onCatalogPublished(() => {}), "function");
+      await assert.rejects(api.openReader(undefined), /Stale/);
+    }
   }
   assert.equal(typeof handlers.get(GraphicsTransfer), "function");
   assert.equal(GraphicsCommand.permission, "graphics.manage");
