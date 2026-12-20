@@ -2,7 +2,7 @@ import {randomUUID} from "node:crypto";
 import {mkdir, rename, rm, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {PNG} from "pngjs";
-import {limits, digest, maxPixels, validateIndex} from "@solarcloud7/graphics-catalog";
+import {limits, digest, maxPixels, pixelDigestV1, validateIndex} from "@solarcloud7/graphics-catalog";
 import {artwork, render} from "./render.js";
 
 export {openSources} from "./sources.js";
@@ -65,7 +65,7 @@ export async function buildCatalog({packId, revision, defines, prototypes, readT
     if (rendered.has(key)) return rendered.get(key);
     const image = await render(spec, cap, readTexture);
     if (!image) return undefined;
-    const hash = digest(image.data);
+    const hash = pixelDigestV1(image);
     if (!unique.has(hash)) {
       pixels += image.width * image.height;
       if (pixels > maxPixels * 4) throw new Error("Catalog too large");

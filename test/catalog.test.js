@@ -83,6 +83,25 @@ test("a missing starmap falls back to ordinary art, incomplete layers never repl
   assert.deepEqual(await readFile(join(path, "catalog.json")), before);
 });
 
+test("visually identical transparent tiles share a position without changing PNG integrity checks", async t => {
+  const {options, path} = await fixture(t);
+  // A positive opacity that rounds to zero keeps different RGB bytes in these source crops.
+  const hidden = icon => ({icons: [{icon, tint: [1, 1, 1, 0.001]}]});
+  const prototypes = {item: {red: hidden(ref), blue: hidden("__base__/planet.png")}};
+  const {entries, sheets} = await buildCatalog({...options, prototypes});
+  assert.equal(entries.length, 2);
+  assert.deepEqual(entries.map(({sheet, x, y}) => [sheet, x, y]), [[0, 0, 0], [0, 0, 0]]);
+  const reader = await openCatalog(path, scope);
+  assert.equal(reader.getPixels("item", "blue").data[3], 0);
+  const [a, b] = reader.inventoryV1(["item"]);
+  assert.equal(a.digest, b.digest);
+  const file = join(path, sheets[0].sha256 + ".png");
+  const image = PNG.sync.read(await readFile(file));
+  image.data[0] ^= 1;
+  await writeFile(file, PNG.sync.write(image));
+  await assert.rejects(openCatalog(path, scope), /digest/);
+});
+
 test("rejects corrupted sheets and coordinates", async t => {
   const {options, path} = await fixture(t);
   const index = await buildCatalog(options);

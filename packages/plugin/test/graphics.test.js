@@ -6,7 +6,8 @@ import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {setTimeout as sleep} from "node:timers/promises";
 import {Address, Link, ModPack, VirtualConnector, registerPluginMessages} from "@clusterio/lib";
-import {openCatalog} from "@solarcloud7/graphics-catalog";
+import {openCatalog, pixelDigestV1} from "@solarcloud7/graphics-catalog";
+import {buildCatalog} from "@solarcloud7/graphics-exporter";
 import {PNG} from "pngjs";
 import {GraphicsTransfer, GraphicsCommand, plugin, chunkSize} from "../index.js";
 import {resolveRoots, describePack} from "../pack.js";
@@ -534,6 +535,47 @@ test("controller shares a worker-decoded multi-sheet reader and keeps only the l
   await listeners.shutdown();
   assert.equal(a.getIcon("planet", "nauvis"), undefined);
   assert.equal(second.getIcon("planet", "nauvis"), undefined);
+});
+
+test("412 aliases use one crop per tile and two controller pack checks per batch, including revocation", async t => {
+  const env = await environment(t);
+  const spec = describePack(env.pack);
+  const directory = join(env.dir, "graphics", String(env.pack.id));
+  const image = await readFile(join(env.dir, "base", "test.png"));
+  const aliases = Object.fromEntries(Array.from({length: 412}, (_, i) => ["alias-" + i, {icon: "shared"}]));
+  await buildCatalog({...spec, directory, readTexture: async () => image,
+    defines: {prototypes: {item: {item: 0, tool: 0}}},
+    prototypes: {item: {...aliases, gear: {icon: "shared"}}, tool: {gear: {icon: "shared"}}}});
+  const {queue, controller} = startController(t, env);
+  await waitFor(() => queue.status(7).state === "ready");
+  const offline = await openCatalog(directory, spec);
+  const expected = pixelDigestV1(offline.getPixels("item", "gear"));
+  const crops = t.mock.method(PNG, "bitblt");
+  const encoded = t.mock.method(PNG.sync, "write");
+  const rows = offline.inventoryV1(["item"]);
+  assert.equal(rows.length, 412);
+  assert.ok(rows.every(row => row.digest === expected && row.name.startsWith("alias-")));
+  assert.deepEqual(offline.inventoryV1(["unknown", "item", "item"]), rows);
+  assert.equal(crops.mock.callCount(), 1);
+
+  const reader = await queue.openReader(queue.catalog(7));
+  const checks = t.mock.method(controller.modPacks, "get");
+  const result = reader.inventoryV1(["item", "quality", "space-location"]);
+  assert.equal(checks.mock.callCount(), 2);
+  assert.deepEqual(result, rows);
+  result[0].digest = "edited";
+  assert.deepEqual(reader.inventoryV1(["item"]), rows);
+  assert.equal(checks.mock.callCount(), 4);
+  assert.equal(crops.mock.callCount(), 1, "worker prepares digests without controller crops");
+  assert.equal(encoded.mock.callCount(), 0);
+  assert.equal(reader.getCategoryIcon("item", "gear"), undefined);
+  assert.ok(reader.getIcon("item", "gear"));
+  assert.ok(reader.getIcon("tool", "gear"));
+
+  const categories = ["item"];
+  Object.defineProperty(categories, 0, {get() { env.pack.isDeleted = true; return "item"; }});
+  assert.throws(() => reader.inventoryV1(categories), /Stale/);
+  assert.throws(() => reader.inventoryV1([]), /Stale/);
 });
 
 test("warm opens revalidate same-length sheet replacements and reject a changed index", async t => {

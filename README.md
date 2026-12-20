@@ -53,9 +53,12 @@ const marker = icons.getIcon("spider-vehicle", "spidertron");
 const signal = icons.getSignalIcon({ type: "virtual", name: "signal-A" });
 const locations = [...icons.listIcons("space-location")];
 const pixels = icons.getPixels("item", "iron-plate");
+const inventory = icons.inventoryV1(["item", "quality", "space-location"]);
 ```
 
 `getIcon` and `getSignalIcon` return `{ width, height, png }`. `getPixels` returns a fresh RGBA buffer in `{ width, height, data }`. Missing tiles return `undefined`. `listIcons` enumerates concrete `{type, name}` pairs in a category without encoding tiles.
+
+`inventoryV1` returns one `{category, type, name, digest}` row per unambiguous name. An item and a tool named `gear` remain available by concrete type. `getCategoryIcon("item", "gear")` returns `undefined` when both exist. The [standalone core](packages/catalog/core.js) shares the visual digest, category filtering and legacy crops with consumers that have no Graphics installation.
 
 The reader rejects mismatched packs, revisions, corrupt hashes and invalid geometry. Pass an optional `fingerprint` in the scope to require a specific index. Reuse the decoded reader until the publication changes. Consumers can use `openLegacy(metadata, pngBuffer)` for the same pack’s existing 32 px assets.
 

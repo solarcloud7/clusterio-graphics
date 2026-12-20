@@ -4,8 +4,15 @@ import {runWorker} from "./util.js";
 function bind(reader, current) {
   return Object.freeze({
     getIcon: (type, name) => current() ? reader.getIcon(type, name) : undefined,
+    getCategoryIcon: (category, name) => current() ? reader.getCategoryIcon(category, name) : undefined,
     getPixels: (type, name) => current() ? reader.getPixels(type, name) : undefined,
     getSignalIcon: signal => current() ? reader.getSignalIcon(signal) : undefined,
+    inventoryV1(categories) {
+      if (!current()) throw new Error("Stale graphics catalog");
+      const rows = reader.inventoryV1(categories);
+      if (!current()) throw new Error("Stale graphics catalog");
+      return rows;
+    },
     *listIcons(category) {
       for (const icon of reader.listIcons(category)) {
         if (!current()) return;
