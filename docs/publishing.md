@@ -12,7 +12,7 @@ pnpm run release:prepare
 node ci/release.mjs v0.1.0
 ```
 
-Preparation runs the tests, builds the plugin and tests the packed workspace. It saves the exact tested `catalog.tgz`, `exporter.tgz` and `release.json` in ignored `dist/release/`. The last command checks the archives against the tag, file lists, dependency pin, SHA-512 integrity and npm SHASUM without consulting the public registry. Compare both hashes with the package job on the same source. Stop on any failed step or mismatch. Keep those files together through approval.
+Preparation runs the tests, builds the plugin and standardizes the gzip OS byte to match Linux CI before testing the packed workspace. It saves the exact tested `catalog.tgz`, `exporter.tgz` and `release.json` in ignored `dist/release/`. The last command checks the archives against the tag, file lists, dependency pin, SHA-512 integrity and npm SHASUM without consulting the public registry. Compare both hashes with the package job on the same source. Stop on any failed step or mismatch. Keep those files together through approval.
 
 ## Register each name once
 

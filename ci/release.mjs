@@ -11,6 +11,14 @@ const files = {
   exporter: ["README.md", "cli.js", "index.js", "package.json", "render.js", "sources.d.ts", "sources.js"],
 };
 
+// pnpm uses the build OS in byte 9 of its gzip header. Standardize on the
+// Linux runner's value before testing, hashing or retaining either archive.
+export function normalizeGzip(bytes) {
+  assert.ok(bytes.length >= 18 && bytes.readUInt32BE() === 0x1f8b0800, "Expected a plain gzip header");
+  bytes[9] = 3;
+  return bytes;
+}
+
 export function releaseTag(tag) {
   const match = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(alpha|beta|rc)\.(?:0|[1-9]\d*))?)$/.exec(tag);
   assert.ok(match, "Expected vX.Y.Z with optional -alpha.N, -beta.N or -rc.N");

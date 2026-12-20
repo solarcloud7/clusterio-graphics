@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {test} from "node:test";
-import {releaseTag, validateLibrary, registry} from "../ci/release.mjs";
+import {gzipSync, gunzipSync} from "node:zlib";
+import {normalizeGzip, releaseTag, validateLibrary, registry} from "../ci/release.mjs";
 import {authorize, nextStep, validateSource} from "../ci/publish.mjs";
 
 const release = {...releaseTag("v1.2.3"), packages: {
@@ -9,6 +10,20 @@ const release = {...releaseTag("v1.2.3"), packages: {
   exporter: {name: "@solarcloud7/graphics-exporter", integrity: "sha512-second"},
 }};
 const {tag, version, packages} = release;
+
+test("Windows and Linux pack identical gzip bytes before smoke testing", () => {
+  const linux = gzipSync("synthetic package");
+  linux[9] = 3;
+  const windows = Buffer.from(linux);
+  windows[9] = 10;
+  assert.deepEqual(normalizeGzip(windows), linux);
+  assert.deepEqual(normalizeGzip(linux), windows);
+  assert.equal(gunzipSync(windows).toString(), "synthetic package");
+  assert.throws(() => normalizeGzip(Buffer.alloc(20)));
+  const optionalHeader = Buffer.from(linux);
+  optionalHeader[3] = 2;
+  assert.throws(() => normalizeGzip(optionalHeader));
+});
 
 function metadata(...live) {
   return Object.fromEntries(Object.entries(packages).map(([key, {name, integrity}]) => {
