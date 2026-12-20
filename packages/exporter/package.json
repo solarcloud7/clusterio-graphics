@@ -1,0 +1,16 @@
+{
+  "name": "@solarcloud7/graphics-exporter",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "exports": {
+    ".": "./index.js",
+    "./sources": "./sources.js"
+  },
+  "dependencies": {
+    "@solarcloud7/graphics-catalog": "workspace:*",
+    "sharp": "0.35.6",
+    "yauzl": "^3.2.0",
+    "pngjs": "7.0.0"
+  }
+}

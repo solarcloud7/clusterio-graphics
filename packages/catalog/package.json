@@ -1,0 +1,10 @@
+{
+  "name": "@solarcloud7/graphics-catalog",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "exports": "./index.js",
+  "dependencies": {
+    "pngjs": "7.0.0"
+  }
+}

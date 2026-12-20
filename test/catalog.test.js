@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import {ZipFile} from "yazl";
+import {buffer} from "node:stream/consumers";
+import {test} from "node:test";
+import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {PNG} from "pngjs";
+import {openCatalog, openLegacy, limits} from "@solarcloud7/graphics-catalog";
+import {buildCatalog} from "@solarcloud7/graphics-exporter";
+import {openSources} from "@solarcloud7/graphics-exporter/sources";
+
+const scope = {packId: 42, revision: "a"};
+function image(width, height, rgba) {
+  const png = new PNG({width, height});
+  png.data.fill(Buffer.from(rgba));
+  return PNG.sync.write(png);
+}
+const red = image(64, 64, [240, 0, 0, 255]);
+const blue = image(256, 256, [0, 0, 200, 255]);
+const ref = "__base__/icon.png";
+const assets = new Map([[ref, red], ["__base__/planet.png", blue]]);
+const pixel = (icon, x = 0, y = 0) => Array.from(PNG.sync.read(icon.png).data
+  .subarray((y * icon.width + x) * 4, (y * icon.width + x + 1) * 4));
+
+async function fixture(t) {
+  const path = await mkdtemp(join(tmpdir(), "graphics-"));
+  t.after(() => rm(path, {recursive: true, force: true}));
+  const prototypes = {}, categories = {};
+  for (const group of Object.keys(limits)) {
+    const type = group === "space-location" ? "planet" : group;
+    categories[group] = {[type]: 0};
+    prototypes[type] = {sample: {type, name: "sample", icon: ref}};
+  }
+  prototypes.planet.sample.starmap_icon = "__base__/planet.png";
+  prototypes.planet.sample.starmap_icon_size = 256;
+  return {path, options: {...scope, prototypes, defines: {prototypes: categories},
+    readTexture: async name => assets.get(name), directory: path}};
+}
+
+test("legacy lookup keeps 32 px pixels, concrete planet identity and missing icon behavior", () => {
+  const metadata = {"space-location": [{type: "planet", name: "nauvis", icon: {x: 32, y: 0, size: 32}}]};
+  const reader = openLegacy(metadata, red);
+  assert.equal(reader.getIcon("planet", "nauvis").width, 32);
+  assert.deepEqual(pixel(reader.getIcon("space-location", "nauvis")), [240, 0, 0, 255]);
+  assert.equal(reader.getIcon("planet", "absent"), undefined);
+  metadata["space-location"][0].icon.x++;
+  assert.throws(() => openLegacy(metadata, red), /bounds/);
+});
+
+test("all nine categories, blueprint signal namespaces, deduplication and deterministic rebuilds", async t => {
+  const {options, path} = await fixture(t);
+  options.prototypes.fluid.sample.icon = "__base__/planet.png";
+  options.prototypes.fluid.sample.icon_size = 256;
+  const first = await buildCatalog(options);
+  assert.equal(first.entries.length, 9);
+  assert.equal(new Set(first.entries.map(e => [e.sheet,e.x,e.y].join())).size, 3);
+  assert.deepEqual(await buildCatalog(options), first);
+  const reader = await openCatalog(path, scope);
+  assert.equal(reader.getIcon("planet", "sample").width, 128);
+  assert.equal(reader.getIcon("technology", "sample").width, 64);
+  assert.deepEqual(pixel(reader.getSignalIcon({name: "sample"})), [240, 0, 0, 255]);
+  assert.deepEqual(pixel(reader.getSignalIcon({type: "fluid", name: "sample"})), [0, 0, 200, 255]);
+  assert.equal(reader.getSignalIcon({type: "virtual", name: "sample"}).width, 64);
+  await assert.rejects(openCatalog(path, {...scope, packId: 43}), /revision/);
+  await assert.rejects(openCatalog(path, {...scope, revision: "b"}), /revision/);
+});
+
+test("a missing starmap falls back to ordinary art, incomplete layers never replace a valid build", async t => {
+  const {options, path} = await fixture(t);
+  options.prototypes.planet.sample.starmap_icon = "__base__/absent.png";
+  options.prototypes.item.sample.icons = {base: {icon: ref},
+    overlay: {icon: "__base__/planet.png", icon_size: 256, scale: 0.0625, shift: [8, 0], tint: [1,1,0.5,1]}};
+  await buildCatalog(options);
+  const reader = await openCatalog(path, scope);
+  assert.equal(reader.getIcon("planet", "sample").width, 64);
+  const item = reader.getIcon("item", "sample");
+  assert.deepEqual(pixel(item), [240, 0, 0, 255]);
+  assert.deepEqual(pixel(item, 48, 32), [0, 0, 100, 255]);
+  const before = await readFile(join(path, "catalog.json"));
+  options.prototypes.item.sample.icons.overlay.icon = "__base__/absent.png";
+  await assert.rejects(buildCatalog(options), /Missing/);
+  assert.deepEqual(await readFile(join(path, "catalog.json")), before);
+});
+
+test("rejects corrupted sheets and coordinates", async t => {
+  const {options, path} = await fixture(t);
+  const index = await buildCatalog(options);
+  const valid = JSON.stringify(index);
+  index.entries[0].x = -1;
+  await writeFile(join(path, "catalog.json"), JSON.stringify(index));
+  await assert.rejects(openCatalog(path, scope), /bounds/);
+  await writeFile(join(path, "catalog.json"), valid);
+  const sheet = join(path, index.sheets[0].sha256 + ".png");
+  const corrupt = await readFile(sheet);
+  corrupt[corrupt.length - 1] ^= 1;
+  await writeFile(sheet, corrupt);
+  await assert.rejects(openCatalog(path, scope), /digest/);
+});
+
+test("source textures retain all frames while icon lookups select the leading mip", async t => {
+  const {options, path} = await fixture(t);
+  const strip = image(120, 64, [1, 2, 3, 255]);
+  await writeFile(join(path, "icon.png"), strip);
+  const source = openSources({base: path});
+  t.after(() => source.close());
+  assert.deepEqual(await source.readTexture(ref), strip);
+  assert.equal(await source.readTexture("__other__/icon.png"), undefined);
+  for (const bad of ["__base__/../icon.png", "__base__/C:/icon.png", "__base__/x\\icon.png"]) {
+    await assert.rejects(source.readTexture(bad), /Invalid/);
+  }
+  await buildCatalog({...options, readTexture: source.readTexture});
+  assert.equal((await openCatalog(path, scope)).getIcon("entity", "sample").width, 64);
+});
+
+test("a 64 by 65 mod icon keeps the leading 64 px frame", async t => {
+  const {options, path} = await fixture(t);
+  const padded = image(64, 65, [7,8,9,255]);
+  await buildCatalog({...options, readTexture: async key => key === ref ? padded : assets.get(key)});
+  const item = (await openCatalog(path, scope)).getIcon("item", "sample");
+  assert.equal(item.width, 64);
+  assert.deepEqual(pixel(item, 63, 63), [7,8,9,255]);
+});
+
+test("only the selected mod's ZIP entries are accessible, including full blueprint textures", async t => {
+  const {path} = await fixture(t);
+  const archive = new ZipFile();
+  const body = buffer(archive.outputStream);
+  archive.addBuffer(blue, "demo_1.0.0/graphics/entities.png");
+  archive.addBuffer(red, "unrelated_1.0.0/graphics/other.png");
+  archive.end();
+  const zip = join(path, "demo_1.0.0.zip");
+  await writeFile(zip, await body);
+  const source = openSources({demo: zip});
+  t.after(() => source.close());
+  assert.deepEqual(await source.readTexture("__demo__/graphics/entities.png"), blue);
+  assert.equal(await source.readTexture("__demo__/graphics/other.png"), undefined);
+  assert.equal(await source.readTexture("__demo__/missing.png"), undefined);
+});
+
+test("multiple sheets form one catalog and an empty export cannot displace it", async t => {
+  const {path, options} = await fixture(t);
+  const prototypes = {planet: {}};
+  for (let i = 0; i < 66; i++) prototypes.planet[i] = {icon: String(i), icon_size: 128};
+  const index = await buildCatalog({...options, width: 128, prototypes,
+    readTexture: async key => image(128,128,[Number(key),10,20,255])});
+  assert.equal(index.sheets.length, 2);
+  await assert.rejects(buildCatalog({...options, prototypes: {}}), /Missing/);
+  const catalog = await openCatalog(path, scope);
+  assert.deepEqual(pixel(catalog.getIcon("planet", "65")), [65,10,20,255]);
+  assert.deepEqual(pixel(catalog.getIcon("planet", "0")), [0,10,20,255]);
+});
+
+test("legacy and preferred lookups share one signal mapping without sharing revisions", async t => {
+  const {path, options} = await fixture(t);
+  const legacy = openLegacy({"virtual-signal": [{name: "sample", icon: {size: 32, x: 0, y: 0}}]}, red);
+  const signal = {type: "virtual", name: "sample"};
+  assert.equal(legacy.getSignalIcon(signal).width, 32);
+  await buildCatalog(options);
+  assert.equal((await openCatalog(path, scope)).getSignalIcon(signal).width, 64);
+  assert.equal(legacy.getSignalIcon(signal).width, 32);
+});
+
+test("duplicate concrete types cannot publish an unreadable replacement", async t => {
+  const {options, path} = await fixture(t);
+  const original = await buildCatalog(options);
+  options.defines.prototypes.entity.item = 1;
+  await assert.rejects(buildCatalog(options), /Duplicate icon/);
+  assert.deepEqual(JSON.parse(await readFile(join(path, "catalog.json"))), original);
+  assert.ok((await openCatalog(path, scope)).getIcon("item", "sample"));
+});
+
+test("validate the whole manifest before reading any sheet", async t => {
+  const {options, path} = await fixture(t);
+  const index = await buildCatalog(options);
+  await rm(join(path, index.sheets[0].sha256 + ".png"));
+  index.sheets.push({...index.sheets[0], width: 999999});
+  await writeFile(join(path, "catalog.json"), JSON.stringify(index));
+  await assert.rejects(openCatalog(path, scope), /dimensions/);
+});
+
+test("named shift coordinates compose like array coordinates", async t => {
+  const {options, path} = await fixture(t);
+  options.prototypes.item.sample.icons = [{icon: ref},
+    {icon: "__base__/planet.png", scale: 0.0625, shift: {x: 8, y: 0}}];
+  await buildCatalog(options);
+  const icon = (await openCatalog(path, scope)).getIcon("item", "sample");
+  assert.deepEqual(pixel(icon, 0, 0), [240,0,0,255]);
+  assert.deepEqual(pixel(icon, 48, 32), [0,0,200,255]);
+});
+
+test("an archive with two versions cannot mix artwork across mod revisions", async t => {
+  const {path} = await fixture(t);
+  const archive = new ZipFile();
+  const body = buffer(archive.outputStream);
+  archive.addBuffer(red, "demo_1.0.0/a.png");
+  archive.addBuffer(blue, "demo_2.0.0/b.png");
+  archive.end();
+  const zip = join(path, "demo.zip");
+  await writeFile(zip, await body);
+  const source = openSources({demo: zip});
+  t.after(() => source.close());
+  await assert.rejects(source.readTexture("__demo__/a.png"), /Multiple mod roots/);
+});
