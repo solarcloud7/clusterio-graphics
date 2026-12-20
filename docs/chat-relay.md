@@ -16,10 +16,18 @@ The controller checks packs at startup, on pack updates, when the host selection
 | `await graphics.openReader(snapshot)` | Reader pinned to the validated publication. Rejects stale snapshots, changed index bytes, bad sheets and invalid bounds. |
 | `graphics.onCatalogPublished(listener)` | Returns an unsubscribe function. The listener receives a snapshot after successful startup verification or atomic publication, including same-revision rebuilds. |
 | `reader.listIcons(category)` | Synchronous iterator of concrete `{type, name}` pairs. `space-location` includes both planets and other locations. Aliases keep separate names. |
+| `reader.inventoryV1(categories)` | Synchronous array of `{category, type, name, digest}` rows. Omits ambiguous names and throws if the snapshot is stale. |
+| `reader.getCategoryIcon(category, name)` | PNG and dimensions only when the category identifies a single concrete type. |
 | `reader.getPixels(type, name)` | Fresh `{width, height, data}` with a row-major RGBA Buffer, four bytes per pixel. Use for hashing and compositing. |
 | `reader.getIcon(type, name)` | Fresh `{width, height, png}` with encoded PNG bytes. An older reader without raw access can supply the PNG for decoding. |
 
-Missing or ambiguous category lookups return `undefined`. Prefer the concrete type returned by enumeration. For example, `getIcon("planet", "nauvis")` returns the planet even when another category uses the same name. [Other renderers](graphics.md) can also use signal lookups and original texture reads.
+When `inventoryV1` is available, request all categories in one call. The worker hashes each sheet position once when opening the reader. The controller checks the publication before and after the batch. Rows include no PNGs. For older readers, apply `uniqueIcons(reader.listIcons(category))` separately to each category. Use the returned concrete type for selection. If an item and a tool share the name `gear`, `getIcon("item", "gear")` selects the concrete item while `getCategoryIcon("item", "gear")` returns `undefined`.
+
+The [standalone core](../packages/catalog/core.js) and its [types](../packages/catalog/core.d.ts) depend only on Node and pngjs. `isIconName` checks for nonempty string types and names, with a 200-character limit on names. `uniqueIcons` keeps the entire original row when its name occurs once.
+
+`pixelDigestV1` hashes the UTF-8 prefix `rgba:WIDTHxHEIGHT:` followed by RGBA bytes, treating RGB as zero only at zero alpha. This preserves legacy emoji keys without mutating the caller’s buffer. Recheck the revision and the selected pixels, including quality overlays, at upload time.
+
+Check `validSheetHeader(bytes)` before decoding legacy sheets. Then `uniqueIcons(legacyIcons(metadata, sheet, category))` yields the original rows with coordinates and a lazy `crop()` when the 32 px bounds are valid. Missing art and malformed bounds leave a name without a crop. `space-location` falls back to `planet` only when absent or null. Graphics callers can use `openLegacy(metadata, png, {tolerant: true})` for the same behavior. The default strict legacy reader and published catalogs still reject invalid bounds.
 
 The fingerprint is the SHA-256 of the exact validated index bytes, which include each PNG’s digest and layout. Identical rebuilds can emit the same fingerprint. A repack can change it while leaving all displayed pixels identical. Refresh the inventory on a new fingerprint and compare actual tile dimensions and pixels before proposing an upload. Preserve the existing digest for legacy art.
 

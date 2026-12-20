@@ -5,6 +5,7 @@
   "private": true,
   "exports": {
     ".": "./index.js",
+    "./core": "./core.js",
     "./internal": "./internal.js"
   },
   "dependencies": {

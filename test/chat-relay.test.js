@@ -5,6 +5,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {PNG} from "pngjs";
 import {openCatalog, openLegacy, limits} from "@solarcloud7/graphics-catalog";
+import {legacyIcons, pixelDigestV1, uniqueIcons} from "@solarcloud7/graphics-catalog/core";
 import {buildFixture, openChatRelayFixture, serializeFixture} from "./fixtures/open-chat-relay.mjs";
 
 const fixture = new URL("./fixtures/chat-relay-v1.json", import.meta.url);
@@ -30,10 +31,18 @@ test("vendored Chat Relay JSON regenerates byte for byte with matching PNG and r
   assert.equal(icons.length, 12);
   assert.deepEqual(new Set(icons.map(icon => icon.category)), new Set(Object.keys(limits)));
   assert.deepEqual(new Set(icons.map(icon => icon.width)), new Set([32, 56, 64, 128]));
+  const batch = reader.inventoryV1(Object.keys(limits));
+  assert.deepEqual(batch, icons.map(({category, type, name, png}) => ({
+    category, type, name, digest: pixelDigestV1(PNG.sync.read(Buffer.from(png, "base64"))),
+  })));
   for (const {type, name, png} of icons) checkPixels(reader, type, name, Buffer.from(png, "base64"));
   const old = openLegacy(legacy.metadata, Buffer.from(legacy.png, "base64"));
+  const sheet = PNG.sync.read(Buffer.from(legacy.png, "base64"));
   assert.deepEqual([...old.listIcons("space-location")], [{type: "planet", name: "nauvis"}]);
   for (const category of Object.keys(legacy.metadata)) {
+    const rows = [...uniqueIcons(legacyIcons(legacy.metadata, sheet, category))];
+    assert.deepEqual(old.inventoryV1([category]), rows.map(({name, type, crop}) =>
+      ({category, type, name, digest: pixelDigestV1(crop())})));
     for (const {type, name} of old.listIcons(category)) {
       const icon = old.getIcon(type, name);
       assert.equal(icon.width, 32);
@@ -68,6 +77,7 @@ test("inventory preserves concrete names, aliases and signal namespaces across s
   await assert.rejects(openCatalog(dir, {...index, fingerprint: first.fingerprint}), /fingerprint/);
   const next = await openCatalog(dir, repacked);
   assert.notEqual(first.fingerprint, next.fingerprint);
+  assert.deepEqual(first.inventoryV1(Object.keys(limits)), next.inventoryV1(Object.keys(limits)));
   for (const category of Object.keys(limits)) {
     assert.deepEqual([...next.listIcons(category)], [...first.listIcons(category)]);
     for (const {type, name} of next.listIcons(category)) {
