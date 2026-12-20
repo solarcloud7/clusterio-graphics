@@ -18,7 +18,7 @@ pnpm run test:package
 - **test** checks JavaScript syntax, the shared core, catalog and exporter, Clusterio transport and the generated [Chat Relay fixture](docs/chat-relay.md). The fixture must regenerate byte for byte.
 - **package** builds the web bundle and packs the catalog, exporter and plugin. It checks the tarball contents and dependency versions, then loads the web bundle and runs Clusterio discovery and fixture tests against the unpacked files in a temporary workspace.
 
-Both jobs use generated artwork and the frozen lockfile. After installation the checks run offline, without another checkout, Factorio, Docker or live services. The package check discards the temporary tarballs.
+Both jobs use generated artwork and the frozen lockfile. After installation the checks run offline, without another checkout, Factorio, Docker or live services. The package check retains the two tested library tarballs and their checksums under `dist/release/`. See [staged npm releases](docs/publishing.md) for first registration, approvals and recovery.
 
 ## Export an entire mod pack
 
@@ -48,6 +48,8 @@ pnpm export-pack .local/pack.json .local/catalog
 Give each pack its own directory and run one writer at a time. The exporter builds every category listed in the [category table](docs/graphics.md), skips prototypes without an icon definition, and falls back to ordinary icons if starmap art is absent. A required missing layer fails the build. Only a complete job replaces `catalog.json`. Older content-addressed PNGs remain for active readers.
 
 ## Shared APIs
+
+The [catalog](packages/catalog/README.md) reads prepared sheets. The [exporter](packages/exporter/README.md) builds them and resolves original textures. Use either from Node.js independently of the optional Clusterio plugin. The workspace root and plugin remain private.
 
 ```js
 import { openCatalog } from "@solarcloud7/graphics-catalog";
