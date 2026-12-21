@@ -2,7 +2,7 @@
 
 [Chat Relay usage](consumers/chat-relay.md) · [Add a consumer](consumers/integrating.md) · [Clusterio setup](clusterio.md)
 
-The [earlier adapter](https://github.com/PHIDIAS0303/chat_relay/blob/5706ee6dce4f1778bd9057a59bab435ad7d51254/lib/graphics.ts) and [provider fixture](#shared-synthetic-fixture) define the behavior used here. New consumers can implement it through one package. Keep Discord state and approval policy in the bot.
+The [Chat Relay adapter](https://github.com/PHIDIAS0303/chat_relay/blob/c2e96667915b907b85a8ec7816c5b7a584aab549/lib/graphics.ts) and [provider fixture](#shared-synthetic-fixture) define the behavior used here. New consumers can implement it through one package. Keep Discord state and approval policy in the bot.
 
 ## When artwork changes
 
@@ -45,20 +45,21 @@ git diff -- test/fixtures/chat-relay-v1.json
 pnpm test
 ```
 
-The linked [reader contracts](https://github.com/PHIDIAS0303/chat_relay/blob/5706ee6dce4f1778bd9057a59bab435ad7d51254/test/lib/graphicsContract.test.ts) show the earlier adapter. For the unified package, prepare the tarball referenced by the consumer lockfile and install dependencies before running the focused test at the Chat Relay root.
+The linked [reader contracts](https://github.com/PHIDIAS0303/chat_relay/blob/c2e96667915b907b85a8ec7816c5b7a584aab549/test/lib/graphicsContract.test.ts) use the published package pinned in Chat Relay’s lockfile. From its repository root, run the focused test with Node 24.
 
 ```sh
+pnpm install --frozen-lockfile
 pnpm exec vitest run test/lib/graphicsContract.test.ts
 ```
 
-The separate [two-plugin integration test](https://github.com/PHIDIAS0303/chat_relay/blob/5706ee6dce4f1778bd9057a59bab435ad7d51254/ci/graphics.test.mjs) uses the Asset Library plugin and fixture generator. Prepare both checkouts and build the plugin as described in [setup](clusterio.md#setup). In PowerShell at the **Chat Relay** root, set `GRAPHICS_CHECKOUT` to the absolute path of the Asset Library checkout.
+The separate [two-plugin integration test](https://github.com/PHIDIAS0303/chat_relay/blob/c2e96667915b907b85a8ec7816c5b7a584aab549/ci/graphics.test.mjs) uses the Asset Library plugin and fixture generator. Prepare both checkouts and build the plugin as described in [setup](clusterio.md#setup). In PowerShell at the **Chat Relay** root, set `GRAPHICS_CHECKOUT` to the absolute path of the Asset Library checkout.
 
 ```powershell
 $env:GRAPHICS_CHECKOUT = 'C:\path\to\clusterio-graphics'
 pnpm run test:graphics
 ```
 
-The command builds Chat Relay, regenerates and compares the fixture, runs the consumer contracts and validates both controller plugins over a virtual link. The local unified package passed all 21 consumer contracts and both plugin tests, including publication withdrawal, same-pack fallback and pack deletion.
+The command builds Chat Relay, regenerates and compares the fixture, runs the consumer contracts and validates both controller plugins over a virtual link. The 0.3.0 release passed all 22 consumer contracts and both plugin tests, including publication withdrawal, same-pack fallback and pack deletion.
 
 The fixture helper retains the original test adapter for that checkout. New integrations should use the [public package contracts](../test/contracts.test.js). Use `{revision: "a2", seed: 41}` or `{packId: 43, seed: 42}` when calling `buildFixture(directory, options)` to vary iron plate pixels across revisions and packs. Use `{seed: 43}` to change pixels for the same revision.
 

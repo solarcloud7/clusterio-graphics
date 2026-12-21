@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {createRequire} from "node:module";
 import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -95,6 +96,31 @@ test("Atlas can require exact marker pixels and reject a replacement with the sa
   const second = await AssetLibrary.openCatalog(target);
   assert.deepEqual(await (await first.getIcon(query)).toRGBA(), expected);
   assert.deepEqual(await (await second.getIcon(query)).toRGBA(), next);
+});
+
+test("Factograph can hash an original rail sheet and crop its second variation after closing the source", async t => {
+  // The native rail runtime resolves the ESM package with createRequire on Node 24.
+  const {AssetLibrary: runtime} = createRequire(import.meta.url)("@solarcloud7/clusterio-asset-library");
+  const directory = await mkdtemp(join(tmpdir(), "asset-rails-"));
+  t.after(() => rm(directory, {force: true, recursive: true}));
+  const sheet = new PNG({width: 2, height: 1});
+  sheet.data.set([12, 24, 36, 255, 200, 100, 50, 127]);
+  // Non-default compression exposes a decode/re-encode that preserves the pixels.
+  const original = PNG.sync.write(sheet, {deflateLevel: 0});
+  await writeFile(join(directory, "deck.png"), original);
+  const sources = await runtime.openSources({"elevated-rails": directory});
+  const reference = "__elevated-rails__/deck.png";
+  let texture;
+  try {
+    texture = await sources.getTexture(reference);
+  } finally {
+    await sources.close();
+  }
+  assert.deepEqual([texture.source, texture.width, texture.height], ["original", 2, 1]);
+  const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+  assert.equal(digest(await texture.toPNG()), digest(original));
+  assert.deepEqual((await texture.toRGBA()).subarray(4), sheet.data.subarray(4));
+  await assert.rejects(sources.getTexture(reference), /closed/);
 });
 
 test("blueprint slots resolve their signal independently of quality and position", async t => {

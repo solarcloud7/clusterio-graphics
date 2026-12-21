@@ -21,10 +21,10 @@ The examples measure the encoded PNG returned by `toPNG()`. The same 64 × 64 ic
 | --- | --- | --- | --- |
 | [Chat Relay](chat-relay.md) | Controller | Named icons, inventory and visual digests | Discord permissions, badges, review and emoji IDs |
 | [Atlas](atlas.md) | Offline build tools | Original textures and optional marker tiles | Marker padding, frame selection, rail connectivity and drawing order |
+| [Factograph](blueprints.md#factograph-native-rails) | Native rail renderer | Original PNGs from installed game modules | Sprite rectangles, variations, layer order, caching and source hashes |
 | [Surface Export](surface-export.md) | Example controller and web view | A pack-specific planet icon | Destination selection, authorization and display size |
-| [Blueprints and Factograph](blueprints.md) | Example Node renderer | Signal lookups and original PNGs | Blueprint parsing, connections, layers and layout |
 
-The Chat Relay and Atlas guides describe locally tested integrations with the unified package. Surface Export and blueprint renderers are design examples.
+Chat Relay, Atlas’s inventory branch and Factograph’s native rail runtime use the [published package](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library). The [cover icon](blueprints.md#draw-the-cover) and Surface Export examples show how to build additional consumers. [Run the consumer contracts](../../README.md#test-a-candidate-in-all-three-consumers) before changing a shared behavior.
 
 ## What changes when a mod moves an icon?
 

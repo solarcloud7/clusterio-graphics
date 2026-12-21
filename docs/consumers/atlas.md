@@ -1,8 +1,8 @@
 # Atlas • map artwork
 
-[Consumer guides](README.md) · [Atlas adapter](https://github.com/solarcloud7/clusterio-atlas/blob/fce396106c352e00ce44e05f07171ecdf1e44c18/tools/sprites/graphics.mjs) · [Atlas contract](https://github.com/solarcloud7/clusterio-atlas/blob/fce396106c352e00ce44e05f07171ecdf1e44c18/docs/graphics-contract.md)
+[Consumer guides](README.md) · [Atlas adapter](https://github.com/solarcloud7/clusterio-atlas/blob/4fad942433c06a5b0d5754c35ba3f797e349268b/tools/sprites/graphics.mjs) · [Atlas contract](https://github.com/solarcloud7/clusterio-atlas/blob/4fad942433c06a5b0d5754c35ba3f797e349268b/docs/graphics-contract.md)
 
-Atlas uses the Asset Library in its **offline sprite build**. The browser and mounted plugin read the generated Atlas sheets and placement data. They load neither the library nor the client files. The links above show the earlier adapter. The diagram describes the locally tested unified package.
+Atlas uses the Asset Library in its **offline sprite build**. The browser and mounted plugin read the generated Atlas sheets and placement data. They load neither the library nor the client files. The [inventory branch integration](https://github.com/solarcloud7/clusterio-atlas/pull/66) pins the published package as a build dependency.
 
 ## One texture reader, two kinds of output
 
@@ -30,6 +30,17 @@ flowchart TD
 
 The shared resolver also supports versioned mod ZIPs. The native sprite build uses extracted directories under the operator’s art root. Runtime artwork comparisons read verified mod archives. That keeps source selection in one place and lets each renderer reuse path validation.
 
+## Where the handoff happens
+
+| Atlas tool | Shared work | Why Atlas keeps the rest |
+| --- | --- | --- |
+| [Game art extraction](https://github.com/solarcloud7/clusterio-atlas/blob/4fad942433c06a5b0d5754c35ba3f797e349268b/tools/sprites/extract-game-art.mjs) | The library reads the selected module directories after extraction. | Atlas selects the client volume and the subset needed by its prototype dump. A filename cannot establish the pack version. |
+| [Runtime comparisons](https://github.com/solarcloud7/clusterio-atlas/blob/4fad942433c06a5b0d5754c35ba3f797e349268b/tools/sprites/workflow/runtime-art.mjs) | One source resolver reads the selected versioned ZIPs. | Atlas associates the archive list with the captured pack and compares rendered layers. |
+| [Mover build](https://github.com/solarcloud7/clusterio-atlas/blob/4fad942433c06a5b0d5754c35ba3f797e349268b/tools/sprites/build-movers-sheet.mjs) | The adapter reads original bytes and optionally checks a catalog tile. | The existing mover key, guard pixels and centered anchor must remain stable. |
+| [Frame geometry](https://github.com/solarcloud7/clusterio-atlas/blob/4fad942433c06a5b0d5754c35ba3f797e349268b/tools/sprites/native/sprite-frame.mjs) | A complete texture retains every frame. | Frame offsets and row lengths come from the prototype. A square icon crop cannot replace them. |
+
+**Rollback.** Omit the optional catalog binding to use the local Spidertron crop. If original texture access fails, keep serving the last accepted sheets and placement metadata together. Rebuild with the [pre-integration Atlas tree](https://github.com/solarcloud7/clusterio-atlas/tree/fbd8d45244b330291f02f09ab225a5e131432790) and its lockfile against the same pack before switching back.
+
 ## Why keep the local crop?
 
 Use `await snapshot.getIcon({type: "spider-vehicle", name: "spidertron"})` to request the marker. The catalog cannot infer which runtime pack the map represents. The programmatic builder checks the trusted association between the Atlas pack digest and the catalog’s pack ID, revision and fingerprint before and after opening a reader.
@@ -44,7 +55,7 @@ For a full rail sheet, use `await image.toPNG()` when the renderer accepts PNGs.
 
 ## Verify a change
 
-Prepare the local Asset Library archive referenced by the Atlas lockfile first. From the Atlas root with Node 24, run the [consumer tests](https://github.com/solarcloud7/clusterio-atlas/blob/fce396106c352e00ce44e05f07171ecdf1e44c18/tools/contracts/graphics/published.test.mjs).
+From the Atlas inventory checkout with Node 24, install the locked npm release and run the [consumer tests](https://github.com/solarcloud7/clusterio-atlas/blob/4fad942433c06a5b0d5754c35ba3f797e349268b/tools/contracts/graphics/published.test.mjs).
 
 ```sh
 npm ci
@@ -60,6 +71,6 @@ Compare original textures byte for byte. Compare decoded marker pixels, padding 
 | Stock Factorio 2.1.25 textures | 2,115 of 2,115 identical PNG files |
 | PNGs from five mod archives | 353 of 353 identical files |
 | Spidertron marker | Exact local mip pixels, placement and padded PNG compared with the previous adapter |
-| Consumer contracts | 14 passed, including a 4096 × 8192 rail texture and stale catalog fallback |
+| Consumer contracts | 15 passed on 0.3.0, including a verified ZIP, a 4096 × 8192 rail texture and stale catalog fallback |
 
 The older shipped Spidertron marker differs from the local reference by one RGB level on 73 pixels. Alpha is identical. Both adapters produced the same result from the same inputs. These checks cover the handoff to Atlas. Scene layout and drawing order still need Atlas’s own tests.

@@ -2,7 +2,13 @@
 
 [Consumer guides](README.md) · [TypeScript contract](../../packages/asset-library/index.d.ts) · [Generated contract tests](../../test/contracts.test.js)
 
-Install **one package** in a Node 24 application. For this checkout, run `pnpm run release:prepare` at the repository root and install the tested `dist/asset-library/asset-library.tgz` in the consumer. Keep optional dependencies enabled on build machines. An application that only reads images can omit Sharp.
+Install the [published package](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library) in a Node 24 application. Keep optional dependencies enabled on build machines. An application that only reads images can omit Sharp.
+
+```sh
+npm install @solarcloud7/clusterio-asset-library
+```
+
+The Clusterio plugin is optional. Install it when you want a host to build and distribute enhanced catalogs. For a local library change, [test the packed candidate](../../README.md#test-a-candidate-in-all-three-consumers) before publishing.
 
 ## Choose a reader
 

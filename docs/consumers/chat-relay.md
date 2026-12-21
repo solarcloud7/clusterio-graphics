@@ -1,8 +1,8 @@
 # Chat Relay • Discord icons
 
-[Consumer guides](README.md) · [Chat Relay operator guide](https://github.com/PHIDIAS0303/chat_relay/blob/5706ee6dce4f1778bd9057a59bab435ad7d51254/docs/item-icons.md#optional-clusterio-graphics) · [API and contract tests](../chat-relay.md)
+[Consumer guides](README.md) · [Chat Relay operator guide](https://github.com/PHIDIAS0303/chat_relay/blob/c2e96667915b907b85a8ec7816c5b7a584aab549/docs/item-icons.md#optional-clusterio-graphics) · [API and contract tests](../chat-relay.md)
 
-Chat Relay connects once through `AssetLibrary.connect(context)`. It resolves the effective pack ID and calls `connection.forPack(id)`. The diagram follows the locally tested controller integration. Chat Relay can operate with Clusterio’s standard sheet alone. The [optional plugin](../clusterio.md) adds larger tiles for previews and events.
+Chat Relay connects once through `AssetLibrary.connect(context)`. It resolves the effective pack ID and calls `connection.forPack(id)`. The [controller adapter](https://github.com/PHIDIAS0303/chat_relay/blob/c2e96667915b907b85a8ec7816c5b7a584aab549/lib/graphics.ts) uses the published package. Chat Relay can operate with Clusterio’s standard sheet alone. The [optional plugin](../clusterio.md) adds larger tiles for previews and events.
 
 ## When does a preview become an upload?
 
