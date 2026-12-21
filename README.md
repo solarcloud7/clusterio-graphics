@@ -111,6 +111,8 @@ Use the workspace setup above, Corepack, npm and Git with `clone --revision` sup
 | [Atlas 4fad942](https://github.com/solarcloud7/clusterio-atlas/tree/4fad942433c06a5b0d5754c35ba3f797e349268b) | The inventory branch contracts check TypeScript calls, directories, ZIPs, marker pixels, padding and fallback. |
 | [Chat Relay c2e9666](https://github.com/PHIDIAS0303/chat_relay/tree/c2e96667915b907b85a8ec7816c5b7a584aab549) | Build Chat Relay, run the icon contracts and connect its controller plugin to the packed Asset Library plugin over a virtual link. |
 
-The [runner](ci/consumers.mjs) builds the same archives as `test:package`. It installs each consumer’s locked dependencies in a temporary directory, links the unpacked library in place of the registry copy and verifies the resolved entry point before testing. It leaves existing checkouts untouched. A failed checkout, install or test stops the command before it saves a new archive. Ignore any output left by an earlier run.
+The [runner](ci/consumers.mjs) builds the same archives as `test:package`. It installs each consumer’s locked dependencies in a temporary directory, links the unpacked library in place of the registry copy and verifies the resolved entry point before testing. The candidate uses the library workspace’s frozen dependencies. After publishing, verify a clean registry install in each consumer separately.
+
+The runner leaves existing checkouts untouched. A failed checkout, install or test stops the command before it saves a new archive. Ignore any output left by an earlier run.
 
 When a consumer changes its integration, update its commit and required paths in the runner and rerun the command. Hosted CI runs the offline provider contracts only. The three-repository check requires separate Git access and runs locally.

@@ -36,13 +36,29 @@ const consumers = [
   },
 ];
 
-function checkout({repo, commit, files}, cwd) {
-  const git = (...args) => execFileSync("git", ["-c", "core.autocrlf=false", ...args],
-    {cwd, stdio: "inherit", env: {...process.env, GIT_TERMINAL_PROMPT: "0"}});
+// A Git hook can export its own repository, worktree, object store and index.
+// Changing cwd alone would leave subsequent Git commands targeting that checkout.
+export function consumerEnvironments(parent = process.env) {
+  const local = new Set(execFileSync("git", ["rev-parse", "--local-env-vars"], {encoding: "utf8"}).trim().split(/\s+/));
+  const git = {...parent, GIT_TERMINAL_PROMPT: "0"};
+  const scripts = {...parent};
+  for (const key of Object.keys(parent)) {
+    const name = key.toUpperCase();
+    // Keep injected credential helpers and HTTPS configuration for the clone.
+    if (local.has(name) && name !== "GIT_CONFIG_COUNT") delete git[key];
+    if (local.has(name) || /^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(name)
+      || ["GH_TOKEN", "GITHUB_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN"].includes(name)) delete scripts[key];
+  }
+  return {git, scripts};
+}
+
+function checkout({repo, commit, files}, cwd, env) {
+  const git = (...args) => execFileSync("git", ["-c", "core.autocrlf=false", ...args], {cwd, stdio: "inherit", env});
   git("clone", "--quiet", "--filter=blob:none", "--no-checkout", "--depth=1", "--revision=" + commit,
     "https://github.com/" + repo + ".git", ".");
-  git("sparse-checkout", "set", "--no-cone", ...files.map(path => "/" + path));
-  git("checkout", "--quiet", "--detach", commit);
+  const target = ["--git-dir=.git", "--work-tree=."];
+  git(...target, "sparse-checkout", "set", "--no-cone", ...files.map(path => "/" + path));
+  git(...target, "checkout", "--quiet", "--detach", commit);
 }
 
 // The package check has already unpacked both archives and installed their
@@ -50,13 +66,15 @@ function checkout({repo, commit, files}, cwd) {
 // direct library dependency in a disposable directory.
 export async function runConsumers(workspace) {
   const candidate = join(workspace, "packages/asset-library");
+  const {git, scripts} = consumerEnvironments();
   for (const consumer of consumers) {
     const cwd = await mkdtemp(join(tmpdir(), "asset-consumer-"));
     try {
       console.log("Testing", consumer.repo, consumer.commit);
-      checkout(consumer, cwd);
+      checkout(consumer, cwd, git);
       const runtime = join(cwd, consumer.runtime ?? ".");
-      execSync(consumer.install ?? "npm ci --ignore-scripts --no-audit --no-fund", {cwd: runtime, stdio: "inherit"});
+      execSync(consumer.install ?? "npm ci --ignore-scripts --no-audit --no-fund",
+        {cwd: runtime, stdio: "inherit", env: scripts});
       const name = "@solarcloud7/clusterio-asset-library";
       const installed = join(runtime, "node_modules", name);
       await rename(installed, join(cwd, "registry-copy"));
@@ -64,7 +82,7 @@ export async function runConsumers(workspace) {
       const entry = createRequire(join(runtime, "package.json")).resolve(name);
       assert.equal(await realpath(entry), await realpath(join(candidate, "index.js")),
         "Consumer did not resolve the unpacked candidate");
-      execSync(consumer.test, {cwd, stdio: "inherit", env: {...process.env, GRAPHICS_CHECKOUT: workspace}});
+      execSync(consumer.test, {cwd, stdio: "inherit", env: {...scripts, GRAPHICS_CHECKOUT: workspace}});
       console.log("Passed", consumer.repo, consumer.commit);
     } finally {
       await rm(cwd, {recursive: true, force: true, maxRetries: 3});
