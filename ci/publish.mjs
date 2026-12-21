@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {appendFile} from "node:fs/promises";
-import {libraries, published, registry, releaseDir, releaseTag, verifyRelease} from "./release.mjs";
+import {published, registry, releaseDir, releaseTag, verifyRelease} from "./release.mjs";
 
 const repo = "solarcloud7/clusterio-graphics";
 const env = process.env;
@@ -65,19 +65,15 @@ function newer(candidate, current, channel) {
 
 export function nextStep(release, metadata) {
   const {version, channel} = release;
-  const [catalog, exporter] = libraries.map(key => {
-    const info = metadata[key];
-    if (published(release, key, info)) return true;
-    assert.ok(newer(version, info["dist-tags"][channel], channel), "Refusing a channel downgrade");
-    return false;
-  });
-  assert.ok(catalog || !exporter, "Exporter is public without its catalog");
-  return !catalog ? "stage-catalog" : !exporter ? "stage-exporter" : "finalize";
+  const info = metadata["asset-library"];
+  if (published(release, "asset-library", info)) return "finalize";
+  assert.ok(newer(version, info["dist-tags"][channel], channel), "Refusing a channel downgrade");
+  return "stage-asset-library";
 }
 
 export function authorize(request, next, attempt, confirmed, reserved) {
   if (request === "status") return "status";
-  if (request !== "auto") assert.equal(request, next, `Only ${next} is available for this pair`);
+  if (request !== "auto") assert.equal(request, next, `Only ${next} is available for this version`);
   if (next === "finalize") return next;
   if (reserved) return "wait";
   assert.equal(attempt, "1", "Inspect pending stages before starting a new dispatch");

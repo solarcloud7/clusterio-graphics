@@ -26,7 +26,7 @@ export function hostSession(config) {
       active = {job, spec, dataDir, lengths: new Map(), directory: await mkdtemp(join(tmpdir(), "graphics-"))};
       return empty;
     }
-    if (!active || active.job !== job) throw new Error("Unknown graphics job");
+    if (!active || active.job !== job) throw new Error("Unknown catalog job");
     if (action === "release") {
       await release();
       return empty;
@@ -37,12 +37,12 @@ export function hostSession(config) {
       }
       return readChunk(join(active.directory, file), offset);
     }
-    if (active.built) throw new Error("Graphics build already finished");
+    if (active.built) throw new Error("Catalog build already finished");
     if (action === "write") {
       const bytes = Buffer.from(data, "base64");
       if (!inputFiles.includes(file) || offset !== (active.lengths.get(file) ?? 0)
         || !bytes.length || bytes.length > chunkSize || offset + bytes.length > inputLimit) {
-        throw new Error("Invalid graphics input chunk");
+        throw new Error("Invalid catalog input chunk");
       }
       await appendFile(join(active.directory, file), bytes);
       active.lengths.set(file, offset + bytes.length);
@@ -50,7 +50,7 @@ export function hostSession(config) {
       const {directory, spec, dataDir} = active;
       await runWorker({directory, spec, dataDir, modsDir: config.get("host.mods_directory")});
       active.built = true;
-    } else throw new Error("Unknown graphics action");
+    } else throw new Error("Unknown catalog action");
     return empty;
   }
 

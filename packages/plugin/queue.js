@@ -5,7 +5,7 @@ import {runWorker} from "./util.js";
 
 // A single render slot per controller. A newer revision invalidates an in-flight job.
 export function createQueue({getPack, getOverrides, hostId, connected, root, staticDir, send, warn,
-  build = transfer, onPublish}) {
+  build = transfer, onPublish, onChange}) {
   const describe = id => describePack(getPack(id), getOverrides?.());
   const deferred = new Set();
   const published = new Map();
@@ -23,7 +23,7 @@ export function createQueue({getPack, getOverrides, hostId, connected, root, sta
     const revision = spec?.revision ?? "";
     const key = host + ":" + revision;
     const blocked = error || (!spec ? "No exported prototypes" :
-      !Number.isSafeInteger(host) ? "No graphics host selected" : "");
+      !Number.isSafeInteger(host) ? "No catalog build host selected" : "");
     const same = previous.revision === revision;
     // Keep explicit rebuilds across an offline interval, even if a cached index is valid.
     if (!same || blocked) deferred.delete(id);
@@ -35,7 +35,7 @@ export function createQueue({getPack, getOverrides, hostId, connected, root, sta
     }
     if (!blocked && same && !force && previous.state === "ready") return previous;
 
-    if (blocked || !same) published.delete(id);
+    if ((blocked || !same) && published.delete(id)) onChange?.(id);
     const state = {packId: id, revision, available: published.has(id),
       state: blocked ? "unavailable" : "queued", detail: blocked};
     states.set(id, state);
@@ -67,6 +67,7 @@ export function createQueue({getPack, getOverrides, hostId, connected, root, sta
           state.state = "ready";
           state.detail = "";
         }
+        if (snapshot !== previous) onChange?.(id);
         onPublish?.(snapshot);
       }
       try {
@@ -83,7 +84,7 @@ export function createQueue({getPack, getOverrides, hostId, connected, root, sta
           if (!connected(host)) {
             if (job.force) deferred.add(id);
             state.state = "waiting";
-            state.detail = "Graphics host offline";
+            state.detail = "Catalog build host offline";
             continue;
           }
           deferred.delete(id);
@@ -92,10 +93,10 @@ export function createQueue({getPack, getOverrides, hostId, connected, root, sta
         }
       } catch (error) {
         if (job.finished) {
-          warn("Pack " + id + " graphics cleanup failed. " + error.message);
+          warn("Pack " + id + " catalog cleanup failed. " + error.message);
         } else if (!stopped && states.get(id) === state) {
           Object.assign(state, {state: "failed", detail: error.message.slice(0, 300)});
-          warn("Pack " + id + " graphics build failed. " + state.detail);
+          warn("Pack " + id + " catalog build failed. " + state.detail);
         }
       } finally {
         running = undefined;
@@ -117,10 +118,14 @@ export function createQueue({getPack, getOverrides, hostId, connected, root, sta
     state.available = false;
     if (state.state === "ready") state.state = "failed";
     state.detail = "Published catalog failed validation";
+    onChange?.(id);
   }
   return {enqueue, status, catalog, invalidate, stop() {
     stopped = true;
     waiting.clear();
-    published.clear();
+    for (const id of published.keys()) {
+      published.delete(id);
+      onChange?.(id);
+    }
   }};
 }

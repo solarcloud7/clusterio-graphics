@@ -4,15 +4,14 @@ import {createHash} from "node:crypto";
 import {mkdir, readFile, copyFile, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 
-export const libraries = ["catalog", "exporter"];
-export const releaseDir = "dist/release";
-const files = {
-  catalog: ["README.md", "core.d.ts", "core.js", "index.d.ts", "index.js", "internal.js", "package.json"],
-  exporter: ["README.md", "cli.js", "index.js", "package.json", "render.js", "sources.d.ts", "sources.js"],
-};
+export const libraries = ["asset-library"];
+export const releaseDir = "dist/asset-library";
+const files = ["README.md", "catalog.js", "connection.js", "core.js", "exporter.js", "image.js",
+  "index.d.ts", "index.js", "internal.js", "package.json", "provider.js", "render.js", "selection.js",
+  "sources.js", "standard-worker.js", "textures.js"];
 
 // pnpm uses the build OS in byte 9 of its gzip header. Standardize on the
-// Linux runner's value before testing, hashing or retaining either archive.
+// Linux runner's value before testing, hashing or retaining the archive.
 export function normalizeGzip(bytes) {
   assert.ok(bytes.length >= 18 && bytes.readUInt32BE() === 0x1f8b0800, "Expected a plain gzip header");
   bytes[9] = 3;
@@ -27,12 +26,14 @@ export function releaseTag(tag) {
 
 export function validateLibrary(key, pkg, paths, version) {
   assert.ok(libraries.includes(key), "Unexpected release package");
-  assert.equal(pkg.name, "@solarcloud7/graphics-" + key);
+  assert.equal(pkg.name, "@solarcloud7/clusterio-asset-library");
   assert.equal(pkg.version, version);
   assert.ok(!pkg.private && !pkg.scripts, "Expected a public library without lifecycle scripts");
   assert.deepEqual(pkg.publishConfig, {access: "public", registry: "https://registry.npmjs.org/"});
-  assert.deepEqual(paths.toSorted(), files[key], `Unexpected contents of ${key}`);
-  if (key === "exporter") assert.equal(pkg.dependencies["@solarcloud7/graphics-catalog"], version);
+  assert.deepEqual(paths.toSorted(), files, `Unexpected contents of ${key}`);
+  assert.deepEqual(pkg.exports, {".": "./index.js", "./provider": "./provider.js"});
+  assert.deepEqual(pkg.dependencies, {pngjs: "7.0.0", yauzl: "^3.2.0"});
+  assert.deepEqual(pkg.optionalDependencies, {sharp: "0.35.6"});
 }
 
 export async function inspect(directory, tag) {
@@ -93,7 +94,6 @@ export function published({packages, version, channel}, key, info) {
   assert.equal(record.version, version);
   assert.equal(record.dist.integrity, pkg.integrity, `Integrity mismatch for ${pkg.name}`);
   assert.equal(info["dist-tags"][channel], version, `Check the ${channel} tag for ${pkg.name}`);
-  if (key === "exporter") assert.equal(record.dependencies[packages.catalog.name], version);
   return true;
 }
 
@@ -101,10 +101,9 @@ if (import.meta.main) {
   const release = await verifyRelease(process.argv[2]);
   const option = process.argv[3];
   if (option) {
-    assert.ok(["--check-catalog", "--check-both"].includes(option));
-    const keys = option === "--check-catalog" ? ["catalog"] : libraries;
-    const info = await registry(release, keys);
-    for (const key of keys) assert.ok(published(release, key, info[key]), key + " is not yet public");
+    assert.equal(option, "--check-public");
+    const info = await registry(release);
+    for (const key of libraries) assert.ok(published(release, key, info[key]), key + " is not yet public");
   }
   console.log(JSON.stringify(release, null, 2));
 }

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {ZipFile} from "yazl";
 import {buffer} from "node:stream/consumers";
 import {test} from "node:test";
@@ -6,9 +8,9 @@ import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {PNG} from "pngjs";
-import {openCatalog, openLegacy, limits} from "@solarcloud7/graphics-catalog";
-import {buildCatalog} from "@solarcloud7/graphics-exporter";
-import {openSources} from "@solarcloud7/graphics-exporter/sources";
+import {openCatalog, openStandard, limits} from "../packages/asset-library/catalog.js";
+import {buildCatalog} from "../packages/asset-library/exporter.js";
+import {openSources} from "../packages/asset-library/sources.js";
 
 const scope = {packId: 42, revision: "a"};
 function image(width, height, rgba) {
@@ -38,14 +40,14 @@ async function fixture(t) {
     readTexture: async name => assets.get(name), directory: path}};
 }
 
-test("legacy lookup keeps 32 px pixels, concrete planet identity and missing icon behavior", () => {
+test("standard lookup keeps 32 px pixels, concrete planet identity and missing icon behavior", () => {
   const metadata = {"space-location": [{type: "planet", name: "nauvis", icon: {x: 32, y: 0, size: 32}}]};
-  const reader = openLegacy(metadata, red);
+  const reader = openStandard(metadata, red);
   assert.equal(reader.getIcon("planet", "nauvis").width, 32);
   assert.deepEqual(pixel(reader.getIcon("space-location", "nauvis")), [240, 0, 0, 255]);
   assert.equal(reader.getIcon("planet", "absent"), undefined);
   metadata["space-location"][0].icon.x++;
-  assert.throws(() => openLegacy(metadata, red), /bounds/);
+  assert.throws(() => openStandard(metadata, red), /bounds/);
 });
 
 test("all nine categories, blueprint signal namespaces, deduplication and deterministic rebuilds", async t => {
@@ -170,14 +172,14 @@ test("multiple sheets form one catalog and an empty export cannot displace it", 
   assert.deepEqual(pixel(catalog.getIcon("planet", "0")), [0,10,20,255]);
 });
 
-test("legacy and preferred lookups share one signal mapping without sharing revisions", async t => {
+test("standard and catalog lookups share one signal mapping without sharing revisions", async t => {
   const {path, options} = await fixture(t);
-  const legacy = openLegacy({"virtual-signal": [{name: "sample", icon: {size: 32, x: 0, y: 0}}]}, red);
+  const standard = openStandard({"virtual-signal": [{name: "sample", icon: {size: 32, x: 0, y: 0}}]}, red);
   const signal = {type: "virtual", name: "sample"};
-  assert.equal(legacy.getSignalIcon(signal).width, 32);
+  assert.equal(standard.getSignalIcon(signal).width, 32);
   await buildCatalog(options);
   assert.equal((await openCatalog(path, scope)).getSignalIcon(signal).width, 64);
-  assert.equal(legacy.getSignalIcon(signal).width, 32);
+  assert.equal(standard.getSignalIcon(signal).width, 32);
 });
 
 test("duplicate concrete types cannot publish an unreadable replacement", async t => {
@@ -220,4 +222,19 @@ test("an archive with two versions cannot mix artwork across mod revisions", asy
   const source = openSources({demo: zip});
   t.after(() => source.close());
   await assert.rejects(source.readTexture("__demo__/a.png"), /Multiple mod roots/);
+});
+
+test("the workspace CLI builds a catalog from paths relative to its input file", async t => {
+  const {path, options} = await fixture(t);
+  const directory = join(path, "output");
+  const config = {defines: "defines.json", prototypes: "prototypes.json", roots: {base: "."}, ...scope};
+  await writeFile(join(path, "pack.json"), JSON.stringify(config));
+  await writeFile(join(path, "defines.json"), JSON.stringify(options.defines));
+  await writeFile(join(path, "prototypes.json"), JSON.stringify(options.prototypes));
+  await writeFile(join(path, "icon.png"), red);
+  await writeFile(join(path, "planet.png"), blue);
+  execFileSync(process.execPath, ["cli.js", join(path, "pack.json"), directory]);
+  const pack = await AssetLibrary.openCatalog({...scope, directory});
+  assert.equal((await pack.getIcon({type: "planet", name: "sample"})).width, 128);
+  assert.equal((await pack.getInventory(Object.keys(limits))).length, 9);
 });

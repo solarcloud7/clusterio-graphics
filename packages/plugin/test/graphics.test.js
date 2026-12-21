@@ -6,8 +6,9 @@ import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {setTimeout as sleep} from "node:timers/promises";
 import {Address, Link, ModPack, VirtualConnector, registerPluginMessages} from "@clusterio/lib";
-import {openCatalog, pixelDigestV1} from "@solarcloud7/graphics-catalog";
-import {buildCatalog} from "@solarcloud7/graphics-exporter";
+import {AssetLibrary, pixelDigestV1} from "@solarcloud7/clusterio-asset-library";
+import {openCatalog} from "../../asset-library/catalog.js";
+import {buildCatalog} from "../../asset-library/exporter.js";
 import {PNG} from "pngjs";
 import {GraphicsTransfer, GraphicsCommand, plugin, chunkSize} from "../index.js";
 import {resolveRoots, describePack} from "../pack.js";
@@ -175,8 +176,20 @@ test("a rebuild requested at publication runs after the previous host cleanup", 
 
 function startController(t, {pack, dir, params}) {
   const listeners = {};
-  const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "hostConnectionEvent",
-    "shutdown"].map(k => [k, {attach: (_, fn) => { listeners[k] = fn; }}]));
+  const hooks = {};
+  for (const key of ["controllerConfigFieldChanged", "modPacksUpdated", "hostConnectionEvent", "shutdown"]) {
+    const handlers = new Map();
+    hooks[key] = {
+      attach(name, handler) {
+        assert.ok(!handlers.has(name));
+        handlers.set(name, handler);
+      },
+      detach(name) { handlers.delete(name); },
+    };
+    listeners[key] = async (...args) => {
+      for (const handler of [...handlers.values()]) await handler(...args);
+    };
+  }
   let handle;
   const connections = new Map();
   const fields = {"graphics.host_id": 4, "controller.database_directory": dir, "graphics.pack_overrides": {}};
@@ -189,6 +202,89 @@ function startController(t, {pack, dir, params}) {
   t.after(listeners.shutdown);
   return {queue, controller, listeners, handle, connections, warnings, fields};
 }
+
+async function publicPack(t, controller, queue) {
+  const connection = await AssetLibrary.connect({
+    controller,
+    plugins: {checkEnabled: name => name === plugin.name, waitFor: async () => queue},
+  });
+  t.after(connection.close);
+  return connection.forPack(7);
+}
+
+test("public pack follows the real provider through publication, replacement, revocation and restoration", async t => {
+  const env = await environment(t);
+  const {controller, queue, listeners, connections, handle} = startController(t, env);
+  await waitFor(() => queue.status(7).state === "waiting");
+  const pack = await publicPack(t, controller, queue);
+  const query = {category: "item", name: "sample"};
+  const pending = await pack.snapshot();
+  assert.equal(await pending.getIcon(query), undefined);
+  const changes = [];
+  const observed = [];
+  const unsubscribe = pack.onChange(() => {
+    changes.push(queue.catalog(7)?.fingerprint);
+    observed.push(pack.snapshot().catch(error => error));
+  });
+  connections.set(4, {});
+  await listeners.hostConnectionEvent({id: 4}, "connect");
+  await waitFor(() => queue.status(7).state === "ready");
+  const first = queue.catalog(7);
+  assert.deepEqual(changes, [first.fingerprint]);
+  assert.throws(pending.assertCurrent, /Stale/);
+  const initial = await observed[0];
+  initial.assertCurrent();
+  const image = await initial.getIcon(query);
+  assert.equal(image.source, "enhanced");
+  assert.equal((await image.toRGBA())[0], 255);
+
+  async function rebuild() {
+    await handle(new GraphicsCommand("rebuild", 7));
+    await waitFor(() => queue.status(7).state === "ready");
+  }
+  await rebuild();
+  initial.assertCurrent();
+  assert.deepEqual(changes, [first.fingerprint], "identical bytes do not change the snapshot");
+
+  const next = new PNG({width: 64, height: 64});
+  next.data.fill(Buffer.from([77, 88, 99, 255]));
+  await writeFile(join(env.dir, "base", "test.png"), PNG.sync.write(next));
+  await rebuild();
+  const second = queue.catalog(7);
+  assert.equal(second.revision, first.revision);
+  assert.notEqual(second.fingerprint, first.fingerprint);
+  assert.deepEqual(changes, [first.fingerprint, second.fingerprint]);
+  await assert.rejects(initial.getIcon(query), /Stale/);
+  const replacement = await observed[1];
+  replacement.assertCurrent();
+  assert.notEqual(replacement.identity, initial.identity);
+  assert.deepEqual(await (await replacement.getIcon(query)).toRGBA(), next.data);
+
+  const index = JSON.parse(await readFile(join(second.directory, "catalog.json")));
+  await rm(join(second.directory, index.sheets[0].sha256 + ".png"));
+  await assert.rejects(pack.getIcon(query), /ENOENT|Stale/);
+  assert.deepEqual(changes, [first.fingerprint, second.fingerprint, undefined]);
+  assert.equal(queue.status(7).available, false);
+  await assert.rejects(replacement.getIcon(query), /Stale/);
+  const unavailable = await observed[2];
+  unavailable.assertCurrent();
+  assert.equal(await unavailable.getIcon(query), undefined);
+
+  await rebuild();
+  assert.deepEqual(changes, [first.fingerprint, second.fingerprint, undefined, second.fingerprint]);
+  const restored = await observed[3];
+  restored.assertCurrent();
+  assert.equal((await pack.snapshot()).identity, restored.identity);
+  assert.notEqual(restored.identity, replacement.identity);
+  assert.throws(replacement.assertCurrent, /Stale/);
+  assert.throws(unavailable.assertCurrent, /Stale/);
+  assert.deepEqual(await (await pack.getIcon(query)).toRGBA(), next.data);
+  unsubscribe();
+  controller.modPacks.delete(7);
+  await listeners.modPacksUpdated([env.pack]);
+  assert.equal(changes.length, 4);
+  assert.throws(restored.assertCurrent, /Stale/);
+});
 
 async function legacyEnvironment(t) {
   const env = await environment(t);
@@ -537,7 +633,7 @@ test("controller shares a worker-decoded multi-sheet reader and keeps only the l
   assert.equal(second.getIcon("planet", "nauvis"), undefined);
 });
 
-test("412 aliases use one crop per tile and two controller pack checks per batch, including revocation", async t => {
+test("412 aliases use one crop per tile and constant pack checks through both provider and public batches", async t => {
   const env = await environment(t);
   const spec = describePack(env.pack);
   const directory = join(env.dir, "graphics", String(env.pack.id));
@@ -568,6 +664,21 @@ test("412 aliases use one crop per tile and two controller pack checks per batch
   assert.equal(checks.mock.callCount(), 4);
   assert.equal(crops.mock.callCount(), 1, "worker prepares digests without controller crops");
   assert.equal(encoded.mock.callCount(), 0);
+  const pack = await publicPack(t, controller, queue);
+  const snapshot = await pack.snapshot();
+  checks.mock.resetCalls();
+  const batch = await snapshot.getInventory(["item", "quality", "item"]);
+  const batchChecks = checks.mock.callCount();
+  assert.deepEqual(batch, rows.map(row => ({...row, source: "enhanced"})));
+  checks.mock.resetCalls();
+  assert.deepEqual(await snapshot.getInventory(["quality"]), []);
+  assert.equal(checks.mock.callCount(), batchChecks);
+  assert.ok(batchChecks > 0 && batchChecks <= 8, "snapshot and provider guard each batch, never each alias");
+  assert.equal(crops.mock.callCount(), 1);
+  assert.equal(encoded.mock.callCount(), 0);
+  assert.equal(await snapshot.getIcon({category: "item", name: "gear"}), undefined);
+  assert.equal((await snapshot.listIcons("item")).length, 414);
+
   assert.equal(reader.getCategoryIcon("item", "gear"), undefined);
   assert.ok(reader.getIcon("item", "gear"));
   assert.ok(reader.getIcon("tool", "gear"));
@@ -576,6 +687,7 @@ test("412 aliases use one crop per tile and two controller pack checks per batch
   Object.defineProperty(categories, 0, {get() { env.pack.isDeleted = true; return "item"; }});
   assert.throws(() => reader.inventoryV1(categories), /Stale/);
   assert.throws(() => reader.inventoryV1([]), /Stale/);
+  await assert.rejects(snapshot.getInventory(["item"]), /Stale/);
 });
 
 test("warm opens revalidate same-length sheet replacements and reject a changed index", async t => {

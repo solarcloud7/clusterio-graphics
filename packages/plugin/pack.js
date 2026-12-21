@@ -2,7 +2,7 @@ import {createHash} from "node:crypto";
 import {createReadStream} from "node:fs";
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
-import {digest} from "@solarcloud7/graphics-catalog";
+import {digest} from "@solarcloud7/clusterio-asset-library/provider";
 
 export const inputFiles = ["defines", "prototypes"];
 const builtin = new Set(["base", "space-age", "quality", "elevated-rails", "recycler"]);
@@ -22,18 +22,18 @@ function hasFields(value, fields) {
 function applyOverride(spec, pack, pin) {
   const manifest = pack.exportManifest;
   if (!hasFields(pin, ["factorioVersion", "game", "defines", "prototypes", "exportedAt", "builtins", "mods"])
-    || !record(pin.mods) || !Array.isArray(pin.builtins)) throw new Error("Invalid graphics pack override");
+    || !record(pin.mods) || !Array.isArray(pin.builtins)) throw new Error("Invalid Asset Library pack override");
   if (typeof spec.game !== "string" || !/^\d+\.\d+$/.test(spec.game) || pin.factorioVersion !== spec.game
     || typeof pin.game !== "string" || !version.test(pin.game)) {
-    throw new Error("Graphics override requires the matching partial version and an exact target version");
+    throw new Error("Pack override requires the matching partial version and an exact target version");
   }
   if (typeof pin.exportedAt !== "string" || !pin.exportedAt || pin.exportedAt !== manifest.exportedAt
     || inputFiles.some(key => pin[key] !== manifest.assets[key])) {
-    throw new Error("Graphics override does not match this export");
+    throw new Error("Pack override does not match this export");
   }
   const expected = new Set(pin.builtins);
   if (!expected.has("base") || expected.size !== pin.builtins.length) {
-    throw new Error("Graphics override needs base and unique built-in names");
+    throw new Error("Pack override needs base and unique built-in names");
   }
   // A 2.0 pack has no recycler record by default. Allow an operator to attest
   // its presence in the 2.1 export, never to turn a disabled mod back on.
@@ -41,12 +41,12 @@ function applyOverride(spec, pack, pin) {
     && expected.has("recycler") && !pack.mods.has("recycler");
   if (implicitRecycler) expected.delete("recycler");
   if (expected.size + Object.keys(pin.mods).length !== spec.mods.length) {
-    throw new Error("Graphics override must match all enabled mods");
+    throw new Error("Pack override must match all enabled mods");
   }
   for (const mod of spec.mods) {
     if (builtin.has(mod.name)) {
       if (!expected.delete(mod.name) || mod.version !== spec.game + ".0" || mod.sha1 !== undefined) {
-        throw new Error("Graphics override cannot replace built-in " + mod.name);
+        throw new Error("Pack override cannot replace built-in " + mod.name);
       }
       mod.version = pin.game;
     } else {
@@ -55,12 +55,12 @@ function applyOverride(spec, pack, pin) {
         || typeof entry.version !== "string" || !version.test(entry.version)
         || typeof entry.sha1 !== "string" || !checksum.test(entry.sha1)
         || (mod.sha1 !== undefined && mod.sha1 !== entry.sha1)) {
-        throw new Error("Missing or conflicting graphics pin for " + mod.name);
+        throw new Error("Missing or conflicting mod pin for " + mod.name);
       }
       mod.sha1 = entry.sha1;
     }
   }
-  if (expected.size) throw new Error("Graphics override contains unexpected built-ins");
+  if (expected.size) throw new Error("Pack override contains unexpected built-ins");
   spec.source = {factorioVersion: spec.game, exportedAt: pin.exportedAt};
   if (implicitRecycler) {
     spec.mods.push({name: "recycler", version: pin.game});
@@ -98,7 +98,7 @@ export async function checkHash(file, expected) {
 }
 
 export async function resolveRoots(spec, dataDir, modsDir) {
-  if (!dataDir) throw new Error("Headless host. Set graphics.data_directory on a graphics-capable host.");
+  if (!dataDir) throw new Error("Headless host. Set graphics.data_directory on the catalog build host.");
   if (!version.test(spec.game)) throw new Error("A full Factorio version is required");
   const roots = Object.create(null);
   roots.core = join(dataDir, "core");

@@ -47,14 +47,13 @@ jobs:
       - name: Build and smoke-test the packed workspace
         if: matrix.check == 'package'
         run: pnpm run test:package
-      - name: Retain the tested library pair for approval
+      - name: Retain the tested library for approval
         if: matrix.check == 'package' && github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: graphics-${{ github.ref_name }}-${{ github.run_attempt }}
           path: |
-            dist/release/catalog.tgz
-            dist/release/exporter.tgz
-            dist/release/release.json
+            dist/asset-library/asset-library.tgz
+            dist/asset-library/release.json
           if-no-files-found: error
           retention-days: 30

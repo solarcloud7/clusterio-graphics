@@ -56,21 +56,38 @@ try {
     console.log(`Checked ${packed.name} (${files.length} files)`);
   }
 
-  for (const path of ["catalog/core.d.ts", "catalog/index.d.ts", "exporter/sources.d.ts", "plugin/worker.js"]) {
+  for (const path of ["asset-library/index.d.ts", "asset-library/provider.js", "plugin/worker.js"]) {
     assert.ok((await stat(join(workspace, "packages", path))).size > 0, path);
   }
   const web = join(workspace, "packages/plugin/dist/web");
   const {main} = await json(join(web, "manifest.json"));
   const bundle = await import(pathToFileURL(join(web, main)));
-  assert.equal((await bundle.get("./")).plugin.name, "graphics");
+  const {plugin} = await bundle.get("./");
+  assert.equal(plugin.name, "graphics");
+  assert.equal(plugin.title, "Clusterio Asset Library");
   assert.equal((await bundle.get("./package.json")).version, versions.get("@solarcloud7/clusterio-graphics"));
 
-  for (const path of ["packages/plugin/test/load.test.js", "test/chat-relay.test.js",
-    "test/fixtures/chat-relay-v1.json", "test/fixtures/open-chat-relay.mjs"]) await copy(path);
-  execFileSync(process.execPath, ["--test", "test/chat-relay.test.js", "packages/plugin/test/load.test.js"],
-    {cwd: workspace, stdio: "inherit"});
+  const tests = ["test/connection.test.js", "test/contracts.test.js", "test/chat-relay.test.js",
+    "packages/plugin/test/load.test.js", "packages/plugin/test/graphics.test.js"];
+  for (const path of [...tests, "test/types/consumer.mts", "test/fixtures/chat-relay-v1.json",
+    "test/fixtures/open-chat-relay.mjs"]) await copy(path);
+  pnpm(workspace, ["run", "test:types"]);
+  execFileSync(process.execPath, ["--test", ...tests], {cwd: workspace, stdio: "inherit"});
+  // Reject accidental static imports of the optional renderer, ZIP backend or Clusterio.
+  execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import {registerHooks} from "node:module";
+    import {readFile} from "node:fs/promises";
+    registerHooks({resolve(id, context, next) {
+      if (id === "sharp" || id === "yauzl" || id.startsWith("@clusterio/")) throw Error(id);
+      return next(id, context);
+    }});
+    const {AssetLibrary} = await import("@solarcloud7/clusterio-asset-library");
+    const {legacy} = JSON.parse(await readFile("test/fixtures/chat-relay-v1.json"));
+    const pack = await AssetLibrary.openStandard({metadata: legacy.metadata, spritesheet: Buffer.from(legacy.png, "base64")});
+    if ((await pack.getIcon({type:"item", name:"iron-plate"}))?.width !== 32) throw Error("Standard reader unavailable");
+  `], {cwd: workspace, stdio: "inherit"});
   const tag = process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME
-    : "v" + versions.get("@solarcloud7/graphics-catalog");
+    : "v" + versions.get("@solarcloud7/clusterio-asset-library");
   await saveTested(workspace, tag);
 } finally {
   await rm(workspace, {recursive: true, force: true});

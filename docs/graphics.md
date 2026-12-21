@@ -1,29 +1,65 @@
-# Choosing artwork for a consumer
+# How Clusterio Asset Library extends the standard export
 
-Use the catalog for a single icon. Read a source PNG when the renderer needs animation frames, orientation or shadows.
+[Consumer guides](consumers/README.md) · [Configure a host](clusterio.md) · [Build offline](../README.md#export-an-entire-mod-pack)
 
-## What each consumer needs
+## Doesn't Clusterio already export icons?
 
-These examples show where the shared APIs fit in existing code. The [offline example](../README.md#shared-apis) runs independently of those applications.
+**Yes.** Clusterio’s [standard export](https://github.com/clusterio/clusterio/blob/bbcb64d411c17b99c7c3bc0b65fe32f7719c4367/packages/host/src/export.ts#L672-L703) includes a 32 px spritesheet and metadata. Both exporters read the original artwork. The Asset Library keeps more detail for larger displays when the source image allows it.
 
-| Consumer | Input and output | Why use Graphics here? |
+![The same item, planet and achievement shown at the same scale. All three use 32 px tiles in the standard export. The optional catalog supports up to 64 px for the item and 128 px for the planet and achievement.](images/export-comparison.svg)
+
+**Event notifications can use either sheet.** A research completion uses the technology icon. An achievement unlock uses the achievement icon. A dashboard can show the pack’s 32 px tile beside the event, while [Chat Relay](consumers/chat-relay.md) can use the larger image for the same event.
+
+| Question | Standard Clusterio export | Clusterio Asset Library (optional) |
 | --- | --- | --- |
-| [Chat Relay emoji sync](https://github.com/PHIDIAS0303/chat_relay/blob/main/lib/iconTiles.ts) | `getIcon("item", "iron-plate")` returns the item PNG and its dimensions. A separate `getIcon("quality", "legendary")` supplies badge art. | Discord can receive more detail from the original artwork. Chat Relay keeps the badge placement, upload size, emoji approvals and Discord IDs. |
-| [Atlas mover catalog](https://github.com/solarcloud7/clusterio-atlas/blob/d778e48f4a24f356c8bde33049cc218a43100c56/tools/sprites/build-movers-sheet.mjs#L280-L309) | `getIcon("spider-vehicle", "spidertron")` supplies a 64 × 64 tile. Atlas adds a one-pixel border and sets the anchor to (33, 33). | Graphics extracts the main frame from the 120 × 64 strip once. Atlas can pack its 66 × 66 marker offline without opening the client files or changing map coordinates. |
-| [Surface Export gateway view](https://github.com/solarcloud7/clusterio-surface-export/blob/main/docker/seed-data/external_plugins/surface_export/web/icons.tsx) | After selecting the instance’s pack, the controller can return the PNG from `getIcon("planet", "nauvis")` for the destination. | The browser needs only the selected planet. It can retain a fixed display size and avoid decoding the entire catalog. |
-| Blueprint signal list | `getSignalIcon({type: "virtual", name: "signal-A"})` resolves a virtual signal. Omitting the type selects an item. | A signal, fluid and item with the same name resolve separately. The renderer can use the same lookup for blueprint labels and filters. |
-| Blueprint and Atlas entity rendering | `readTexture(layer.filename)` returns the complete PNG identified by a prototype layer. The renderer uses the layer’s frame size, direction and offset to select pixels. | Both renderers can read installed mods and ZIPs through one resolver, preserving original frame geometry. Placement, rail connectivity, shadows and world state stay with the renderer. |
+| Which spritesheets are available? | One `spritesheet.png` with tile positions in `metadata.json` | The standard sheet stays available alongside one or more additional PNG sheets indexed by `catalog.json` |
+| How much detail is available? | A 32 px tile for small views | Up to 64 px for items and 128 px for technologies, achievements and locations. The exporter reads original layers and starmap artwork to preserve detail. |
+| Which icons are covered? | The pack’s metadata lists available items, fluids, recipes, virtual signals, technologies, space locations, quality, entities and [achievements](https://github.com/clusterio/clusterio/commit/5f4943dd9ffeabb65c66d1890a516db30bd84aac). | The [same categories](#icon-sizes) with source artwork. For planets, the exporter prefers starmap artwork when available. |
+| What does the cluster store? | The normal export assets | An additional `catalog.json` and content-addressed PNGs under the controller’s `graphics/<pack-id>/` directory |
+
+## Does the plugin change the standard export?
+
+**No. The plugin adds a separate catalog.** Both paths use the same defines and prototypes. [Clusterio uses `defines.prototypes` to group prototype types](https://github.com/clusterio/clusterio/blob/bbcb64d411c17b99c7c3bc0b65fe32f7719c4367/packages/host/src/export.ts#L672-L703) and reads their icon definitions to build the standard sheet. It also saves that data as `defines.json` and `prototypes.json`. The Asset Library reuses those files after the export completes.
+
+The [build host](clusterio.md#setup) reads the original artwork locally and returns a separate index and PNG sheets. The mod pack, export manifest and standard assets stay unchanged. Existing views keep their standard icons until they opt in. The [offline exporter](../README.md#export-an-entire-mod-pack) can also build a catalog without a running cluster.
+
+## Do I need a game client instead of the server?
+
+**Keep running the headless server.** The headless distribution lacks the built-in artwork. [Clusterio’s own exporter](https://github.com/clusterio/clusterio/blob/bbcb64d411c17b99c7c3bc0b65fe32f7719c4367/packages/host/src/export.ts#L530-L552) can look for a nearby full install with the same major and minor version. Without one, built-in icons can be missing even when the rest of the export succeeds.
+
+| Machine or task | Client data needed? |
+| --- | --- |
+| Instance running a game | No change to the server installation |
+| Controller serving a validated catalog | No. It reads the generated files. |
+| Asset Library build host | Yes. Point `graphics.data_directory` at the full client’s `data` folder. The plugin checks the exact game and enabled built-in versions and verifies external mod ZIP checksums. |
+| Offline renderer or exporter | Supply the original directories or ZIPs referenced by the selected prototypes. The caller verifies the pack and versions. |
+| Reader, dashboard or synthetic tests | No client, game process or additional container required |
+
+The build host can be a different machine from the game server. It reads files without launching the client. If the pack records only a partial version, follow [verified legacy exports](clusterio.md#verified-legacy-exports) before configuring a build.
+
+## Why keep this separate from Clusterio?
+
+Changes that improve the standard export belong upstream. Clusterio’s [addition of achievement icons](https://github.com/clusterio/clusterio/commit/5f4943dd9ffeabb65c66d1890a516db30bd84aac) is one example. A separate plugin lets operators choose whether to pay the extra storage and processing costs. Sharing the reader and renderer in one package also lets offline tools use them without installing Clusterio.
+
+| Where the work fits | Why |
+| --- | --- |
+| **Clusterio** • standard export coverage and correctness | An upstream fix reaches every consumer of the ordinary export. |
+| **Asset Library plugin** • build host, rebuilds and larger sheets | Each operator decides whether to supply client art and budget for the extra files and processing. Existing dashboards keep their small sheet. |
+| **Shared npm package** • source access and named lookups | Atlas can resolve original textures offline. Chat Relay can read icons without loading the renderer. Each can adopt library fixes independently of controller upgrades. |
+| **Consumer** • badges, permissions, frame selection and layout | Discord approval rules and map rendering can change independently of the export format. |
 
 ## Why build the full catalog?
 
-A single export shares identical pixels across all nine categories. The [measured pack](review.md) had 2,398 references and 1,643 distinct tiles. The reader verifies the pack ID, revision, bounds and sheet hashes at open time. Reuse that reader across lookups to avoid decoding the sheets for every request.
+In [one measured pack](review.md#first-independent-exporter-run), **2,398 named entries shared 1,643 tiles**. That saved 755 duplicate tiles while preserving the names. The supplemental PNG still cost 18,742.4 KB plus 465.0 KB for the index. The decoded sheet occupied 44,236.8 KB. Actual costs vary by pack.
 
-| Icon category | Maximum side | Reason |
+Build once per revision when several views need the same art. Reuse an open reader across a batch. For a small status list, the standard export may be the better fit.
+
+## Icon sizes
+
+| Category | Maximum side | Example |
 | --- | ---: | --- |
-| Items, fluids, recipes, virtual signals, entities and quality | 64 px | Retain the common inventory frame without enlarging small originals. |
-| Technologies and achievements | 128 px | Keep fine details for larger notification artwork. |
-| Planets and other space locations | 128 px | Reduce starmap artwork once for previews. Use the ordinary icon if the starmap is missing. |
+| Item, fluid, recipe, virtual signal, entity, quality | 64 px | A 56 px mod item stays 56 px |
+| Technology, achievement | 128 px | A research or achievement notification |
+| Space location, including planet | 128 px | Prefer starmap artwork, fall back to the ordinary icon |
 
-## Picking the right pack
-
-Bind each reader to the exact revision of its mod pack. Two packs can use the same prototype name for different images. If the catalog is missing or mismatched, use the consumer’s existing artwork for that pack. The [reader](../packages/catalog/index.js) also exposes `openLegacy` for Clusterio metadata and its corresponding PNG.
+The exporter enforces these [size caps](../packages/asset-library/internal.js) automatically. Use the returned dimensions. An icon represents one square image. [Original textures](consumers/atlas.md) preserve the frames a renderer needs.

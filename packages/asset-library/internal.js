@@ -2,7 +2,7 @@ import {createHash} from "node:crypto";
 import {readFile, stat} from "node:fs/promises";
 import {join} from "node:path";
 import {PNG} from "pngjs";
-import {cropIcon, maxPixels, pixelDigestV1, uniqueIcons, validSheetHeader} from "./core.js";
+import {cropIcon, isIconName, maxPixels, pixelDigestV1, uniqueIcons, validSheetHeader} from "./core.js";
 
 export const limits = Object.freeze({
   item: 64, fluid: 64, recipe: 64, "virtual-signal": 64, entity: 64, quality: 64,
@@ -28,6 +28,13 @@ export function layout(entries, sheets, mode = "published") {
   const concrete = new Map(), groups = new Map(), inventory = new Map();
   const positions = new Map();
   for (const {type, category, name, sheet, x, y, size} of entries) {
+    if (!inventory.has(category)) inventory.set(category, []);
+    // The strict legacy methods skipped names without artwork. Retain those names
+    // for cross-source ambiguity checks without changing the legacy results.
+    if (mode === "standard" && size === undefined) {
+      inventory.get(category).push({type, name, missing: true});
+      continue;
+    }
     const id = key(type, name);
     let tile;
     // Unavailable legacy names still count when deciding category ambiguity.
@@ -47,18 +54,25 @@ export function layout(entries, sheets, mode = "published") {
       tile = undefined;
     }
     concrete.set(id, tile);
-    if (!inventory.has(category)) inventory.set(category, []);
     inventory.get(category).push({type, name});
   }
+  // Keep unavailable and ambiguous names distinct from absent ones for
+  // cross-source resolution. The legacy group index only contains usable tiles.
+  const matches = new Map();
   for (const [category, rows] of inventory) {
+    const byName = new Map();
+    for (const row of rows) {
+      if (isIconName(row)) byName.set(row.name, byName.has(row.name) ? null : row);
+    }
+    matches.set(category, byName);
     const group = new Map();
-    for (const {type, name} of uniqueIcons(rows)) {
+    for (const {type, name} of uniqueIcons(mode === "standard" ? rows.filter(row => !row.missing) : rows)) {
       const tile = concrete.get(key(type, name));
       if (tile) group.set(name, {type, tile});
     }
     groups.set(category, group);
   }
-  return {concrete, groups, inventory};
+  return {concrete, groups, matches, inventory};
 }
 
 function crop(images, tile) {
@@ -81,7 +95,7 @@ function encoded(pixels) {
   return {width: pixels.width, height: pixels.height, png: PNG.sync.write(pixels)};
 }
 
-export function createReader({concrete, groups, inventory, images}) {
+export function createReader({concrete, groups, matches, inventory, images}) {
   // Transferred Buffers arrive as Uint8Array views. Rewrap without copying pixels.
   for (const image of images) {
     const {data} = image;
@@ -99,6 +113,29 @@ export function createReader({concrete, groups, inventory, images}) {
   }
   return {
     getIcon, getPixels, getCategoryIcon,
+    getExactPixels(type, name) {
+      return crop(images, concrete.get(key(type, name)));
+    },
+    getCategoryMatch(category, name) {
+      const row = matches.get(category)?.get(name);
+      if (row === null) return {ambiguous: true};
+      if (!row) return undefined;
+      return {type: row.type, available: !row.missing && Boolean(concrete.get(key(row.type, name)))};
+    },
+    iconRows(categories, includeDigest = false) {
+      const rows = [];
+      for (const category of new Set(categories)) {
+        for (const entry of inventory.get(category) ?? []) {
+          if (includeDigest && !isIconName(entry)) continue;
+          const {type, name, missing} = entry;
+          const tile = !missing && concrete.get(key(type, name));
+          const row = {category, type, name, available: Boolean(tile)};
+          if (tile && includeDigest) row.digest = tileDigest(images, tile);
+          rows.push(row);
+        }
+      }
+      return rows;
+    },
     inventoryV1(categories) {
       const result = [];
       for (const category of new Set(categories)) {
@@ -109,7 +146,9 @@ export function createReader({concrete, groups, inventory, images}) {
       return result;
     },
     *listIcons(category) {
-      for (const {type, name} of inventory.get(category) ?? []) yield {type, name};
+      for (const {type, name, missing} of inventory.get(category) ?? []) {
+        if (!missing) yield {type, name};
+      }
     },
     getSignalIcon({type = "item", name}) {
       const category = type === "virtual" ? "virtual-signal" : type;

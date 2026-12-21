@@ -14,7 +14,7 @@ export function runWorker(workerData) {
     worker.once("error", reject);
     worker.once("exit", code => {
       clearTimeout(timeout);
-      if (code || !result) reject(new Error("Graphics worker stopped before completion"));
+      if (code || !result) reject(new Error("Asset Library worker stopped before completion"));
       else resolve(result);
     });
   });

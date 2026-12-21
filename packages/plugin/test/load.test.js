@@ -1,12 +1,15 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {resolve} from "node:path";
+import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import * as lib from "@clusterio/lib";
 import {GraphicsCommand, GraphicsTransfer} from "../index.js";
 
 test("Clusterio discovers host, controller and ctl entries with opt-in configuration", async () => {
   const infos = await lib.loadPluginInfos(new Map([["graphics", resolve(import.meta.dirname, "..")]]));
   assert.equal(infos.length, 1);
+  assert.equal(infos[0].name, "graphics");
+  assert.equal(infos[0].title, "Clusterio Asset Library");
   lib.addPluginConfigFields(infos);
   lib.registerPluginMessages(infos);
   lib.registerPluginPermissions(infos);
@@ -57,4 +60,31 @@ test("Clusterio discovers host, controller and ctl entries with opt-in configura
   await tree.subCommands.get("status").run({pack: 123}, control);
   assert.equal(report.packId, 123);
   await handlers.get("shutdown")();
+});
+
+test("connections coexist with the consumer's real Clusterio hooks and config", async () => {
+  const hooks = Object.fromEntries(["controllerConfigFieldChanged", "instanceConfigFieldChanged", "modPacksUpdated",
+    "instanceStatusChanged", "shutdown"].map(key => [key, new lib.AsyncHook()]));
+  const config = new lib.ControllerConfig("controller");
+  const instance = {config: new lib.InstanceConfig("controller")};
+  config.set("controller.default_mod_pack_id", 42);
+  const controller = {config, hooks, modPacks: new Map(), instances: new Map([[7, instance]])};
+  hooks.shutdown.attach("consumer", () => {});
+  const a = await AssetLibrary.connect({controller});
+  const b = await AssetLibrary.connect({controller});
+  assert.equal(hooks.shutdown.size, 3);
+  const sensor = b.forInstance(7);
+  const before = await sensor.snapshot();
+  let changes = 0;
+  sensor.onChange(() => changes++);
+  instance.config.set("factorio.mod_pack_id", 8);
+  await hooks.instanceConfigFieldChanged.invoke(instance, "factorio.mod_pack_id", 8, null);
+  assert.throws(before.assertCurrent, /Stale/);
+  assert.equal(changes, 1);
+  await a.close();
+  assert.equal(hooks.shutdown.size, 2);
+  await hooks.shutdown.invoke();
+  assert.deepEqual([...hooks.shutdown.attached], ["consumer"]);
+  assert.equal(hooks.modPacksUpdated.size, 0);
+  await assert.rejects(sensor.snapshot(), /closed/);
 });
