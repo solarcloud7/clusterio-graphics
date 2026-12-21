@@ -1,7 +1,7 @@
 {
   "name": "@solarcloud7/clusterio-asset-library",
   "type": "module",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Read Factorio icons and original textures, build sprite sheets and follow Clusterio mod packs.",
   "engines": {
     "node": ">=24"
