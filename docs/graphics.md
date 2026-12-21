@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | Which spritesheets are available? | One `spritesheet.png` with tile positions in `metadata.json` | The standard sheet stays available alongside one or more additional PNG sheets indexed by `catalog.json` |
 | How much detail is available? | A 32 px tile for small views | Up to 64 px for items and 128 px for technologies, achievements and locations. The exporter reads original layers and starmap artwork to preserve detail. |
-| Which icons are covered? | The pack’s metadata lists available items, fluids, recipes, virtual signals, technologies, space locations, quality, entities and [achievements](https://github.com/clusterio/clusterio/commit/5f4943dd9ffeabb65c66d1890a516db30bd84aac). | The [same categories](#icon-sizes) with source artwork. For planets, the exporter prefers starmap artwork when available. |
+| Which icons are covered? | The pack’s metadata lists available items, fluids, recipes, virtual signals, technologies, space locations, quality, entities and [achievements](https://github.com/clusterio/clusterio/commit/5f4943dd9ffeabb65c66d1890a516db30bd84aac). | The [enhanced catalog](#icon-sizes) also includes asteroid chunks when the pack defines them with artwork. For planets, the exporter prefers starmap artwork when available. |
 | What does the cluster store? | The normal export assets | An additional `catalog.json` and content-addressed PNGs under the controller’s `graphics/<pack-id>/` directory |
 
 ## Does the plugin change the standard export?
@@ -59,7 +59,10 @@ Build once per revision when several views need the same art. Reuse an open read
 | Category | Maximum side | Example |
 | --- | ---: | --- |
 | Item, fluid, recipe, virtual signal, entity, quality | 64 px | A 56 px mod item stays 56 px |
+| Asteroid chunk | 64 px | A metallic asteroid chunk on a [blueprint cover](consumers/blueprints.md#draw-the-cover) |
 | Technology, achievement | 128 px | A research or achievement notification |
 | Space location, including planet | 128 px | Prefer starmap artwork, fall back to the ordinary icon |
 
 The exporter enforces these [size caps](../packages/asset-library/internal.js) automatically. Use the returned dimensions. An icon represents one square image. [Original textures](consumers/atlas.md) preserve the frames a renderer needs.
+
+**Before rebuilding a pack with asteroid chunks**, update the controller, build host and any offline readers that open its catalog. Older readers reject the entire catalog if it contains an unknown category. Updated readers can still open existing catalogs. Run a [rebuild](clusterio.md#check-a-pack) to add the new icons.

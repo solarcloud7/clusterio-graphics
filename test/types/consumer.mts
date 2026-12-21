@@ -17,6 +17,8 @@ export async function connected(context: AssetContext) {
   const unsubscribe = pack.onChange(() => console.log("Refresh previews"));
   try {
     await connection.forPack(42).getSignalIcon({type: "virtual", name: "signal-A"});
+    await pack.getSignalIcon({type: "asteroid-chunk", name: "metallic-asteroid-chunk"});
+    await pack.getSignalIcon({name: "iron-plate", quality: "legendary"});
     const inventory = await pack.getInventory(["item", "quality"] as const);
     for (const {category, type, name, source, digest} of inventory) {
       console.log(category, digest, await pack.getIcon({type, name, source}));
