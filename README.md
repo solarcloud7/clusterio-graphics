@@ -94,3 +94,25 @@ pnpm run test:package
 - **package** builds the web bundle and packs the library and private plugin. It checks the tarball contents and dependency versions, then loads the web bundle and runs Clusterio discovery and fixture tests against the unpacked files in a temporary workspace.
 
 Both jobs use generated artwork and the frozen lockfile. After installation the checks run offline, without another checkout, Factorio, Docker or live services. The package check retains the tested library tarball and its checksums under `dist/asset-library/`. See [staged npm releases](docs/publishing.md) for first registration, approvals and recovery.
+
+## Test a candidate in all three consumers
+
+The [provider contracts](test/contracts.test.js) run automatically in CI against both the source and packed library. For a change to the shared API, also run the downstream suites before tagging. This catches problems that only appear when a consumer builds its plugin, reads a ZIP or crops a frame.
+
+```sh
+pnpm run test:consumers
+```
+
+Use the workspace setup above, Corepack, npm and Git with `clone --revision` support. Git needs read access to the private Atlas and Factograph repositories. This command downloads dependencies and selected files from the pinned commits. It uses generated test images and Atlas’s committed marker metadata. No game installation, running cluster or Discord account is needed.
+
+| Consumer revision | What runs against the candidate |
+| --- | --- |
+| [Factograph a9c0eab](https://github.com/solarcloud7/factograph/tree/a9c0eab1d16ce293f2e94e54da9f4238e9d14bfa) | Native texture and rail tests check complete PNGs, source hashes, alpha and frame selection. |
+| [Atlas 4fad942](https://github.com/solarcloud7/clusterio-atlas/tree/4fad942433c06a5b0d5754c35ba3f797e349268b) | The inventory branch contracts check TypeScript calls, directories, ZIPs, marker pixels, padding and fallback. |
+| [Chat Relay c2e9666](https://github.com/PHIDIAS0303/chat_relay/tree/c2e96667915b907b85a8ec7816c5b7a584aab549) | Build Chat Relay, run the icon contracts and connect its controller plugin to the packed Asset Library plugin over a virtual link. |
+
+The [runner](ci/consumers.mjs) builds the same archives as `test:package`. It installs each consumer’s locked dependencies in a temporary directory, links the unpacked library in place of the registry copy and verifies the resolved entry point before testing. The candidate uses the library workspace’s frozen dependencies. After publishing, verify a clean registry install in each consumer separately.
+
+The runner leaves existing checkouts untouched. A failed checkout, install or test stops the command before it saves a new archive. Ignore any output left by an earlier run.
+
+When a consumer changes its integration, update its commit and required paths in the runner and rerun the command. Hosted CI runs the offline provider contracts only. The three-repository check requires separate Git access and runs locally.

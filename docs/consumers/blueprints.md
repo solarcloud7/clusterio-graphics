@@ -2,7 +2,7 @@
 
 [Consumer guides](README.md) · [TypeScript API](../../packages/asset-library/index.d.ts)
 
-**Integration example for Factograph or another native renderer.** A blueprint book can show an asteroid chunk on its cover while the selected blueprint contains a row of machines. Changing the cover leaves the factory layout untouched.
+**Factograph uses original textures for native rails.** The cover path is a separate example for blueprint tools. A book can show an asteroid chunk on its cover while the selected blueprint contains a row of machines. Changing the cover leaves the factory layout untouched.
 
 ![Two independent paths. Cover slots use named signal icons. Placed machines and belts use prototype layers and complete textures.](../images/blueprint-rendering.svg)
 
@@ -14,6 +14,25 @@ Use the same Factorio version, enabled mods and startup settings for both paths.
 | Quality badge | `pack.getIcon({type: "quality", name: "legendary"})` | Select the quality and place the overlay |
 | Placed assembler | `sources.getTexture(layer.filename)` | Choose direction, frame, shift, scale and shadow |
 | Connected rail or belt | Original layer PNGs | Resolve neighbors and draw connected segments in order |
+
+## Factograph native rails
+
+The [native rail runtime](https://github.com/solarcloud7/factograph/blob/a9c0eab1d16ce293f2e94e54da9f4238e9d14bfa/native-rail-runtime/package.json) installs the Asset Library independently of the web service. A rail record needs a precise crop and the hash of the complete source PNG. Resizing or re-encoding that PNG could change the recorded hash.
+
+| Step | Owner | Example |
+| --- | --- | --- |
+| Select the source | [Factograph adapter](https://github.com/solarcloud7/factograph/blob/a9c0eab1d16ce293f2e94e54da9f4238e9d14bfa/src/native-texture.mjs) | Map a trusted `elevated-rails/deck.png` path to `__elevated-rails__/deck.png` |
+| Open and validate the file | Asset Library | Resolve the module under an allowed root. Return the original bytes from `toPNG()` and report missing or corrupt artwork. |
+| Draw the piece | [Factograph renderer](https://github.com/solarcloud7/factograph/blob/a9c0eab1d16ce293f2e94e54da9f4238e9d14bfa/src/native-rail-renderer.mjs) | Cache and hash the sheet, select a variation and crop the requested rectangle with Sharp |
+
+The [consumer contract](https://github.com/solarcloud7/factograph/blob/a9c0eab1d16ce293f2e94e54da9f4238e9d14bfa/test/native-texture.test.mjs) checks a two-pixel synthetic sheet. The second variation must return the second pixel while the record still identifies the whole file. In a separate local comparison, all 120 ground-rail records matched the previous renderer byte for byte. That comparison covers individual records. Scene comparisons also need to check connections and layer order.
+
+Run these checks from the Factograph root.
+
+```sh
+npm ci --prefix native-rail-runtime --omit=dev --ignore-scripts
+node --test test/native-texture.test.mjs test/native-rail-renderer.test.mjs
+```
 
 ## Draw the cover
 

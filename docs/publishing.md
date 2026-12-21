@@ -1,6 +1,6 @@
 # Release Clusterio Asset Library
 
-Only `@solarcloud7/clusterio-asset-library` is eligible for npm. The workspace root and Clusterio plugin stay private. The new package name needs its own npm registration and trusted publisher. Keep automation disabled until those are verified.
+Only `@solarcloud7/clusterio-asset-library` is eligible for npm. The workspace root and Clusterio plugin stay private. The [published package](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library) has a [verified stage-only publisher](https://github.com/solarcloud7/clusterio-graphics/actions/runs/50722683899). For a normal update, use [the release steps](#release-a-subsequent-version). Registration applies only to a new package name.
 
 ## Prepare the archive
 
@@ -9,7 +9,7 @@ Use a clean checkout of the intended commit, Node 24.22.3, pnpm 11.25.0, npm 11.
 ```sh
 pnpm install --frozen-lockfile
 pnpm run release:prepare
-node ci/release.mjs v0.2.0
+node ci/release.mjs v0.3.0
 ```
 
 Preparation runs the tests, builds the plugin and standardizes the gzip OS byte to match Linux CI before testing the packed workspace. It saves the exact tested `asset-library.tgz` and `release.json` in ignored `dist/asset-library/`. The last command checks the archive against the tag, file list, dependencies, SHA-512 integrity and npm SHASUM without consulting the public registry. Compare both hashes with the package job on the same source. Stop on any failed step or mismatch. Keep those files together through approval.
@@ -27,7 +27,7 @@ Keep `ASSET_LIBRARY_PUBLISH` unset during registration. An authorized maintainer
 2. Compare the exact name, version, channel and SHASUM with `release.json` in npm **Staged Packages**. Approve with 2FA and wait for the public metadata check.
 
    ```sh
-   node ci/release.mjs v0.2.0 --check-public
+   node ci/release.mjs v0.3.0 --check-public
    ```
 
 3. Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for the library. Select GitHub Actions, owner `solarcloud7`, repository `clusterio-graphics`, workflow filename `publish.yml` and environment `npm-publish`. Permit only `npm stage publish`. Leave direct publishing disabled. No long-lived npm token is needed. The source repository is private, so provenance generation is disabled.
@@ -39,7 +39,7 @@ After configuring npm, dispatch **Publish Clusterio Asset Library** on `main` wi
 
 ## Release a subsequent version
 
-1. Change the library version in the same PR. Use a tag such as `v1.2.3`, `v1.2.3-alpha.1`, `v1.2.3-beta.1` or `v1.2.3-rc.1`. Stable versions use `latest`. Prereleases use the corresponding `alpha`, `beta` or `rc` channel.
+1. Change the library version in the same PR. Run [`pnpm run test:consumers`](../README.md#test-a-candidate-in-all-three-consumers) on the intended release tree and compare its printed integrity with the package job. This local check needs access to both private consumers. Use a tag such as `v1.2.3`, `v1.2.3-alpha.1`, `v1.2.3-beta.1` or `v1.2.3-rc.1`. Stable versions use `latest`. Prereleases use the corresponding `alpha`, `beta` or `rc` channel.
 2. After merging, check that no manual stages are pending. To opt in, set the GitHub Actions repository variable `ASSET_LIBRARY_PUBLISH` to the exact upcoming tag, including the `v`. Create that tag on the reviewed commit in `main` history. Only one tag is active at a time.
 3. [Tag CI](../.github/workflows/ci.yml) tests the package and retains the tested tarball and manifest for 30 days. [Publish Clusterio Asset Library](../.github/workflows/publish.yml) runs from `main` when the selected tag CI succeeds, and checks again every 15 minutes subject to GitHub scheduling delays. Pull requests have no staging permissions.
 4. Approve the library on npm after comparing the version, channel and SHASUM with the job summary.

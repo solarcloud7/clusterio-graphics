@@ -86,6 +86,10 @@ try {
     const pack = await AssetLibrary.openStandard({metadata: legacy.metadata, spritesheet: Buffer.from(legacy.png, "base64")});
     if ((await pack.getIcon({type:"item", name:"iron-plate"}))?.width !== 32) throw Error("Standard reader unavailable");
   `], {cwd: workspace, stdio: "inherit"});
+  if (process.argv.includes("--consumers")) {
+    const {runConsumers} = await import("./consumers.mjs");
+    await runConsumers(workspace);
+  }
   const tag = process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME
     : "v" + versions.get("@solarcloud7/clusterio-asset-library");
   await saveTested(workspace, tag);
