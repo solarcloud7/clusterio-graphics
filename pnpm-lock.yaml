@@ -30,12 +30,21 @@ importers:
         specifier: 7.0.0
         version: 7.0.0
       yauzl:
-        specifier: ^3.2.0
+        specifier: 3.4.0
         version: 3.4.0
     optionalDependencies:
       sharp:
         specifier: 0.35.6
         version: 0.35.6(@types/node@24.19.5)
+
+  packages/capture:
+    dependencies:
+      '@solarcloud7/clusterio-asset-library':
+        specifier: workspace:*
+        version: link:../asset-library
+      pngjs:
+        specifier: 7.0.0
+        version: 7.0.0
 
   packages/plugin:
     dependencies:

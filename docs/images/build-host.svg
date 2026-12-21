@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="720" viewBox="0 0 1080 720" role="img" aria-labelledby="title desc" font-family="Segoe UI,Arial,sans-serif" text-anchor="middle" fill="#f3f6fb">
   <title id="title">How an enhanced catalog reaches the controller</title>
-  <desc id="desc">The controller keeps the standard export. It sends pack details, defines and prototypes to a designated build host. That host reads matching original art locally and returns the catalog index and PNG sheets. The controller verifies them before making the enhanced icons available.</desc>
+  <desc id="desc">The controller sends the selected versions and settings to a designated build host. That host reads matching original art locally and returns the catalog index and missing PNG files. The controller verifies them before making the enhanced icons available.</desc>
   <defs>
     <marker id="right" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4 0 8Z" fill="#90caff"/></marker>
     <marker id="left" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4 0 8Z" fill="#73e5c4"/></marker>
   </defs>
   <rect width="1080" height="720" rx="18" fill="#10151d"/>
   <text x="540" y="49" font-size="29" font-weight="700">Where does the original artwork go?</text>
-  <text x="540" y="85" font-size="21" fill="#bfccda">An enhanced build for one exported mod pack</text>
+  <text x="540" y="85" font-size="21" fill="#bfccda">One catalog for the controller’s default mod pack</text>
   <g fill="#19212d" stroke="#3a4859">
     <rect x="20" y="116" width="355" height="461" rx="15"/>
     <rect x="705" y="116" width="355" height="461" rx="15"/>
@@ -20,34 +20,34 @@
   </g>
   <g stroke="#3a4859" fill="none"><path d="M39 367H356M724 367H1041"/></g>
   <g font-size="22" font-weight="700">
-    <text x="198" y="234">Keep the standard export</text>
+    <text x="198" y="234">Select the pack</text>
     <text x="882" y="234">Verify local files</text>
     <text x="198" y="423">Validate the result</text>
     <text x="882" y="423">Render the icons</text>
   </g>
   <g font-size="20" fill="#bfccda">
-    <text x="198" y="276">The 32 px sheet and metadata</text>
-    <text x="198" y="305">remain available throughout</text>
-    <text x="198" y="334">the build.</text>
+    <text x="198" y="276">Pin the game version,</text>
+    <text x="198" y="305">mods and startup settings</text>
+    <text x="198" y="334">for this build.</text>
     <text x="882" y="276">Match client data and enabled</text>
     <text x="882" y="305">mods to the pack. Check ZIP</text>
-    <text x="882" y="334">and export checksums.</text>
+    <text x="882" y="334">checksums and resolve data.</text>
     <text x="198" y="464">Check the layout and hashes.</text>
     <text x="198" y="493">Switch the index only if the</text>
     <text x="198" y="522">pack revision is still current.</text>
-    <text x="882" y="464">Compose original layers and</text>
-    <text x="882" y="493">pack identical tiles once,</text>
+    <text x="882" y="464">Reuse unchanged icons.</text>
+    <text x="882" y="493">Render new recipes once,</text>
     <text x="882" y="522">keeping every name.</text>
   </g>
   <g font-size="20" font-weight="600">
     <text x="540" y="232" fill="#90caff">1  ·  Pack details</text>
-    <text x="540" y="264">defines + prototypes</text>
+    <text x="540" y="264">versions + settings</text>
     <path d="M386 293H692" stroke="#90caff" stroke-width="3" marker-end="url(#right)"/>
     <text x="540" y="421" fill="#73e5c4">2  ·  Enhanced catalog</text>
-    <text x="540" y="453">catalog.json + PNG sheets</text>
+    <text x="540" y="453">catalog.json + new PNGs</text>
     <path d="M694 482H388" stroke="#73e5c4" stroke-width="3" marker-end="url(#left)"/>
   </g>
   <rect x="20" y="598" width="1040" height="102" rx="15" fill="#1d2a36" stroke="#3a4859"/>
   <text x="540" y="639" font-size="23" font-weight="700">The original textures and mod ZIPs stay on the build host.</text>
-  <text x="540" y="674" font-size="20" fill="#bfccda">Plugins can read either sheet on the controller. Game servers can stay headless.</text>
+  <text x="540" y="674" font-size="20" fill="#bfccda">Plugins read the published catalog. Game servers can stay headless.</text>
 </svg>

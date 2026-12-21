@@ -12,7 +12,7 @@ export class GraphicsTransfer {
   static dst = "host";
   static jsonSchema = Type.Object({
     job: Type.String({pattern: "^[a-f0-9-]{36}$"}),
-    action: Type.Union(["begin", "write", "build", "read", "release"].map(s => Type.Literal(s))),
+    action: Type.Union(["begin", "build", "read", "batch", "release"].map(s => Type.Literal(s))),
     file: Type.String({maxLength: 70}),
     offset: Type.Integer({minimum: 0, maximum: 256 * 1024 ** 2}),
     data,
@@ -44,20 +44,27 @@ export class GraphicsCommand {
 
 export const plugin = {
   name, title: "Clusterio Asset Library",
-  description: "Build icon catalogs on one host and share them across controller plugins.",
+  description: "Share the controller default mod pack’s artwork across the cluster.",
   hostEntrypoint: "host.js", controllerEntrypoint: "controller.js", ctlEntrypoint: "ctl.js",
   controllerConfigFields: {
     "graphics.host_id": {
       type: "number", optional: true, title: "Catalog build host ID",
       description: "Use a host with the matching full client and mods. Clear to disable builds.",
     },
-    "graphics.pack_overrides": {
-      type: "object", initialValue: {}, access: ["controller", "control"],
-      title: "Verified legacy pack inputs",
-      description: "Pin a verified export, exact client version and enabled mods by pack ID. See docs/clusterio.md.",
+    "graphics.game_version": {
+      type: "string", optional: true, title: "Exact Factorio build for partial versions",
+      description: "For a default pack targeting e.g. 2.1, pin the matching full client release, e.g. 2.1.25.",
     },
   },
   hostConfigFields: {
+    "graphics.cache_directory": {
+      type: "string", initialValue: "graphics-cache", title: "Private build cache",
+      description: "Persistent host directory for resolved definitions and reusable artwork.",
+    },
+    "graphics.executable": {
+      type: "string", optional: true, title: "Offline Factorio executable",
+      description: "Optional executable for the matching client. Defaults to the client beside the data directory.",
+    },
     "graphics.data_directory": {
       type: "string", optional: true, title: "Client data directory",
       description: "Full Factorio client data directory on the build host. Leave empty on other hosts.",

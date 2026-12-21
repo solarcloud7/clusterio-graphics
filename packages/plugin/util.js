@@ -2,7 +2,6 @@ import {Worker} from "node:worker_threads";
 import {open} from "node:fs/promises";
 import {chunkSize} from "./index.js";
 
-export const inputLimit = 256 * 1024 ** 2;
 export const indexLimit = 32 * 1024 ** 2;
 
 export function runWorker(workerData) {

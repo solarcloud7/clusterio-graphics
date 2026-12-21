@@ -1,0 +1,82 @@
+{
+  "name": "upperRegular-line",
+  "center": {
+    "x": 101504,
+    "y": -4096
+  },
+  "width": 1664,
+  "height": 1920,
+  "pixelsPerTile": 64,
+  "emptyTick": 15,
+  "placeTick": 40,
+  "frames": [
+    95
+  ],
+  "entities": [
+    {
+      "type": "elevated-straight-rail",
+      "name": "elevated-straight-rail",
+      "x": 101505,
+      "y": -4101,
+      "direction": 0
+    },
+    {
+      "type": "elevated-straight-rail",
+      "name": "elevated-straight-rail",
+      "x": 101505,
+      "y": -4099,
+      "direction": 0
+    },
+    {
+      "type": "elevated-straight-rail",
+      "name": "elevated-straight-rail",
+      "x": 101505,
+      "y": -4097,
+      "direction": 0
+    },
+    {
+      "type": "elevated-straight-rail",
+      "name": "elevated-straight-rail",
+      "x": 101505,
+      "y": -4095,
+      "direction": 0
+    },
+    {
+      "type": "elevated-straight-rail",
+      "name": "elevated-straight-rail",
+      "x": 101505,
+      "y": -4093,
+      "direction": 0
+    },
+    {
+      "type": "elevated-straight-rail",
+      "name": "elevated-straight-rail",
+      "x": 101505,
+      "y": -4091,
+      "direction": 0
+    },
+    {
+      "type": "elevated-straight-rail",
+      "name": "elevated-straight-rail",
+      "x": 101505,
+      "y": -4089,
+      "direction": 0
+    },
+    {
+      "type": "rail-signal",
+      "name": "rail-signal",
+      "x": 101503.5,
+      "y": -4095.5,
+      "direction": 0,
+      "layer": 1
+    },
+    {
+      "type": "rail-signal",
+      "name": "rail-signal",
+      "x": 101506.5,
+      "y": -4095.5,
+      "direction": 8,
+      "layer": 1
+    }
+  ]
+}

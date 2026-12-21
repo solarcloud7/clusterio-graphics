@@ -1,8 +1,9 @@
 import {createHash} from "node:crypto";
 import {readFile, stat} from "node:fs/promises";
+import {isDeepStrictEqual} from "node:util";
 import {join} from "node:path";
 import {PNG} from "pngjs";
-import {cropIcon, isIconName, maxPixels, pixelDigestV1, uniqueIcons, validSheetHeader} from "./core.js";
+import {cropIcon, maxPixels, pixelDigestV1, uniqueIcons, validSheetHeader} from "./core.js";
 
 export const limits = Object.freeze({
   item: 64, fluid: 64, recipe: 64, "virtual-signal": 64, entity: 64, quality: 64, "asteroid-chunk": 64,
@@ -24,55 +25,32 @@ export function decode(bytes, expected) {
 const key = (type, name) => JSON.stringify([type, name]);
 
 // Keep the validated lookup tables transferable. Only the reader owns functions.
-export function layout(entries, sheets, mode = "published") {
+export function layout(entries, sheets) {
   const concrete = new Map(), groups = new Map(), inventory = new Map();
   const positions = new Map();
   for (const {type, category, name, sheet, x, y, size} of entries) {
     if (!inventory.has(category)) inventory.set(category, []);
-    // The strict legacy methods skipped names without artwork. Retain those names
-    // for cross-source ambiguity checks without changing the legacy results.
-    if (mode === "standard" && size === undefined) {
-      inventory.get(category).push({type, name, missing: true});
-      continue;
-    }
     const id = key(type, name);
-    let tile;
-    // Unavailable legacy names still count when deciding category ambiguity.
-    if (mode !== "tolerant" || size !== undefined) {
-      const image = sheets[sheet];
-      check(typeof type === "string" && type && typeof name === "string" && name
-        && Object.hasOwn(limits, category) && Number.isInteger(sheet) && image
-        && [size, x, y].every(Number.isSafeInteger) && x >= 0 && y >= 0
-        && size > 0 && (mode === "published" ? size <= limits[category] : size === 32)
-        && x + size <= image.width && y + size <= image.height, "Invalid icon bounds or identity");
-      const position = [sheet, x, y, size].join(":");
-      if (!positions.has(position)) positions.set(position, {sheet, size, x, y});
-      tile = positions.get(position);
-    }
-    if (concrete.has(id)) {
-      check(mode === "tolerant", "Duplicate icon " + id);
-      tile = undefined;
-    }
-    concrete.set(id, tile);
+    const image = sheets[sheet];
+    check(typeof type === "string" && type && typeof name === "string" && name
+      && Object.hasOwn(limits, category) && Number.isInteger(sheet) && image
+      && [size, x, y].every(Number.isSafeInteger) && x >= 0 && y >= 0 && size > 0 && size <= limits[category]
+      && x + size <= image.width && y + size <= image.height, "Invalid icon bounds or identity");
+    check(!concrete.has(id), "Duplicate icon " + id);
+    const position = [sheet, x, y, size].join(":");
+    if (!positions.has(position)) positions.set(position, {sheet, size, x, y});
+    concrete.set(id, positions.get(position));
     inventory.get(category).push({type, name});
   }
-  // Keep unavailable and ambiguous names distinct from absent ones for
-  // cross-source resolution. The legacy group index only contains usable tiles.
-  const matches = new Map();
   for (const [category, rows] of inventory) {
-    const byName = new Map();
-    for (const row of rows) {
-      if (isIconName(row)) byName.set(row.name, byName.has(row.name) ? null : row);
-    }
-    matches.set(category, byName);
     const group = new Map();
-    for (const {type, name} of uniqueIcons(mode === "standard" ? rows.filter(row => !row.missing) : rows)) {
+    for (const {type, name} of uniqueIcons(rows)) {
       const tile = concrete.get(key(type, name));
       if (tile) group.set(name, {type, tile});
     }
     groups.set(category, group);
   }
-  return {concrete, groups, matches, inventory};
+  return {concrete, groups, inventory};
 }
 
 function crop(images, tile) {
@@ -95,7 +73,7 @@ function encoded(pixels) {
   return {width: pixels.width, height: pixels.height, png: PNG.sync.write(pixels)};
 }
 
-export function createReader({concrete, groups, matches, inventory, images}) {
+export function createReader({concrete, groups, inventory, images, definitionIdentity}) {
   // Transferred Buffers arrive as Uint8Array views. Rewrap without copying pixels.
   for (const image of images) {
     const {data} = image;
@@ -112,29 +90,13 @@ export function createReader({concrete, groups, matches, inventory, images}) {
     return encoded(crop(images, groups.get(category)?.get(name)?.tile));
   }
   return {
-    getIcon, getPixels, getCategoryIcon,
+    definitionIdentity, getIcon, getPixels, getCategoryIcon,
     getExactPixels(type, name) {
       return crop(images, concrete.get(key(type, name)));
     },
     getCategoryMatch(category, name) {
-      const row = matches.get(category)?.get(name);
-      if (row === null) return {ambiguous: true};
-      if (!row) return undefined;
-      return {type: row.type, available: !row.missing && Boolean(concrete.get(key(row.type, name)))};
-    },
-    iconRows(categories, includeDigest = false) {
-      const rows = [];
-      for (const category of new Set(categories)) {
-        for (const entry of inventory.get(category) ?? []) {
-          if (includeDigest && !isIconName(entry)) continue;
-          const {type, name, missing} = entry;
-          const tile = !missing && concrete.get(key(type, name));
-          const row = {category, type, name, available: Boolean(tile)};
-          if (tile && includeDigest) row.digest = tileDigest(images, tile);
-          rows.push(row);
-        }
-      }
-      return rows;
+      const row = groups.get(category)?.get(name);
+      return row && {type: row.type, available: true};
     },
     inventoryV1(categories) {
       const result = [];
@@ -146,8 +108,8 @@ export function createReader({concrete, groups, matches, inventory, images}) {
       return result;
     },
     *listIcons(category) {
-      for (const {type, name, missing} of inventory.get(category) ?? []) {
-        if (!missing) yield {type, name};
+      for (const {type, name} of inventory.get(category) ?? []) {
+        yield {type, name};
       }
     },
     getSignalIcon({type = "item", name}) {
@@ -158,15 +120,36 @@ export function createReader({concrete, groups, matches, inventory, images}) {
 }
 
 // Validate the complete layout before publication or any sheet I/O.
-export function validateLayout(index, {packId, revision}) {
+function verifyInputs(index, {game, mods, settingsSha256}) {
+  const id = index.definitionIdentity;
+  const sha256 = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+  check(id?.game === game && isDeepStrictEqual(id.mods, mods) && settingsSha256 === id.settingsSha256,
+    "Mismatched game, mod or startup settings identity");
+  const {executableSha256, runtimeApiSha256, scriptsSha256} = id;
+  const inputs = {game, mods, executableSha256, runtimeApiSha256, scriptsSha256, settingsSha256};
+  check([executableSha256, runtimeApiSha256, scriptsSha256, id.dumpSha256].every(sha256)
+    && Number.isSafeInteger(id.build) && id.build > 0 && /^\d+$/.test(id.prototypeChecksum)
+    && id.inputKey === digest(JSON.stringify(inputs)), "Invalid resolved input identity");
+  const required = [{name: "core", version: game}, ...mods];
+  const pins = Object.fromEntries(required.map(({name, ...pin}) => [name, pin]));
+  check(isDeepStrictEqual(pins, index.sourceVersions) && id.checksums
+    && Object.keys(id.checksums).length === required.length
+    && required.every(({name}) => /^\d+$/.test(id.checksums[name])), "Incomplete source pins");
+}
+
+export function validateLayout(index, scope) {
+  const {packId, revision} = scope;
+  if (scope.settingsSha256 !== undefined) verifyInputs(index, scope);
   check(index.schema === 1 && Number.isSafeInteger(packId) && typeof revision === "string"
     && revision && index.packId === packId && index.revision === revision, "Catalog revision mismatch");
   check(Array.isArray(index.entries) && index.entries.length > 0 && Array.isArray(index.sheets)
-    && index.sheets.length > 0 && index.sheets.length <= 16, "Invalid catalog");
-  let pixels = 0;
+    && index.sheets.length > 0 && index.sheets.length <= 65_536, "Invalid catalog");
+  let pixels = 0, totalBytes = 0;
   for (const {sha256, width, height, bytes} of index.sheets) {
     check(typeof sha256 === "string" && /^[0-9a-f]{64}$/.test(sha256), "Invalid sheet digest");
     check(Number.isSafeInteger(bytes) && bytes >= 24 && bytes <= 80 * 1024 ** 2, "Invalid sheet length");
+    totalBytes += bytes;
+    check(totalBytes <= 320 * 1024 ** 2, "Invalid catalog byte count");
     pixels += width * height;
     check([width, height].every(n => Number.isInteger(n) && n > 0 && n <= 8192)
       && width * height <= maxPixels && pixels <= 4 * maxPixels, "Invalid catalog dimensions");
@@ -180,8 +163,12 @@ async function stamp(path) {
 }
 
 export async function unchanged(files) {
-  const current = await Promise.all(files.map(file => stamp(file.path)));
-  return current.every((file, i) => file.identity === files[i].identity);
+  // Bound outstanding filesystem requests for catalogs of individual images.
+  for (let i = 0; i < files.length; i += 32) {
+    const current = await Promise.all(files.slice(i, i + 32).map(file => stamp(file.path)));
+    if (current.some((file, j) => file.identity !== files[i + j].identity)) return false;
+  }
+  return true;
 }
 
 export async function loadCatalog(directory, scope) {
@@ -204,5 +191,5 @@ export async function loadCatalog(directory, scope) {
     const {width, height, data} = decode(bytes, sheet);
     images.push({width, height, data});
   }
-  return {...tables, images, fingerprint, files};
+  return {...tables, images, fingerprint, files, definitionIdentity: index.definitionIdentity};
 }

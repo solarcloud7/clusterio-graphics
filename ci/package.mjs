@@ -7,7 +7,7 @@ import {pathToFileURL} from "node:url";
 import {libraries, normalizeGzip, saveTested} from "./release.mjs";
 
 const workspace = await mkdtemp(join(tmpdir(), "graphics-package-"));
-const packages = [...libraries, "plugin"];
+const packages = [...libraries, "plugin", "capture"];
 const json = async path => JSON.parse(await readFile(path, "utf8"));
 
 function pnpm(cwd, args, stdio = "inherit") {
@@ -30,8 +30,8 @@ try {
     const {name, version} = await json(path);
     versions.set(name, version);
   }
-  for (const file of ["package.json", "packages/plugin/package.json"]) assert.equal((await json(file)).private, true);
-  pnpm(workspace, ["install", "--offline", "--frozen-lockfile", "--ignore-scripts"]);
+  for (const file of ["package.json", "packages/plugin/package.json", "packages/capture/package.json"]) assert.equal((await json(file)).private, true);
+  pnpm(workspace, ["install", "--prefer-offline", "--frozen-lockfile", "--ignore-scripts"]);
 
   for (const pkg of packages) {
     const dir = join("packages", pkg);
@@ -42,7 +42,8 @@ try {
     for (const {path} of files) {
       const runtime = /^(README\.md|package\.json|[\w-]+\.(js|d\.ts))$/.test(path);
       const web = pkg === "plugin" && /^dist\/web\/(manifest\.json|static\/[\w-]+\.js(\.map)?)$/.test(path);
-      assert.ok(runtime || web, `Unexpected file in ${pkg}: ${path}`);
+      const scene = pkg === "capture" && ["control.lua", "upperRegular-line.json"].includes(path);
+      assert.ok(runtime || web || scene, `Unexpected file in ${pkg}: ${path}`);
     }
     if (libraries.includes(pkg)) await writeFile(archive, normalizeGzip(await readFile(archive)));
     execFileSync("tar", ["-xzf", archive, "--strip-components=1", "-C", dest]);
@@ -67,7 +68,7 @@ try {
   assert.equal(plugin.title, "Clusterio Asset Library");
   assert.equal((await bundle.get("./package.json")).version, versions.get("@solarcloud7/clusterio-graphics"));
 
-  const tests = ["test/connection.test.js", "test/contracts.test.js", "test/chat-relay.test.js",
+  const tests = ["test/connection.test.js", "test/cache.test.js", "test/capture.test.js", "test/definitions.test.js", "test/chat-relay.test.js",
     "packages/plugin/test/load.test.js", "packages/plugin/test/graphics.test.js"];
   for (const path of [...tests, "test/types/consumer.mts", "test/fixtures/chat-relay-v1.json",
     "test/fixtures/open-chat-relay.mjs"]) await copy(path);
@@ -82,13 +83,23 @@ try {
       return next(id, context);
     }});
     const {AssetLibrary} = await import("@solarcloud7/clusterio-asset-library");
-    const {legacy} = JSON.parse(await readFile("test/fixtures/chat-relay-v1.json"));
-    const pack = await AssetLibrary.openStandard({metadata: legacy.metadata, spritesheet: Buffer.from(legacy.png, "base64")});
-    if ((await pack.getIcon({type:"item", name:"iron-plate"}))?.width !== 32) throw Error("Standard reader unavailable");
+    const {icons} = JSON.parse(await readFile("test/fixtures/chat-relay-v1.json"));
+    const {writeFile} = await import("node:fs/promises");
+    const {hash} = await import("node:crypto");
+    const {png, width, height, category, type, name} = icons.find(row => row.name === "iron-plate");
+    const bytes = Buffer.from(png, "base64");
+    const sha256 = hash("sha256", bytes);
+    await writeFile(sha256 + ".png", bytes);
+    const target = {packId: 42, revision: "test"};
+    await writeFile("catalog.json", JSON.stringify({schema: 1, ...target,
+      sheets: [{width, height, bytes: bytes.length, sha256}],
+      entries: [{category, type, name, sheet: 0, x: 0, y: 0, size: width}]}));
+    const pack = await AssetLibrary.openCatalog({...target, directory: "."});
+    if ((await pack.getIcon({type, name}))?.width !== 64) throw Error("Catalog reader unavailable");
   `], {cwd: workspace, stdio: "inherit"});
-  if (process.argv.includes("--consumers")) {
-    const {runConsumers} = await import("./consumers.mjs");
-    await runConsumers(workspace);
+  if (process.argv.includes("--relay")) {
+    const {runRelay} = await import("./consumers.mjs");
+    await runRelay(workspace);
   }
   const tag = process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME
     : "v" + versions.get("@solarcloud7/clusterio-asset-library");

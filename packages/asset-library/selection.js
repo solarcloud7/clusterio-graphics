@@ -1,64 +1,17 @@
 import {fromPixels} from "./image.js";
 import {limits} from "./internal.js";
 
-// A concrete list keeps both sides of a category conflict. In priority order,
-// the first source with artwork wins for each exact type and name.
-function listIcons(readers, category) {
-  const icons = new Map();
-  for (const [source, reader] of readers) {
-    for (const {type, name, available} of reader.iconRows([category])) {
-      const id = JSON.stringify([type, name]);
-      if (available && !icons.has(id)) icons.set(id, {category, type, name, source});
-    }
-  }
-  return [...icons.values()];
-}
-
-// Resolve identity across both sources before picking artwork. A second row in
-// the same source is ambiguous, even if one of the two rows has no artwork.
-function inventory(readers, categories) {
-  const names = new Map();
-  for (const [source, reader] of readers) {
-    for (const {category, type, name, available, digest} of reader.iconRows(categories, true)) {
-      const key = JSON.stringify([category, name]);
-      const match = names.get(key) ?? {type};
-      if (match.type !== type || match.lastSource === source) match.ambiguous = true;
-      match.lastSource = source;
-      if (available && !match.icon) {
-        match.icon = {category, type, name, source, digest};
-      }
-      names.set(key, match);
-    }
-  }
-  const result = [];
-  for (const {icon, ambiguous} of names.values()) if (icon && !ambiguous) result.push(icon);
-  return result;
-}
-
-function lookup(readers, {category, type, name, source = "auto"}) {
+function lookup(reader, {category, type, name, source}) {
   if ((type === undefined) === (category === undefined)) throw new TypeError("Specify either type or category");
-  if (!["auto", "enhanced", "standard"].includes(source)) throw new TypeError("Unknown icon source");
-  if (typeof name !== "string" || !name) return undefined;
-  const candidates = source === "auto" ? readers : readers.filter(([key]) => key === source);
+  if (source !== undefined && source !== "enhanced") throw new TypeError("Unknown icon source");
+  if (!reader || typeof name !== "string" || !name) return undefined;
   if (category !== undefined) {
     if (typeof category !== "string") return undefined;
-    let selected;
-    for (const [key, reader] of candidates) {
-      const match = reader.getCategoryMatch(category, name);
-      if (!match) continue;
-      if (match.ambiguous || (type !== undefined && type !== match.type)) return undefined;
-      type = match.type;
-      if (match.available) selected ??= key;
-    }
-    if (!selected) return undefined;
-    source = selected;
+    type = reader.getCategoryMatch(category, name)?.type;
   }
   if (typeof type !== "string" || !type) return undefined;
-  for (const [key, reader] of candidates) {
-    if (source !== "auto" && source !== key) continue;
-    const pixels = reader.getExactPixels(type, name);
-    if (pixels) return fromPixels(pixels, key);
-  }
+  const pixels = reader.getExactPixels(type, name);
+  if (pixels) return fromPixels(pixels, "enhanced");
 }
 
 function signalQuery({type = "item", name}) {
@@ -66,8 +19,7 @@ function signalQuery({type = "item", name}) {
   return typeof category === "string" && Object.hasOwn(limits, category) ? {category, name} : {type, name};
 }
 
-export function createSnapshot({standard, enhanced, identity, assertCurrent}) {
-  const readers = Object.entries({enhanced, standard}).filter(([, reader]) => reader);
+export function createSnapshot({reader, packId, identity, assertCurrent}) {
   async function read(operation) {
     assertCurrent();
     const result = await operation();
@@ -75,28 +27,31 @@ export function createSnapshot({standard, enhanced, identity, assertCurrent}) {
     return result;
   }
   return Object.freeze({
-    identity, assertCurrent,
-    getIcon: query => read(() => lookup(readers, query)),
-    getSignalIcon: signal => read(() => lookup(readers, signalQuery(signal))),
-    listIcons: category => read(() => listIcons(readers, category)),
-    getInventory: categories => read(() => inventory(readers, [...new Set(categories)])),
+    identity, packId, assertCurrent,
+    get definitionIdentity() { assertCurrent(); return structuredClone(reader?.definitionIdentity); },
+    getIcon: query => read(() => lookup(reader, query)),
+    getSignalIcon: signal => read(() => lookup(reader, signalQuery(signal))),
+    listIcons: category => read(() => reader ? Array.from(reader.listIcons(category), row =>
+      ({...row, category, source: "enhanced"})) : []),
+    getInventory: categories => read(() => reader ? reader.inventoryV1(categories).map(row =>
+      ({...row, source: "enhanced"})) : []),
   });
 }
 
 export function createPack(snapshot, onChange = () => () => {}) {
-  async function current(source) {
-    const pinned = await snapshot(source);
+  async function current() {
+    const pinned = await snapshot();
     pinned.assertCurrent();
     return pinned;
   }
   async function read(method, argument) {
-    const pinned = await current(method === "getIcon" ? argument?.source : undefined);
+    const pinned = await current();
     const result = await pinned[method](argument);
     pinned.assertCurrent();
     return result;
   }
   return Object.freeze({
-    snapshot: () => current(), onChange,
+    snapshot: current, onChange,
     getIcon: query => read("getIcon", query),
     getSignalIcon: signal => read("getSignalIcon", signal),
     listIcons: category => read("listIcons", category),

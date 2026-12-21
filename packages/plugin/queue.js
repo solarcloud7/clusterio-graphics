@@ -1,12 +1,11 @@
-import {join} from "node:path";
 import {describePack} from "./pack.js";
 import {transfer} from "./transfer.js";
 import {runWorker} from "./util.js";
 
 // A single render slot per controller. A newer revision invalidates an in-flight job.
-export function createQueue({getPack, getOverrides, hostId, connected, root, staticDir, send, warn,
+export function createQueue({getPack, getInputs, hostId, connected, directory, send, warn,
   build = transfer, onPublish, onChange}) {
-  const describe = id => describePack(getPack(id), getOverrides?.());
+  const describe = id => describePack(getPack(id), getInputs?.());
   const deferred = new Set();
   const published = new Map();
   const states = new Map(), waiting = new Map();
@@ -22,7 +21,7 @@ export function createQueue({getPack, getOverrides, hostId, connected, root, sta
     try { spec = describe(id); } catch (e) { error = e.message; }
     const revision = spec?.revision ?? "";
     const key = host + ":" + revision;
-    const blocked = error || (!spec ? "No exported prototypes" :
+    const blocked = error || (!spec ? "Only the controller default mod pack is supported" :
       !Number.isSafeInteger(host) ? "No catalog build host selected" : "");
     const same = previous.revision === revision;
     // Keep explicit rebuilds across an offline interval, even if a cached index is valid.
@@ -52,7 +51,6 @@ export function createQueue({getPack, getOverrides, hostId, connected, root, sta
       waiting.delete(id);
       running = job;
       const {state, spec, host} = job;
-      const directory = join(root, String(id));
       const current = () => !stopped && states.get(id) === state && hostId() === host
         && describe(id)?.revision === spec.revision;
       function publish(fingerprint, finished = true) {
@@ -89,7 +87,7 @@ export function createQueue({getPack, getOverrides, hostId, connected, root, sta
           }
           deferred.delete(id);
           state.state = "building";
-          await build({spec, directory, staticDir, current, publish, send: req => send(host, req)});
+          await build({spec, directory, current, publish, send: req => send(host, req)});
         }
       } catch (error) {
         if (job.finished) {
@@ -106,9 +104,10 @@ export function createQueue({getPack, getOverrides, hostId, connected, root, sta
   function catalog(id) {
     const snapshot = published.get(id);
     if (!snapshot || !Number.isSafeInteger(hostId())) return undefined;
-    try {
-      if (describe(id)?.revision === snapshot.revision) return snapshot;
-    } catch { /* Malformed exports have no usable revision. */ }
+    // Pack, startup settings and mod changes enter through the controller hooks.
+    // Keep freshness checks independent of the number of enabled mods.
+    const pack = getPack(id);
+    if (pack && !pack.isDeleted && states.get(id)?.revision === snapshot.revision) return snapshot;
   }
   function invalidate(snapshot) {
     const id = snapshot.packId;

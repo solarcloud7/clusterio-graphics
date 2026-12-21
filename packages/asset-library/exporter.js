@@ -1,21 +1,10 @@
-import {randomUUID} from "node:crypto";
-import {mkdir, rename, rm, writeFile} from "node:fs/promises";
-import {join} from "node:path";
+import {mkdir} from "node:fs/promises";
+import {openCache, publish} from "./cache.js";
 import {PNG} from "pngjs";
 import {limits, digest, maxPixels, pixelDigestV1, validateIndex} from "./catalog.js";
-import {artwork, render} from "./render.js";
+import {artwork, createRenderer} from "./render.js";
 
 export {openSources} from "./sources.js";
-
-async function publish(directory, filename, bytes) {
-  const temp = join(directory, randomUUID() + ".tmp");
-  try {
-    await writeFile(temp, bytes, {flag: "wx"});
-    await rename(temp, join(directory, filename));
-  } finally {
-    await rm(temp, {force: true});
-  }
-}
 
 async function pack(tiles, directory, width, maxHeight) {
   const sheets = [];
@@ -52,27 +41,40 @@ async function pack(tiles, directory, width, maxHeight) {
 }
 
 export async function buildCatalog({packId, revision, defines, prototypes, readTexture, directory,
-  width = 2048, maxHeight = 8192}) {
+  width = 2048, maxHeight = 8192, cacheDirectory, game, mods, definitionIdentity, onBuildStats}) {
   if (!Number.isSafeInteger(packId) || typeof revision !== "string" || !revision
     || ![width, maxHeight].every(n => Number.isInteger(n) && n >= 128 && n <= 8192)) {
     throw new Error("Invalid build parameters");
   }
-  const rendered = new Map(), unique = new Map(), refs = [];
+  await mkdir(directory, {recursive: true});
+  const renderer = createRenderer(readTexture);
+  const cache = cacheDirectory === undefined ? undefined : await openCache({directory, cacheDirectory, game, mods});
+  const resolved = new Map(), unique = new Map(), refs = [];
   let pixels = 0;
   async function resolve(spec, cap) {
     if (!spec) return undefined;
-    const key = JSON.stringify([cap, spec]);
-    if (rendered.has(key)) return rendered.get(key);
-    const image = await render(spec, cap, readTexture);
-    if (!image) return undefined;
-    const hash = pixelDigestV1(image);
-    if (!unique.has(hash)) {
-      pixels += image.width * image.height;
-      if (pixels > maxPixels * 4) throw new Error("Catalog too large");
-      unique.set(hash, {image});
+    const plan = await renderer.plan(spec, cap);
+    if (!plan) return undefined;
+    cache?.checkSources(spec);
+    if (resolved.has(plan.key)) return resolved.get(plan.key);
+    let tile;
+    if (cache) {
+      tile = await cache.materialize(plan, renderer.render);
+      if (!unique.has(tile.sheet.sha256)) {
+        unique.set(tile.sheet.sha256, tile);
+        pixels += plan.size ** 2;
+      }
+    } else {
+      const image = await renderer.render(plan);
+      const hash = pixelDigestV1(image);
+      if (!unique.has(hash)) {
+        unique.set(hash, {image});
+        pixels += plan.size ** 2;
+      }
+      tile = unique.get(hash);
     }
-    const tile = unique.get(hash);
-    rendered.set(key, tile);
+    if (pixels > maxPixels * 4) throw new Error("Catalog too large");
+    resolved.set(plan.key, tile);
     return tile;
   }
   for (const [category, cap] of Object.entries(limits)) {
@@ -95,14 +97,17 @@ export async function buildCatalog({packId, revision, defines, prototypes, readT
     }
   }
   if (!refs.length) throw new Error("Missing icon artwork for this pack");
-  await mkdir(directory, {recursive: true});
-  const sheets = await pack(unique.values(), directory, width, maxHeight);
+  const sheets = cache ? Array.from(unique.values(), tile => tile.sheet)
+    : await pack(unique.values(), directory, width, maxHeight);
   const entries = refs.map(({tile, ...entry}) => ({...entry, ...tile.pos}));
   const index = {schema: 1, packId, revision, entries, sheets};
+  if (cache) index.sourceVersions = cache.sourceVersions;
+  if (definitionIdentity !== undefined) index.definitionIdentity = definitionIdentity;
   validateIndex(index, {packId, revision});
   const bytes = Buffer.from(JSON.stringify(index));
   if (bytes.length > 32 * 1024 ** 2) throw new Error("Index too large");
   // Publish the index only when every content-addressed sheet is available.
   await publish(directory, "catalog.json", bytes);
+  if (cache) onBuildStats?.({...cache.stats});
   return index;
 }

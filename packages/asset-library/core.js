@@ -53,20 +53,3 @@ export function cropIcon(sheet, x, y, size) {
   PNG.bitblt(sheet, image, x, y, size, size, 0, 0);
   return image;
 }
-
-// Keep named entries without usable artwork so the consumer can still show a label.
-export function* legacyIcons(metadata, sheet, category) {
-  const group = category === "space-location" && metadata?.[category] == null ? "planet" : category;
-  const rows = metadata?.[group];
-  if (!Array.isArray(rows)) return;
-  for (const row of rows) {
-    const {name, type = group} = row ?? {};
-    if (!isIconName({type, name})) continue;
-    const {x, y, size} = row.icon ?? {};
-    if (size !== 32 || !validCrop(sheet, x, y, size)) {
-      yield {type, name};
-      continue;
-    }
-    yield {type, name, x, y, crop: () => cropIcon(sheet, x, y, size)};
-  }
-}

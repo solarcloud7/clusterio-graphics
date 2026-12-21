@@ -6,8 +6,8 @@ import {buffer} from "node:stream/consumers";
 import {crc32, deflateSync} from "node:zlib";
 import {ZipFile} from "yazl";
 import {openSources} from "../packages/asset-library/textures.js";
-import {openStandard, pixelDigestV1, standardLayout} from "../packages/asset-library/catalog.js";
-import {createReader, layout, prepareInventory} from "../packages/asset-library/internal.js";
+import {pixelDigestV1} from "../packages/asset-library/catalog.js";
+import {createReader, decode as decodeSheet, layout, prepareInventory} from "../packages/asset-library/internal.js";
 import {test} from "node:test";
 import {PNG} from "pngjs";
 import {fromPixels, fromPNG} from "../packages/asset-library/image.js";
@@ -17,7 +17,7 @@ const png = PNG.sync.write(pixels, {deflateLevel: 0});
 
 test("images expose dimensions without encoding and return independent PNG and RGBA bytes", async t => {
   const encode = t.mock.method(PNG.sync, "write");
-  for (const source of ["original", "standard", "enhanced"]) {
+  for (const source of ["original", "enhanced"]) {
     const before = encode.mock.callCount();
     const image = source === "original" ? fromPNG(png) : fromPixels(pixels, source);
     assert.deepEqual([image.width, image.height, image.source], [2, 1, source]);
@@ -38,7 +38,7 @@ test("images expose dimensions without encoding and return independent PNG and R
 
 test("invalid dimensions, truncated RGBA and corrupt PNGs are rejected", () => {
   for (const width of [0, -2, 1.5, Infinity, 3, 16_777_217]) {
-    assert.throws(() => fromPixels({...pixels, width}, "standard"), RangeError);
+    assert.throws(() => fromPixels({...pixels, width}, "enhanced"), RangeError);
   }
   const oversized = Buffer.from(png);
   oversized.writeUInt32BE(16_777_217, 16);
@@ -74,7 +74,7 @@ test("large original rail textures pass through without decoding or relaxing she
   await sources.close();
   assert.deepEqual([image.width, image.height], [width, height]);
   assert.deepEqual(await image.toPNG(), bytes);
-  assert.throws(() => openStandard({}, bytes), /sheet size/);
+  assert.throws(() => decodeSheet(bytes), /sheet size/);
   assert.equal(decode.mock.callCount(), 0);
   const tooLarge = Buffer.from(bytes);
   tooLarge.writeUInt32BE(8193, 16);
@@ -108,47 +108,20 @@ test("directory and ZIP textures retain the complete original strip even after c
 
 const icon = {x: 0, y: 0, size: 32};
 const sheet = {width: 32, height: 32, data: Buffer.alloc(4096, pixels.data)};
-const metadata = {item: [{name: "gear", icon}, {type: "tool", name: "gear"}, {type: "tool", name: "solo", icon}]};
 
-test("exact lookups never reinterpret types as categories and both standard modes retain ambiguity", () => {
-  const bytes = PNG.sync.write(sheet);
-  for (const tolerant of [false, true]) {
-    const reader = openStandard(metadata, bytes, {tolerant});
-    const rows = reader.iconRows(["item", "item"]);
-    assert.deepEqual(rows, [
-      {category: "item", type: "item", name: "gear", available: true},
-      {category: "item", type: "tool", name: "gear", available: false},
-      {category: "item", type: "tool", name: "solo", available: true},
-    ]);
-    rows[0].name = "changed";
-    assert.equal(reader.iconRows(["item"])[0].name, "gear");
-    assert.equal(reader.getExactPixels("item", "solo"), undefined);
-    assert.equal(reader.getExactPixels("tool", "gear"), undefined);
-    assert.deepEqual(reader.getExactPixels("tool", "solo"), sheet);
-    assert.deepEqual(reader.getPixels("item", "solo"), sheet);
-    assert.equal([...reader.listIcons("item")].length, tolerant ? 3 : 2);
-  }
-});
-
-test("worker-prepared standard and enhanced catalogs reuse one digest across all aliases and conflicts", t => {
-  const bytes = PNG.sync.write(sheet);
-  const entries = ["item", "tool"].map(type => ({...icon, sheet: 0, name: "gear", category: "item", type}));
-  const catalogs = [standardLayout(metadata, bytes), standardLayout(metadata, bytes, {tolerant: true}),
-    {...layout(entries, [sheet]), images: [PNG.sync.read(bytes)]}];
+test("worker-prepared catalogs reuse one digest across aliases and preserve ambiguity", t => {
+  const entries = [["item", "gear"], ["tool", "gear"], ["tool", "solo"], ["item", "alias"]]
+    .map(([type, name]) => ({...icon, sheet: 0, name, category: "item", type}));
+  const catalog = {...layout(entries, [sheet]), images: [PNG.sync.read(PNG.sync.write(sheet))]};
   const copies = t.mock.method(PNG, "bitblt");
-  const digest = pixelDigestV1(sheet);
-  for (const catalog of catalogs) {
-    const before = copies.mock.callCount();
-    assert.equal(createReader(catalog).iconRows(["item"]).length, catalog.inventory.get("item").length);
-    assert.equal(copies.mock.callCount(), before);
-    prepareInventory(catalog);
-    const transferred = structuredClone(catalog, {transfer: catalog.images.map(image => image.data.buffer)});
-    const reader = createReader(transferred);
-    for (const row of reader.iconRows(["item"], true)) {
-      assert.equal(row.digest, row.available ? digest : undefined);
-    }
-    reader.inventoryV1(["item"]);
-    assert.equal(copies.mock.callCount(), before + 1);
-    assert.equal(reader.getExactPixels("item", "gear").data[0], 0xaa);
-  }
+  const rows = [...createReader(catalog).listIcons("item")];
+  assert.equal(rows.length, 4);
+  assert.equal(copies.mock.callCount(), 0);
+  prepareInventory(catalog);
+  const reader = createReader(structuredClone(catalog, {transfer: [catalog.images[0].data.buffer]}));
+  assert.equal(reader.getCategoryMatch("item", "gear"), undefined);
+  assert.equal(reader.getExactPixels("item", "solo"), undefined);
+  assert.deepEqual(reader.inventoryV1(["item"]).map(row => row.digest), Array(2).fill(pixelDigestV1(sheet)));
+  assert.equal(copies.mock.callCount(), 1);
+  assert.equal(reader.getExactPixels("item", "gear").data[0], 0xaa);
 });

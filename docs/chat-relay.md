@@ -2,13 +2,13 @@
 
 [Chat Relay usage](consumers/chat-relay.md) · [Add a consumer](consumers/integrating.md) · [Clusterio setup](clusterio.md)
 
-The [Chat Relay adapter](https://github.com/PHIDIAS0303/chat_relay/blob/c2e96667915b907b85a8ec7816c5b7a584aab549/lib/graphics.ts) and [provider fixture](#shared-synthetic-fixture) define the behavior used here. New consumers can implement it through one package. Keep Discord state and approval policy in the bot.
+Chat Relay’s `lib/graphics.ts` and [provider fixture](#shared-synthetic-fixture) define the behavior used here. New consumers can implement it through one package. Keep Discord state and approval policy in the bot.
 
 ## When artwork changes
 
-Clusterio’s ordinary export supplies defines, prototypes, metadata, locale and any standard sheet. The plugin identifies the input revision from the pack ID, game version, defines and prototype hashes, and enabled mods with versions and checksums. One configured host reads matching client files and mod ZIPs. The result is an index and one or more PNG sheets. Original textures stay on the host.
+The library resolves the controller’s default pack from a [matching offline client](definitions.md). The host reuses [unchanged artwork](reuse.md) and the controller verifies each publication. Chat Relay can use existing locale text for labels. Its icons require no Clusterio export.
 
-The controller checks packs at startup, on pack updates, when the host selection changes and when the selected host connects or resumes. It verifies cached catalogs before use and coalesces duplicate jobs. An offline host can leave a build waiting. A verified matching catalog remains usable during a rebuild and after a failed replacement. Edits to client files alone require an explicit `clusterioctl graphics rebuild 42`. Offline exports run on demand. Chat messages, previews and emoji sync never queue builds.
+The controller checks the default pack at startup, on pack updates, when the host selection changes and when the selected host connects or resumes. It verifies cached catalogs before use and coalesces duplicate jobs. An offline host can leave a build waiting. A verified matching catalog remains usable during a rebuild and after a failed replacement. Edits to client files alone require an explicit `clusterioctl graphics rebuild 42`. Offline exports run on demand. Chat messages, previews and emoji sync never queue builds.
 
 ## Controller contract
 
@@ -35,7 +35,7 @@ export async function review(pack) {
 
 ## Shared synthetic fixture
 
-Copy [chat-relay-v1.json](../test/fixtures/chat-relay-v1.json) unchanged into public consumer tests. It contains only generated shapes and sample labels. The top-level `icons` array records real reader results with category, concrete type, name, dimensions and base64 `png`. Decode with `Buffer.from(row.png, "base64")`. The `legacy` object supplies metadata, locale and a base64 sheet. Public tests need no private modules or credentials.
+Copy [chat-relay-v1.json](../test/fixtures/chat-relay-v1.json) unchanged into public consumer tests. It contains only generated shapes and sample labels. The top-level `icons` array records real reader results with category, concrete type, name, dimensions and base64 `png`. Decode with `Buffer.from(row.png, "base64")`. Public tests need no private modules or credentials.
 
 The [generator](../test/fixtures/open-chat-relay.mjs) builds a temporary mod ZIP and uses the exporter with 128 px wide sheets capped at 256 px high. It covers aliases, a 56 px item, a 32 px quality badge, layered artwork, a 120 × 64 strip, asymmetric corners, transparency and item, fluid and virtual signals named `shared`. Regenerate and compare from the Clusterio Asset Library repository root with Node 24.
 
@@ -45,23 +45,23 @@ git diff -- test/fixtures/chat-relay-v1.json
 pnpm test
 ```
 
-The linked [reader contracts](https://github.com/PHIDIAS0303/chat_relay/blob/c2e96667915b907b85a8ec7816c5b7a584aab549/test/lib/graphicsContract.test.ts) use the published package pinned in Chat Relay’s lockfile. From its repository root, run the focused test with Node 24.
+The paired Chat Relay checkout runs `test/lib/graphicsContract.test.ts` against the adjacent Asset Library package during development. From its repository root, run the focused test with Node 24.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm exec vitest run test/lib/graphicsContract.test.ts
 ```
 
-The separate [two-plugin integration test](https://github.com/PHIDIAS0303/chat_relay/blob/c2e96667915b907b85a8ec7816c5b7a584aab549/ci/graphics.test.mjs) uses the Asset Library plugin and fixture generator. Prepare both checkouts and build the plugin as described in [setup](clusterio.md#setup). In PowerShell at the **Chat Relay** root, set `GRAPHICS_CHECKOUT` to the absolute path of the Asset Library checkout.
+The two-plugin integration test in `ci/graphics.test.mjs` uses the Asset Library plugin and fixture generator. Prepare both checkouts and build the plugin as described in [setup](clusterio.md#setup). In PowerShell at the **Chat Relay** root, set `GRAPHICS_CHECKOUT` to the absolute path of the Asset Library checkout.
 
 ```powershell
 $env:GRAPHICS_CHECKOUT = 'C:\path\to\clusterio-graphics'
 pnpm run test:graphics
 ```
 
-The command builds Chat Relay, regenerates and compares the fixture, runs the consumer contracts and validates both controller plugins over a virtual link. The 0.3.0 release passed all 22 consumer contracts and both plugin tests, including publication withdrawal, same-pack fallback and pack deletion.
+The command builds Chat Relay, regenerates and compares the fixture, runs the consumer contracts and validates both controller plugins over a virtual link. It checks publication withdrawal, pack deletion and independence from Clusterio’s icon files.
 
-The fixture helper retains the original test adapter for that checkout. New integrations should use the [public package contracts](../test/contracts.test.js). Use `{revision: "a2", seed: 41}` or `{packId: 43, seed: 42}` when calling `buildFixture(directory, options)` to vary iron plate pixels across revisions and packs. Use `{seed: 43}` to change pixels for the same revision.
+New integrations should use the [public types](../packages/asset-library/index.d.ts) and [connection tests](../test/connection.test.js). Use `{revision: "a2", seed: 41}` or `{packId: 43, seed: 42}` when calling `buildFixture(directory, options)` to vary iron plate pixels across revisions and packs. Use `{seed: 43}` to change pixels for the same revision.
 
 ## Contract tests across repositories
 
@@ -69,7 +69,7 @@ The fixture helper retains the original test adapter for that checkout. New inte
 | --- | --- |
 | Asset Library | Build twice and repack across sheet boundaries. Preserve named pixels, dimensions and aliases. Reject damaged hashes, missing sheets and invalid schemas. Verify startup, interrupted transfers, stale opens, removal, same-revision replacement and failed rebuilds over virtual links. |
 | Both | Delay pack A’s first read, switch revisions and then select B. Only current results may win. Finish a build after the initial scan and refresh without a restart. Repacking identical art must preserve bindings. |
-| Chat Relay fallback | Run with the Asset Library plugin uninstalled, disabled, unavailable and missing a tile. Check the same pack’s ordinary artwork, text without artwork, unchanged legacy digests and zero Discord writes. |
+| Chat Relay without a catalog | Test an absent, disabled or failed provider and missing tiles. Expect text, no borrowed images and zero Discord writes, even with a valid Clusterio sheet present. |
 | Chat Relay image processing | Prepare 32, 56, 64 and 128 px tiles for 128 × 128 upload. Check all corners, alpha, lower-left quality placement, dimensions in new hashes and unchanged input buffers. Compare PNG and raw paths. |
 | Chat Relay review | Select all items, locations and qualities. Preview achievements and technologies. CLI and dashboard must show matching pixels. Keep paths and sheet coordinates private. A changed image requires fresh approval. Mock Discord and verify one approved upload per distinct new image, none on preview or refresh. |
 

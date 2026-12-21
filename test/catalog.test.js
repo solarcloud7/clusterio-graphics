@@ -4,12 +4,13 @@ import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {ZipFile} from "yazl";
 import {buffer} from "node:stream/consumers";
 import {test} from "node:test";
-import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {PNG} from "pngjs";
-import {openCatalog, openStandard, limits} from "../packages/asset-library/catalog.js";
+import {openCatalog, limits} from "../packages/asset-library/catalog.js";
 import {buildCatalog} from "../packages/asset-library/exporter.js";
+import {resolveDefinitions} from "../packages/asset-library/definitions.js";
 import {openSources} from "../packages/asset-library/sources.js";
 
 const scope = {packId: 42, revision: "a"};
@@ -39,16 +40,6 @@ async function fixture(t) {
   return {path, options: {...scope, prototypes, defines: {prototypes: categories},
     readTexture: async name => assets.get(name), directory: path}};
 }
-
-test("standard lookup keeps 32 px pixels, concrete planet identity and missing icon behavior", () => {
-  const metadata = {"space-location": [{type: "planet", name: "nauvis", icon: {x: 32, y: 0, size: 32}}]};
-  const reader = openStandard(metadata, red);
-  assert.equal(reader.getIcon("planet", "nauvis").width, 32);
-  assert.deepEqual(pixel(reader.getIcon("space-location", "nauvis")), [240, 0, 0, 255]);
-  assert.equal(reader.getIcon("planet", "absent"), undefined);
-  metadata["space-location"][0].icon.x++;
-  assert.throws(() => openStandard(metadata, red), /bounds/);
-});
 
 test("all ten categories, blueprint signal namespaces, deduplication and deterministic rebuilds", async t => {
   const {options, path} = await fixture(t);
@@ -173,16 +164,6 @@ test("multiple sheets form one catalog and an empty export cannot displace it", 
   assert.deepEqual(pixel(catalog.getIcon("planet", "0")), [0,10,20,255]);
 });
 
-test("standard and catalog lookups share one signal mapping without sharing revisions", async t => {
-  const {path, options} = await fixture(t);
-  const standard = openStandard({"virtual-signal": [{name: "sample", icon: {size: 32, x: 0, y: 0}}]}, red);
-  const signal = {type: "virtual", name: "sample"};
-  assert.equal(standard.getSignalIcon(signal).width, 32);
-  await buildCatalog(options);
-  assert.equal((await openCatalog(path, scope)).getSignalIcon(signal).width, 64);
-  assert.equal(standard.getSignalIcon(signal).width, 32);
-});
-
 test("duplicate concrete types cannot publish an unreadable replacement", async t => {
   const {options, path} = await fixture(t);
   const original = await buildCatalog(options);
@@ -228,14 +209,40 @@ test("an archive with two versions cannot mix artwork across mod revisions", asy
 test("the workspace CLI builds a catalog from paths relative to its input file", async t => {
   const {path, options} = await fixture(t);
   const directory = join(path, "output");
-  const config = {defines: "defines.json", prototypes: "prototypes.json", roots: {base: "."}, ...scope};
+  const game = "2.1.25";
+  const roots = {core: "data/core", base: "data/base"};
+  const config = {game, mods: [{name: "base", version: game}], packId: scope.packId, roots, executable: "client"};
   await writeFile(join(path, "pack.json"), JSON.stringify(config));
-  await writeFile(join(path, "defines.json"), JSON.stringify(options.defines));
-  await writeFile(join(path, "prototypes.json"), JSON.stringify(options.prototypes));
-  await writeFile(join(path, "icon.png"), red);
-  await writeFile(join(path, "planet.png"), blue);
-  execFileSync(process.execPath, ["cli.js", join(path, "pack.json"), directory]);
-  const pack = await AssetLibrary.openCatalog({...scope, directory});
+  await writeFile(join(path, "client"), "test binary");
+  for (const [name, root] of Object.entries(roots)) {
+    await mkdir(join(path, root), {recursive: true});
+    await writeFile(join(path, root, "info.json"), JSON.stringify({name, version: game}));
+  }
+  const subkeys = Object.entries(options.defines.prototypes).map(([name, types]) => ({
+    name, values: Object.keys(types).map(type => ({name: type})),
+  }));
+  await mkdir(join(path, "doc-html"));
+  await writeFile(join(path, "doc-html/runtime-api.json"), JSON.stringify({
+    application_version: game, defines: [{name: "prototypes", subkeys}],
+  }));
+  await writeFile(join(path, roots.base, "icon.png"), red);
+  await writeFile(join(path, roots.base, "planet.png"), blue);
+  // Seed the definition cache using the offline command's expected output.
+  await resolveDefinitions({...config, directory: join(path, "graphics-cache/definitions"),
+    executable: join(path, "client"), roots: {core: join(path, roots.core), base: join(path, roots.base)}},
+  async (_exe, _args, {cwd}) => {
+    await writeFile(join(cwd, "factorio-current.log"), [
+      "0.0 date; Factorio 2.1.25 (build 88022, linux64)",
+      "0.1 Checksum for core: 101", "0.1 Checksum of base: 202", "0.1 Prototype list checksum: 303",
+    ].join("\n"));
+    await mkdir(join(cwd, "script-output"));
+    await writeFile(join(cwd, "script-output/data-raw-dump.json"), JSON.stringify(options.prototypes));
+  });
+  const run = () => JSON.parse(execFileSync(process.execPath, ["cli.js", join(path, "pack.json"), directory]));
+  const {revision, packId, stats} = run();
+  assert.ok(stats.rendered > 0);
+  assert.equal(run().stats.rendered, 0);
+  const pack = await AssetLibrary.openCatalog({packId, revision, directory});
   assert.equal((await pack.getIcon({type: "planet", name: "sample"})).width, 128);
   assert.equal((await pack.getSignalIcon({type: "asteroid-chunk", name: "sample"})).width, 64);
   assert.equal((await pack.getInventory(Object.keys(limits))).length, Object.keys(limits).length);
