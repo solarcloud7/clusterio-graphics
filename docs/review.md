@@ -2,6 +2,10 @@
 
 [Consumer guides](consumers/README.md) · [How the Asset Library extends the standard export](graphics.md)
 
+## Blueprint signal coverage
+
+Rebuilding the archived pack below with asteroid chunks enabled produced **2,413 entries**. All 15 chunk icons matched the visible pixels of the leading 64 × 64 frame in their original PNGs. The other 2,398 icons retained identical decoded RGBA bytes. The archived standard sheet had no asteroid chunk entries. This comparison covers icon artwork only.
+
 ## First independent exporter run
 
 The offline exporter produced **18,742.4 KB** of supplemental PNG data and a **465.0 KB** index. The original installed sheet plus this supplemental sheet total **22,278.6 KB** before the index. The installed baseline omits achievements. The nine-category comparison below uses a reconstructed baseline for equivalent coverage.

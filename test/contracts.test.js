@@ -97,12 +97,59 @@ test("Atlas can require exact marker pixels and reject a replacement with the sa
   assert.deepEqual(await (await second.getIcon(query)).toRGBA(), next);
 });
 
-test("blueprints resolve virtual and default item signals without crossing namespaces", async t => {
+test("blueprint slots resolve their signal independently of quality and position", async t => {
   const {pack} = await example(t);
-  const images = await Promise.all([undefined, "virtual", "fluid"].map(type => pack.getSignalIcon({type, name: "shared"})));
-  assert.deepEqual(images.map(image => image.width), [56, 64, 64]);
-  assert.notDeepEqual(await images[1].toRGBA(), await images[2].toRGBA());
+  const icon = {index: 3, signal: {name: "shared", quality: "legendary"}};
+  const base = await pack.getSignalIcon(icon.signal);
+  assert.deepEqual(await base.toPNG(), await (await pack.getIcon({type: "item", name: "shared"})).toPNG());
+  for (const [type, name, concrete = type] of [
+    ["item", "shared"], ["virtual", "shared", "virtual-signal"], ["fluid", "shared"],
+    ["recipe", "layered"], ["entity", "spidertron", "spider-vehicle"],
+    ["space-location", "nauvis", "planet"], ["quality", icon.signal.quality],
+  ]) {
+    const signal = await pack.getSignalIcon({type, name});
+    const expected = await pack.getIcon({type: concrete, name});
+    assert.deepEqual(await signal.toPNG(), await expected.toPNG(), type);
+  }
   assert.equal(await pack.getSignalIcon({type: "fluid", name: "iron-plate"}), undefined);
+  assert.equal(await pack.getSignalIcon({type: "asteroid-chunk", name: "shared"}), undefined);
+});
+
+test("asteroid chunk signals use their own artwork even when an item shares the name", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "asset-blueprint-"));
+  t.after(() => rm(directory, {force: true, recursive: true}));
+  const target = {directory, packId: 42, revision: "blueprint"};
+  const type = "asteroid-chunk", name = "metallic-asteroid-chunk";
+  const icon = {index: 1, signal: {type, name}};
+  const tile = new PNG({width: 128, height: 128});
+  const sheet = new PNG({width: 64, height: 32});
+  const metadata = {}, prototypes = {};
+  for (const [group, x, red] of [["item", 0, 35], [type, 32, 170]]) {
+    tile.data.fill(Buffer.from([red, 70, 80, 255]));
+    await writeFile(join(directory, group + ".png"), PNG.sync.write(tile));
+    prototypes[group] = {[name]: {icon: "__sample__/" + group + ".png", icon_size: 128}};
+    PNG.bitblt(tile, sheet, 0, 0, 32, 32, x, 0);
+    metadata[group] = [{name, type: group, icon: {size: 32, x, y: 0}}];
+  }
+  await AssetLibrary.build({...target, roots: {sample: directory}, prototypes,
+    defines: {prototypes: {item: {item: 0}, [type]: {[type]: 0}}}});
+  const spritesheet = PNG.sync.write(sheet);
+  const catalog = await AssetLibrary.openCatalog(target);
+  const standard = await AssetLibrary.openStandard({metadata, spritesheet});
+  const tolerant = await AssetLibrary.openStandard({metadata, spritesheet, tolerant: true});
+  for (const [pack, size, source] of [[catalog, 64, "enhanced"], [standard, 32, "standard"], [tolerant, 32, "standard"]]) {
+    const snapshot = await pack.snapshot();
+    const chunk = await snapshot.getSignalIcon(icon.signal);
+    assert.ok(chunk, source);
+    assert.deepEqual([chunk.width, chunk.height, chunk.source], [size, size, source]);
+    assert.equal((await chunk.toRGBA())[0], 170);
+    assert.equal((await (await pack.getSignalIcon({name})).toRGBA())[0], 35);
+    const row = {type, category: type, name, source};
+    assert.deepEqual(await pack.listIcons(type), [row]);
+    assert.deepEqual(await snapshot.getInventory([type]), [{...row, digest: pixelDigestV1(PNG.sync.read(await chunk.toPNG()))}]);
+  }
+  const itemsOnly = await AssetLibrary.openStandard({metadata: {item: metadata.item}, spritesheet});
+  assert.equal(await itemsOnly.getSignalIcon(icon.signal), undefined);
 });
 
 test("Surface Export uses one planet query for standard and enhanced output", async t => {

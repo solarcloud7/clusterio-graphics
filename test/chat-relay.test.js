@@ -38,7 +38,10 @@ test("vendored Chat Relay JSON regenerates byte for byte with matching PNG and r
   const reader = await openChatRelayFixture();
   assert.equal(reader.fingerprint, fingerprint);
   assert.equal(icons.length, 12);
-  assert.deepEqual(new Set(icons.map(icon => icon.category)), new Set(Object.keys(limits)));
+  // The vendored v1 pack predates asteroid chunks. Its bytes and fingerprint stay fixed.
+  assert.deepEqual(new Set(icons.map(icon => icon.category)), new Set([
+    "item", "fluid", "recipe", "virtual-signal", "entity", "quality", "technology", "achievement", "space-location",
+  ]));
   assert.deepEqual(new Set(icons.map(icon => icon.width)), new Set([32, 56, 64, 128]));
   const batch = reader.inventoryV1(Object.keys(limits));
   assert.deepEqual(batch, icons.map(({category, type, name, png}) => ({

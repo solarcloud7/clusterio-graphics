@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="672" viewBox="0 0 1080 672" role="img" aria-labelledby="title desc" font-family="Segoe UI,Arial,sans-serif" text-anchor="middle" fill="#f3f6fb">
+  <title id="title">Blueprint covers and factory layouts use different artwork</title>
+  <desc id="desc">Use the same mod pack for two independent outputs. A blueprint or book cover arranges named signal icons in slots. A factory scene uses a selected blueprint's placed entities and tiles, matching prototypes and full textures to draw connected machinery.</desc>
+  <defs>
+    <g id="machine">
+      <rect x="-23" y="-23" width="46" height="46" rx="6" fill="#415670" stroke="#859db4" stroke-width="2"/>
+      <circle r="17" fill="#14212c"/><circle r="13" fill="#4e9189"/>
+      <path d="M-10 0H10M0-10V10" stroke="#a6e9d7" stroke-width="6"/>
+      <circle r="5" fill="#243448"/>
+    </g>
+    <g id="belt">
+      <rect width="30" height="24" y="-12" fill="#52606a"/>
+      <path d="M0-11H30M0 11H30" stroke="#94a1ac" stroke-width="2"/>
+      <path d="M11-7L19 0 11 7" stroke="#ffcc78" stroke-width="4" fill="none"/>
+    </g>
+    <path id="arrow" d="M0 0V21M-6 15L0 21 6 15" fill="none" stroke="#98adc4" stroke-width="2"/>
+  </defs>
+  <rect width="1080" height="672" rx="18" fill="#10151d"/>
+  <rect x="20" y="18" width="1040" height="95" rx="14" fill="#1b2532" stroke="#3a4859"/>
+  <text x="540" y="56" font-size="28" font-weight="700">One mod pack, two independent images</text>
+  <text x="540" y="89" font-size="21" fill="#bfccda">Match the Factorio version, enabled mods and startup settings.</text>
+  <use href="#arrow" x="275" y="113"/><use href="#arrow" x="805" y="113"/>
+  <g fill="#19212d" stroke="#3a4859">
+    <rect x="20" y="139" width="510" height="513" rx="14"/>
+    <rect x="550" y="139" width="510" height="513" rx="14"/>
+  </g>
+  <path d="M21 198V154Q21 140 35 140H515Q529 140 529 154V198Z" fill="#20344c"/>
+  <path d="M551 198V154Q551 140 565 140H1045Q1059 140 1059 154V198Z" fill="#193a36"/>
+  <g font-size="25" font-weight="700">
+    <text x="275" y="178" fill="#90caff">Blueprint or book cover</text>
+    <text x="805" y="178" fill="#73e5c4">Factory layout</text>
+  </g>
+  <g font-size="21">
+    <text x="275" y="236">Read the cover’s icon slots.</text>
+    <text x="275" y="265" fill="#bfccda">Each slot has an index and a signal.</text>
+    <text x="805" y="236">Read one blueprint’s entities and tiles.</text>
+    <text x="805" y="265" fill="#bfccda">Find their sprite layers in the prototypes.</text>
+  </g>
+  <path d="M40 290H510M570 290H1040M40 393H510M570 393H1040" stroke="#3a4859"/>
+  <g font-family="Consolas,monospace" font-size="22" font-weight="700">
+    <text x="275" y="331" fill="#90caff">pack.getSignalIcon(icon.signal)</text>
+    <text x="805" y="331" fill="#73e5c4">sources.getTexture(layer.filename)</text>
+  </g>
+  <g font-size="21">
+    <text x="275" y="365" fill="#bfccda">One square icon from a spritesheet</text>
+    <text x="805" y="365" fill="#bfccda">The original PNG with all its frames</text>
+    <text x="275" y="431">Place each icon by slot number.</text>
+    <text x="275" y="460">Draw quality badges separately.</text>
+    <text x="805" y="431">Choose frames by direction and neighbors.</text>
+    <text x="805" y="460">Draw shadows and layers in order.</text>
+  </g>
+  <use href="#arrow" x="275" y="474"/><use href="#arrow" x="805" y="474"/>
+  <g transform="translate(275 571)">
+    <rect x="-60" y="-60" width="120" height="120" rx="11" fill="#203d60" stroke="#90caff" stroke-width="2"/>
+    <path d="M0-54V54M-54 0H54" stroke="#5886b4" stroke-dasharray="4 4"/>
+    <path d="M-48-29L-39-44 -21-48 -11-32 -19-15 -37-12Z" fill="#e3bd87"/>
+    <path d="M-48-29L-27-32 -19-15 -37-12Z" fill="#a86c49"/>
+    <path d="M-27-32L-21-48 -11-32 -19-15Z" fill="#79422e"/>
+    <use href="#machine" transform="translate(29 -29) scale(.84)"/>
+    <circle cx="45" cy="-14" r="9" fill="#ffbb4e" stroke="#362811" stroke-width="2"/>
+    <path d="M45-20L50-14 45-8 40-14Z" fill="#734117"/>
+  </g>
+  <g transform="translate(805 571)">
+    <rect x="-184" y="-60" width="368" height="120" rx="11" fill="#10211f" stroke="#4f8b80"/>
+    <use href="#belt" x="-150"/><use href="#belt" x="-120"/><use href="#belt" x="-90"/>
+    <use href="#belt" x="-60"/><use href="#belt" x="-30"/><use href="#belt"/>
+    <use href="#belt" x="30"/><use href="#belt" x="60"/><use href="#belt" x="90"/><use href="#belt" x="120"/>
+    <path d="M-120-28L-98-4M0-28L22-4M120-28L142-4M-60 28L-38 4M60 28L82 4" fill="none" stroke="#e9aa60" stroke-width="6" stroke-linecap="round"/>
+    <use href="#machine" transform="translate(-120 -32) scale(.85)"/>
+    <use href="#machine" transform="translate(0 -32) scale(.85)"/>
+    <use href="#machine" transform="translate(120 -32) scale(.85)"/>
+    <use href="#machine" transform="translate(-60 32) scale(.85)"/>
+    <use href="#machine" transform="translate(60 32) scale(.85)"/>
+  </g>
+</svg>

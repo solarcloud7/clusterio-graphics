@@ -5,7 +5,7 @@ import {PNG} from "pngjs";
 import {cropIcon, isIconName, maxPixels, pixelDigestV1, uniqueIcons, validSheetHeader} from "./core.js";
 
 export const limits = Object.freeze({
-  item: 64, fluid: 64, recipe: 64, "virtual-signal": 64, entity: 64, quality: 64,
+  item: 64, fluid: 64, recipe: 64, "virtual-signal": 64, entity: 64, quality: 64, "asteroid-chunk": 64,
   technology: 128, achievement: 128, "space-location": 128,
 });
 export const digest = data => createHash("sha256").update(data).digest("hex");

@@ -50,12 +50,12 @@ test("standard lookup keeps 32 px pixels, concrete planet identity and missing i
   assert.throws(() => openStandard(metadata, red), /bounds/);
 });
 
-test("all nine categories, blueprint signal namespaces, deduplication and deterministic rebuilds", async t => {
+test("all ten categories, blueprint signal namespaces, deduplication and deterministic rebuilds", async t => {
   const {options, path} = await fixture(t);
   options.prototypes.fluid.sample.icon = "__base__/planet.png";
   options.prototypes.fluid.sample.icon_size = 256;
   const first = await buildCatalog(options);
-  assert.equal(first.entries.length, 9);
+  assert.equal(first.entries.length, 10);
   assert.equal(new Set(first.entries.map(e => [e.sheet,e.x,e.y].join())).size, 3);
   assert.deepEqual(await buildCatalog(options), first);
   const reader = await openCatalog(path, scope);
@@ -64,6 +64,7 @@ test("all nine categories, blueprint signal namespaces, deduplication and determ
   assert.deepEqual(pixel(reader.getSignalIcon({name: "sample"})), [240, 0, 0, 255]);
   assert.deepEqual(pixel(reader.getSignalIcon({type: "fluid", name: "sample"})), [0, 0, 200, 255]);
   assert.equal(reader.getSignalIcon({type: "virtual", name: "sample"}).width, 64);
+  assert.equal(reader.getSignalIcon({type: "asteroid-chunk", name: "sample"}).width, 64);
   await assert.rejects(openCatalog(path, {...scope, packId: 43}), /revision/);
   await assert.rejects(openCatalog(path, {...scope, revision: "b"}), /revision/);
 });
@@ -236,5 +237,6 @@ test("the workspace CLI builds a catalog from paths relative to its input file",
   execFileSync(process.execPath, ["cli.js", join(path, "pack.json"), directory]);
   const pack = await AssetLibrary.openCatalog({...scope, directory});
   assert.equal((await pack.getIcon({type: "planet", name: "sample"})).width, 128);
-  assert.equal((await pack.getInventory(Object.keys(limits))).length, 9);
+  assert.equal((await pack.getSignalIcon({type: "asteroid-chunk", name: "sample"})).width, 64);
+  assert.equal((await pack.getInventory(Object.keys(limits))).length, Object.keys(limits).length);
 });

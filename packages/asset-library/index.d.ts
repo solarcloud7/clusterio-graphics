@@ -5,7 +5,8 @@ export type IconQuery = {name: string; source?: "auto" | IconSource} & (
   | {type: string; category?: never}
   | {category: string; type?: never}
 );
-export type Signal = {name: string; type?: string};
+/** A named Factorio signal. Quality is available to the caller for a separate badge. */
+export type Signal = {name: string; type?: string; quality?: string};
 export type IconEntry = {type: string; category: string; name: string; source: IconSource};
 export type InventoryIcon = IconEntry & {digest: string};
 
@@ -24,6 +25,7 @@ export function pixelDigestV1(image: {width: number; height: number; data: Buffe
 export interface AssetReader {
   /** Exact type or unique category name. Auto prefers enhanced, then standard in this pack. */
   getIcon(query: IconQuery): Promise<AssetImage | undefined>;
+  /** Pass the blueprint slot's signal. Returns the base icon without a quality overlay. */
   getSignalIcon(signal: Signal): Promise<AssetImage | undefined>;
   /** Lists concrete identities, including types whose names collide. */
   listIcons(category: string): Promise<readonly IconEntry[]>;
