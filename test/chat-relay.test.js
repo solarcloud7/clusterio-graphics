@@ -4,20 +4,11 @@ import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {PNG} from "pngjs";
-import {openCatalog, openStandard, limits} from "../packages/asset-library/catalog.js";
-import {legacyIcons, pixelDigestV1, uniqueIcons} from "../packages/asset-library/core.js";
+import {openCatalog, limits} from "../packages/asset-library/catalog.js";
+import {pixelDigestV1} from "../packages/asset-library/core.js";
 import {buildFixture, openChatRelayFixture, serializeFixture} from "./fixtures/open-chat-relay.mjs";
 
 const fixture = new URL("./fixtures/chat-relay-v1.json", import.meta.url);
-
-test("the standard reader keeps strict and tolerant fixture results aligned", async () => {
-  const {legacy} = JSON.parse(await readFile(fixture, "utf8"));
-  const png = Buffer.from(legacy.png, "base64");
-  const strict = openStandard(legacy.metadata, png);
-  const tolerant = openStandard(legacy.metadata, png, {tolerant: true});
-  assert.deepEqual(strict.inventoryV1(["item", "quality"]), tolerant.inventoryV1(["item", "quality"]));
-  assert.equal(tolerant.getIcon("item", "iron-plate").width, 32);
-});
 
 function checkPixels(reader, type, name, bytes) {
   const {width, height, data} = reader.getPixels(type, name);
@@ -34,7 +25,7 @@ function checkPixels(reader, type, name, bytes) {
 test("vendored Chat Relay JSON regenerates byte for byte with matching PNG and raw RGBA crops", async () => {
   const text = await readFile(fixture, "utf8");
   assert.equal(await serializeFixture(), text);
-  const {icons, legacy, fingerprint} = JSON.parse(text);
+  const {icons, fingerprint} = JSON.parse(text);
   const reader = await openChatRelayFixture();
   assert.equal(reader.fingerprint, fingerprint);
   assert.equal(icons.length, 12);
@@ -48,20 +39,6 @@ test("vendored Chat Relay JSON regenerates byte for byte with matching PNG and r
     category, type, name, digest: pixelDigestV1(PNG.sync.read(Buffer.from(png, "base64"))),
   })));
   for (const {type, name, png} of icons) checkPixels(reader, type, name, Buffer.from(png, "base64"));
-  const standard = openStandard(legacy.metadata, Buffer.from(legacy.png, "base64"));
-  const sheet = PNG.sync.read(Buffer.from(legacy.png, "base64"));
-  assert.deepEqual([...standard.listIcons("space-location")], [{type: "planet", name: "nauvis"}]);
-  for (const category of Object.keys(legacy.metadata)) {
-    const rows = [...uniqueIcons(legacyIcons(legacy.metadata, sheet, category))];
-    assert.deepEqual(standard.inventoryV1([category]), rows.map(({name, type, crop}) =>
-      ({category, type, name, digest: pixelDigestV1(crop())})));
-    for (const {type, name} of standard.listIcons(category)) {
-      const icon = standard.getIcon(type, name);
-      assert.equal(icon.width, 32);
-      checkPixels(standard, type, name, icon.png);
-    }
-  }
-  assert.equal(standard.getIcon("achievement", "first-step"), undefined);
 });
 
 test("inventory preserves concrete names, aliases and signal namespaces across sheets and repacks", async t => {

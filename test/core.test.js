@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {PNG} from "pngjs";
 import {
-  cropIcon, isIconName, legacyIcons, pixelDigestV1, uniqueIcons, validSheetHeader,
+  cropIcon, isIconName, pixelDigestV1, uniqueIcons, validSheetHeader,
 } from "../packages/asset-library/core.js";
-import {digest, openStandard} from "../packages/asset-library/catalog.js";
+import {digest, decode} from "../packages/asset-library/internal.js";
 
 test("Chat Relay v1 visual digests include dimensions, ignore only hidden RGB and leave bytes intact", () => {
   const data = Buffer.from("12345600fe123401", "hex");
@@ -55,67 +55,6 @@ test("sheet header checks reject invalid dimensions before decoding", () => {
     const invalid = Buffer.from(bytes);
     invalid.writeUInt32BE(value, offset);
     assert.equal(validSheetHeader(invalid), false);
-    assert.throws(() => openStandard({}, invalid), /sheet size/);
+    assert.throws(() => decode(invalid), /sheet size/);
   }
-});
-
-test("tolerant standard sheet crops are lazy, isolate bad rows and retain missing names and valid neighbors", t => {
-  const sheet = makeSheet();
-  const png = PNG.sync.write(sheet);
-  const icon = {x: 0, y: 0, size: 32};
-  const metadata = {item: [
-    {name: "left", icon}, {name: "absent"}, null, {name: ""}, {name: "x".repeat(201)},
-    {name: "negative", icon: {...icon, x: -1}}, {name: "fraction", icon: {...icon, y: 0.5}},
-    {name: "outside", icon: {...icon, x: 33}}, {name: "oversize", icon: {...icon, size: 64}},
-    {name: "right", type: "tool", icon: {...icon, x: 32}},
-  ], planet: [{name: "home", icon}]};
-  const copies = t.mock.method(PNG, "bitblt");
-  const rows = [...legacyIcons(metadata, sheet, "item")];
-  assert.equal(copies.mock.callCount(), 0);
-  assert.deepEqual(rows.map(row => row.name), ["left", "absent", "negative", "fraction", "outside", "oversize", "right"]);
-  for (const row of rows.slice(1, -1)) assert.deepEqual(row, {type: "item", name: row.name});
-  const right = [...uniqueIcons(rows)].at(-1);
-  assert.equal(right, rows.at(-1));
-  assert.deepEqual([right.type, right.x, right.y], ["tool", 32, 0]);
-  const pixels = right.crop();
-  assert.deepEqual([pixels.width, pixels.height, pixels.data[0]], [32, 32, 100]);
-  pixels.data.fill(0);
-  assert.equal(right.crop().data[0], 100);
-  assert.equal(sheet.data[32 * 4], 100);
-  assert.equal([...legacyIcons(metadata, sheet, "space-location")][0].type, "planet");
-  assert.deepEqual([...legacyIcons({...metadata, "space-location": []}, sheet, "space-location")], []);
-  assert.equal([...legacyIcons(metadata, {...sheet, data: Buffer.alloc(1)}, "item")][0].crop, undefined);
-
-  const reader = openStandard(metadata, png, {tolerant: true});
-  assert.equal(reader.getPixels("tool", "right").data[0], 100);
-  assert.equal(reader.getIcon("item", "outside"), undefined);
-  assert.deepEqual(reader.inventoryV1(["item"]).map(row => row.name), ["left", "right"]);
-  assert.equal(reader.getCategoryIcon("space-location", "home").width, 32);
-  assert.throws(() => openStandard({item: [metadata.item[5]]}, png), /bounds/);
-});
-
-test("ambiguous category names never guess, even when one row is a concrete item", () => {
-  const sheet = makeSheet();
-  const png = PNG.sync.write(sheet);
-  const icon = {x: 0, y: 0, size: 32};
-  const metadata = {item: [
-    {type: "item", name: "gear", icon}, {type: "tool", name: "gear", icon: {...icon, x: 32}},
-    {type: "tool", name: "solo", icon},
-  ]};
-  const rows = [...uniqueIcons(legacyIcons(metadata, sheet, "item"))];
-  assert.deepEqual(rows.map(row => row.name), ["solo"]);
-  assert.equal(rows[0].crop().data[0], 10);
-  assert.deepEqual([...uniqueIcons([rows[0], rows[0], rows[0]])], []);
-  for (const reader of [openStandard(metadata, png), openStandard(metadata, png, {tolerant: true})]) {
-    assert.equal(reader.getPixels("item", "gear").data[0], 10);
-    assert.equal(reader.getPixels("tool", "gear").data[0], 100);
-    assert.equal(reader.getCategoryIcon("item", "gear"), undefined);
-    assert.equal(reader.getSignalIcon({name: "gear"}), undefined);
-    assert.deepEqual(reader.getCategoryIcon("item", "solo"), reader.getIcon("tool", "solo"));
-    assert.deepEqual(reader.inventoryV1(["item"]).map(row => row.name), ["solo"]);
-  }
-  delete metadata.item[1].icon;
-  const reader = openStandard(metadata, png, {tolerant: true});
-  assert.ok(reader.getIcon("item", "gear"));
-  assert.equal(reader.getCategoryIcon("item", "gear"), undefined);
 });

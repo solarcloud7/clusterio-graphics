@@ -1,23 +1,21 @@
-import {workerData, parentPort} from "node:worker_threads";
-import {readFile} from "node:fs/promises";
-import {join} from "node:path";
-import {readPublication} from "@solarcloud7/clusterio-asset-library/provider";
+import {workerData, parentPort, isMarkedAsUntransferable} from "node:worker_threads";
+import {readPublication, digest} from "@solarcloud7/clusterio-asset-library/provider";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
-import {checkHash, resolveRoots, inputFiles} from "./pack.js";
 
-// PNG processing is synchronous in several places. Keep it off the Clusterio event loop.
-const {directory, spec, dataDir, modsDir, verify, openReader} = workerData;
+// Keep game I/O, catalog verification and PNG processing off the Clusterio event loop.
+const {directory, spec, dataDir, modsDir, cacheDirectory, executable, verify, openReader} = workerData;
 if (verify || openReader) {
   const data = await readPublication(directory, spec, openReader);
-  parentPort.postMessage(data, data.images?.map(image => image.data.buffer) ?? []);
+  const buffers = new Set(data.images?.map(image => image.data.buffer));
+  parentPort.postMessage(data, [...buffers].filter(buffer => !isMarkedAsUntransferable(buffer)));
 } else {
-  const roots = await resolveRoots(spec, dataDir, modsDir);
-  const input = {};
-  for (const key of inputFiles) {
-    const file = join(directory, key);
-    await checkHash(file, spec.inputs[key]);
-    input[key] = JSON.parse(await readFile(file, "utf8"));
-  }
-  await AssetLibrary.build({...spec, ...input, directory, roots});
-  parentPort.postMessage({built: true});
+  const {resolveRoots} = await import("./pack.js");
+  const roots = resolveRoots(spec, dataDir, modsDir);
+  const {game, mods, packId, revision} = spec;
+  const settings = Buffer.from(spec.settings, "base64");
+  if (digest(settings) !== spec.settingsSha256) throw new Error("Invalid startup settings");
+  const {catalog, cached, stats} = await AssetLibrary.buildFromGame({
+    executable, roots, game, mods, settings, packId, revision, directory, cacheDirectory,
+  });
+  parentPort.postMessage({cached, stats, count: catalog.entries.length});
 }

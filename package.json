@@ -11,7 +11,9 @@
     "test": "pnpm run test:types && node --test test/*.test.js packages/plugin/test/*.test.js",
     "test:types": "tsc --noEmit --strict --target es2024 --module nodenext test/types/consumer.mts",
     "test:package": "pnpm --filter @solarcloud7/clusterio-graphics build && node ci/package.mjs",
-    "test:consumers": "pnpm run test:package --consumers",
+    "test:relay": "pnpm run test:package --relay",
+    "test:principal": "node packages/plugin/test/real-principal.mjs",
+    "capture": "node packages/capture/cli.js",
     "release:prepare": "pnpm test && pnpm run test:package",
     "export-pack": "node cli.js"
   },

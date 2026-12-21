@@ -1,103 +1,60 @@
-import {createHash} from "node:crypto";
-import {createReadStream} from "node:fs";
-import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {digest} from "@solarcloud7/clusterio-asset-library/provider";
 
-export const inputFiles = ["defines", "prototypes"];
 const builtin = new Set(["base", "space-age", "quality", "elevated-rails", "recycler"]);
 const version = /^\d+\.\d+\.\d+$/;
 const checksum = /^[a-f0-9]{40}$/;
+const byName = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 
-function record(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+export function externalMods(spec) {
+  return spec.mods.filter(mod => !builtin.has(mod.name));
 }
 
-function hasFields(value, fields) {
-  return record(value) && Object.keys(value).length === fields.length && fields.every(k => Object.hasOwn(value, k));
-}
-
-// Resolve only a partial Clusterio version and its generated x.y.0 built-ins.
-// The descriptor owns its mod records. Never modify Clusterio's pack or config.
-function applyOverride(spec, pack, pin) {
-  const manifest = pack.exportManifest;
-  if (!hasFields(pin, ["factorioVersion", "game", "defines", "prototypes", "exportedAt", "builtins", "mods"])
-    || !record(pin.mods) || !Array.isArray(pin.builtins)) throw new Error("Invalid Asset Library pack override");
-  if (typeof spec.game !== "string" || !/^\d+\.\d+$/.test(spec.game) || pin.factorioVersion !== spec.game
-    || typeof pin.game !== "string" || !version.test(pin.game)) {
-    throw new Error("Pack override requires the matching partial version and an exact target version");
+// Only effective startup inputs participate. Clusterio's export files, locale,
+// runtime settings, pack title and disabled mods are immaterial to the build.
+export function describePack(pack, {gameVersion, modStore} = {}) {
+  if (!pack || pack.isDeleted) return undefined;
+  const target = pack.factorioVersion;
+  const partial = /^\d+\.\d+$/.test(target);
+  const game = partial ? gameVersion : target;
+  if (!Number.isSafeInteger(pack.id) || !version.test(game) || (partial && !game.startsWith(target + "."))) {
+    throw new Error("Set graphics.game_version to an exact build matching " + target);
   }
-  if (typeof pin.exportedAt !== "string" || !pin.exportedAt || pin.exportedAt !== manifest.exportedAt
-    || inputFiles.some(key => pin[key] !== manifest.assets[key])) {
-    throw new Error("Pack override does not match this export");
-  }
-  const expected = new Set(pin.builtins);
-  if (!expected.has("base") || expected.size !== pin.builtins.length) {
-    throw new Error("Pack override needs base and unique built-in names");
-  }
-  // A 2.0 pack has no recycler record by default. Allow an operator to attest
-  // its presence in the 2.1 export, never to turn a disabled mod back on.
-  const implicitRecycler = spec.game === "2.0" && pin.game.startsWith("2.1.")
-    && expected.has("recycler") && !pack.mods.has("recycler");
-  if (implicitRecycler) expected.delete("recycler");
-  if (expected.size + Object.keys(pin.mods).length !== spec.mods.length) {
-    throw new Error("Pack override must match all enabled mods");
-  }
-  for (const mod of spec.mods) {
-    if (builtin.has(mod.name)) {
-      if (!expected.delete(mod.name) || mod.version !== spec.game + ".0" || mod.sha1 !== undefined) {
-        throw new Error("Pack override cannot replace built-in " + mod.name);
+  const mods = [];
+  for (const mod of pack.mods.values()) {
+    if (!mod.enabled) continue;
+    const {name} = mod;
+    if (!/^[\w .-]+$/.test(name) || !version.test(mod.version)) throw new Error("Invalid mod pin");
+    if (builtin.has(name)) {
+      if (mod.version !== game && !(partial && mod.version === target + ".0")) {
+        throw new Error("Inconsistent built-in version for " + name);
       }
-      mod.version = pin.game;
+      mods.push({name, version: game});
     } else {
-      const entry = Object.hasOwn(pin.mods, mod.name) && pin.mods[mod.name];
-      if (!hasFields(entry, ["version", "sha1"]) || entry.version !== mod.version
-        || typeof entry.version !== "string" || !version.test(entry.version)
-        || typeof entry.sha1 !== "string" || !checksum.test(entry.sha1)
-        || (mod.sha1 !== undefined && mod.sha1 !== entry.sha1)) {
-        throw new Error("Missing or conflicting mod pin for " + mod.name);
+      const archive = modStore?.getMod(name, mod.version);
+      const sha1 = mod.sha1 ?? archive?.sha1;
+      if (!checksum.test(sha1) || (archive && sha1 !== archive.sha1)) {
+        throw new Error("Missing or conflicting archive checksum for " + name);
       }
-      mod.sha1 = entry.sha1;
+      mods.push({name, version: mod.version, sha1});
     }
   }
-  if (expected.size) throw new Error("Pack override contains unexpected built-ins");
-  spec.source = {factorioVersion: spec.game, exportedAt: pin.exportedAt};
-  if (implicitRecycler) {
-    spec.mods.push({name: "recycler", version: pin.game});
-    spec.source.implicitRecycler = true;
-  }
-  spec.game = pin.game;
+  if (!mods.some(mod => mod.name === "base")) throw new Error("Pack has no enabled base mod");
+  mods.sort((a, b) => byName(a.name, b.name));
+  // Reuse the host application’s ModPack class and serializer, without importing a second Clusterio runtime.
+  const startup = new pack.constructor();
+  startup.factorioVersion = game;
+  startup.settings.startup = new Map([...(pack.settings?.startup ?? [])].sort(([a], [b]) => byName(a, b)));
+  const settings = startup.toModSettingsDat();
+  const inputs = {game, mods, settingsSha256: digest(settings)};
+  // One build identity can serve distinct pack IDs with identical inputs.
+  return {packId: pack.id, ...inputs, settings: settings.toString("base64"),
+    revision: digest(JSON.stringify(["principal-v1", inputs]))};
 }
 
-export function describePack(pack, overrides) {
-  const assets = pack?.exportManifest?.assets;
-  if (!pack || pack.isDeleted || !assets?.defines || !assets.prototypes) return undefined;
-  const inputs = {};
-  for (const key of inputFiles) {
-    const [prefix, hash, ext, ...extra] = assets[key].split(".");
-    if (prefix !== key || ext !== "json" || extra.length || !checksum.test(hash)) {
-      throw new Error("Invalid exported " + key + " filename");
-    }
-    inputs[key] = hash;
-  }
-  const mods = [...pack.mods.values()].filter(m => m.enabled)
-    .map(({name, version, sha1}) => ({name, version, sha1}));
-  const spec = {packId: pack.id, game: pack.factorioVersion, inputs, mods};
-  if (record(overrides) && Object.hasOwn(overrides, pack.id)) {
-    applyOverride(spec, pack, overrides[pack.id]);
-  }
-  if (!version.test(spec.game)) throw new Error("A full Factorio version is required");
-  mods.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-  return {...spec, revision: digest(JSON.stringify(spec))};
-}
-
-export async function checkHash(file, expected) {
-  const hash = createHash("sha1");
-  for await (const chunk of createReadStream(file)) hash.update(chunk);
-  if (hash.digest("hex") !== expected) throw new Error("Source checksum mismatch");
-}
-
-export async function resolveRoots(spec, dataDir, modsDir) {
+// Construct paths from the pin set. The library verifies source bytes and
+// metadata before resolving or reusing any definitions.
+export function resolveRoots(spec, dataDir, modsDir) {
   if (!dataDir) throw new Error("Headless host. Set graphics.data_directory on the catalog build host.");
   if (!version.test(spec.game)) throw new Error("A full Factorio version is required");
   const roots = Object.create(null);
@@ -107,17 +64,10 @@ export async function resolveRoots(spec, dataDir, modsDir) {
       throw new Error("Invalid or duplicate mod");
     }
     if (builtin.has(mod.name)) {
-      const dir = join(dataDir, mod.name);
-      const info = JSON.parse(await readFile(join(dir, "info.json"), "utf8"));
-      if (info.name !== mod.name || info.version !== spec.game || mod.version !== spec.game) {
-        throw new Error("Factorio version mismatch for " + mod.name);
-      }
-      roots[mod.name] = dir;
+      roots[mod.name] = join(dataDir, mod.name);
     } else {
       if (!checksum.test(mod.sha1)) throw new Error("Missing pinned checksum for " + mod.name);
-      const path = join(modsDir, mod.name + "_" + mod.version + ".zip");
-      await checkHash(path, mod.sha1);
-      roots[mod.name] = path;
+      roots[mod.name] = join(modsDir, mod.name + "_" + mod.version + ".zip");
     }
   }
   if (!roots.base) throw new Error("Pack has no enabled base mod");

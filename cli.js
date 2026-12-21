@@ -4,13 +4,14 @@ import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 
 const [config, output] = process.argv.slice(2);
 if (!config || !output) throw new Error("Usage: pnpm export-pack <pack.json> <output-directory>");
-const read = async file => JSON.parse(await readFile(file, "utf8"));
-const {packId, revision, roots, prototypes, defines} = await read(config);
+const input = JSON.parse(await readFile(config, "utf8"));
 const local = name => resolve(dirname(config), name);
-const {entries, sheets} = await AssetLibrary.build({
-  packId, revision, directory: output,
-  roots: Object.fromEntries(Object.entries(roots).map(([mod, file]) => [mod, local(file)])),
-  prototypes: await read(local(prototypes)), defines: await read(local(defines)),
+const {catalog, definitionIdentity, cached, stats} = await AssetLibrary.buildFromGame({
+  packId: input.packId, game: input.game, mods: input.mods, directory: resolve(output),
+  roots: Object.fromEntries(Object.entries(input.roots).map(([mod, file]) => [mod, local(file)])),
+  executable: input.executable && local(input.executable),
+  settings: input.settings ? await readFile(local(input.settings)) : undefined,
+  cacheDirectory: local(input.cacheDirectory ?? "graphics-cache"),
 });
-const kb = sheets.reduce((total, sheet) => total + sheet.bytes, 0) / 1000;
-console.log(entries.length + " icons, " + sheets.length + " sheet(s), " + kb.toFixed(1) + " KB");
+console.log(JSON.stringify({packId: catalog.packId, revision: catalog.revision, entries: catalog.entries.length,
+  images: catalog.sheets.length, definitionIdentity, cached, stats}, null, 2));

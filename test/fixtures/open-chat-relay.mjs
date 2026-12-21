@@ -1,3 +1,4 @@
+import {hash} from "node:crypto";
 import {mkdtemp, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -56,7 +57,22 @@ export async function buildFixture(directory, {packId = scope.packId, revision =
     roots: {sample: path}, width, maxHeight});
 }
 
-// Safe to import from another checkout. The returned reader owns all decoded pixels.
+// Synthetic provenance is deliberately confined to generated controller tests.
+export async function buildTestPublication(directory, spec, options = {}) {
+  const {game, mods, settingsSha256, packId, revision} = spec;
+  const index = await buildFixture(directory, {...options, packId, revision});
+  const inputs = {game, mods, executableSha256: "a".repeat(64), runtimeApiSha256: "b".repeat(64),
+    scriptsSha256: "c".repeat(64), settingsSha256};
+  const names = [{name: "core", version: game}, ...mods];
+  index.sourceVersions = Object.fromEntries(names.map(({name, ...pin}) => [name, pin]));
+  index.definitionIdentity = {...inputs, inputKey: hash("sha256", JSON.stringify(inputs)), build: 1,
+    prototypeChecksum: "123", dumpSha256: "d".repeat(64),
+    checksums: Object.fromEntries(names.map(({name}) => [name, "123"]))};
+  await writeFile(join(directory, "catalog.json"), JSON.stringify(index));
+  return index;
+}
+
+// The returned reader owns all decoded pixels.
 export async function openChatRelayFixture(options = {}) {
   const directory = await mkdtemp(join(tmpdir(), "graphics-relay-"));
   try {
@@ -65,20 +81,6 @@ export async function openChatRelayFixture(options = {}) {
   } finally {
     await rm(directory, {recursive: true, force: true});
   }
-}
-
-function legacy() {
-  const sheet = new PNG({width: 96, height: 32});
-  const metadata = {}, locale = {};
-  for (const [type, name, seed, x] of [
-    ["item", "iron-plate", 40, 0], ["quality", "legendary", 70, 32], ["planet", "nauvis", 120, 64],
-  ]) {
-    PNG.bitblt(tile(32, seed), sheet, 0, 0, 32, 32, x, 0);
-    const category = type === "planet" ? "space-location" : type;
-    metadata[category] = [{type, name, icon: {size: 32, x, y: 0}}];
-    locale[category + "-name." + name] = "Sample " + name;
-  }
-  return {metadata, locale, png: PNG.sync.write(sheet).toString("base64")};
 }
 
 export async function serializeFixture() {
@@ -90,7 +92,7 @@ export async function serializeFixture() {
       icons.push({category, type, name, width, height, png: png.toString("base64")});
     }
   }
-  return JSON.stringify({schema: 1, ...scope, fingerprint: reader.fingerprint, icons, legacy: legacy()}, null, 2) + "\n";
+  return JSON.stringify({schema: 1, ...scope, fingerprint: reader.fingerprint, icons}, null, 2) + "\n";
 }
 
 if (import.meta.main) {

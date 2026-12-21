@@ -5,7 +5,7 @@
   <desc id="desc">Both exports use the same defines and prototypes to render original artwork from
     Factorio client data and mods. The standard sheet uses 32 pixel tiles. The optional catalog
     adds tiles up to 64 pixels for items and 128 pixels for planets, technologies and achievements.
-    An event notification can use either source. The standard sheet remains available.</desc>
+    Chat Relay reads event artwork from the independent catalog.</desc>
   <defs>
     <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
       <stop stop-color="#ffdd92"/><stop offset="1" stop-color="#e48348"/>
@@ -117,5 +117,5 @@
     <text x="805" y="705">Plugins can share detailed event artwork.</text>
   </g>
   <rect x="20" y="750" width="1040" height="52" rx="12" fill="#1d2a36" stroke="#3a4859"/>
-  <text x="540" y="783" font-size="22" font-weight="600">The standard sheet stays available. Each plugin can opt into the extra detail.</text>
+  <text x="540" y="783" font-size="22" font-weight="600">The two exports are independent. Chat Relay uses the Asset Library.</text>
 </svg>

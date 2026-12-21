@@ -1,8 +1,8 @@
 {
   "name": "@solarcloud7/clusterio-asset-library",
   "type": "module",
-  "version": "0.3.0",
-  "description": "Read Factorio icons and original textures, build sprite sheets and follow Clusterio mod packs.",
+  "version": "0.4.0",
+  "description": "Resolve Factorio assets offline, reuse individual icons and follow the cluster’s default mod pack.",
   "engines": {
     "node": ">=24"
   },
@@ -17,9 +17,11 @@
   },
   "files": [
     "README.md",
+    "cache.js",
     "catalog.js",
     "connection.js",
     "core.js",
+    "definitions.js",
     "exporter.js",
     "image.js",
     "index.d.ts",
@@ -29,7 +31,6 @@
     "render.js",
     "selection.js",
     "sources.js",
-    "standard-worker.js",
     "textures.js"
   ],
   "exports": {
@@ -38,7 +39,7 @@
   },
   "dependencies": {
     "pngjs": "7.0.0",
-    "yauzl": "^3.2.0"
+    "yauzl": "3.4.0"
   },
   "optionalDependencies": {
     "sharp": "0.35.6"

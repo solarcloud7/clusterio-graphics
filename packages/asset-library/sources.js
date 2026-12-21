@@ -4,7 +4,8 @@ import {promisify} from "node:util";
 
 const maxBytes = 64 * 1024 ** 2;
 
-function parse(ref) {
+export function texturePath(ref) {
+  if (typeof ref !== "string") throw new Error("Invalid game texture path");
   const match = /^__([\w .-]+)__\/(.+\.png)$/i.exec(ref);
   if (!match || [match[1], ...match[2].split("/")].some(s =>
     !s || s === "." || s === ".." || /[. ]$|[\\:\x00-\x1f]/.test(s))) {
@@ -63,7 +64,7 @@ export function openSources(roots) {
   const archives = new Map();
   return {
     async readTexture(ref) {
-      const [mod, key] = parse(ref);
+      const [mod, key] = texturePath(ref);
       const root = allowed.get(mod);
       if (!root) return undefined;
       if (root.endsWith(".zip")) {

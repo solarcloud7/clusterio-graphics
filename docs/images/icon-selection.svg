@@ -1,44 +1,44 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="642" viewBox="0 0 1080 642" role="img" aria-labelledby="title desc" font-family="Segoe UI,Arial,sans-serif" text-anchor="middle" fill="#f3f6fb">
   <title id="title">How the library picks one icon</title>
-  <desc id="desc">Automatic lookups in one pack use enhanced art when possible. A unique standard-only item returns a 32 pixel icon. An item and a tool named gear make a category query ambiguous. An exact tool request returns the standard tool.</desc>
+  <desc id="desc">An item named shared and a tool named solo each have a unique match in the catalog. An item and a tool named gear make a category query ambiguous. A missing name returns no image.</desc>
   <defs>
     <g id="item"><rect x="-18" y="-18" width="36" height="36" rx="8" fill="#f7b57c"/><path d="M-11 5L-4 -8H11L4 5Z" fill="#8a4528"/><path d="M-11 5H4L11 -8V-1L4 11H-11Z" fill="#c06c37"/></g>
     <g id="tool"><rect x="-18" y="-18" width="36" height="36" rx="8" fill="#a3cbff"/><path d="M6 -13A8 8 0 0 0 -4 -3L-13 6A5 5 0 0 0 -6 13L3 4A8 8 0 0 0 13 -6L7 0L0 -7Z" fill="#244572"/></g>
   </defs>
   <rect width="1080" height="642" rx="18" fill="#10151d"/>
   <text x="540" y="50" font-size="29" font-weight="700">Which icon does getIcon return?</text>
-  <text x="540" y="87" font-size="21" fill="#bfccda">One pack  •  Automatic selection  •  All four names belong to the item category</text>
+  <text x="540" y="87" font-size="21" fill="#bfccda">One pack  •  One catalog  •  Look up four names in the item category</text>
   <rect x="20" y="119" width="1040" height="411" rx="14" fill="#19212d" stroke="#3a4859"/>
   <path d="M21 184V134Q21 120 35 120H1045Q1059 120 1059 134V184Z" fill="#243448"/>
   <path d="M305 119V530M505 119V530M705 119V530M20 270H1060M20 356H1060M20 442H1060" fill="none" stroke="#3a4859"/>
   <g font-size="22" font-weight="700">
     <text x="162" y="160">Look up by name</text>
-    <text x="405" y="160" fill="#73e5c4">Enhanced</text>
-    <text x="605" y="160" fill="#90caff">Standard</text>
+    <text x="405" y="160" fill="#73e5c4">Item</text>
+    <text x="605" y="160" fill="#90caff">Tool</text>
     <text x="882" y="160">Category result</text>
   </g>
   <g font-size="22" font-family="Consolas,monospace">
     <text x="162" y="234">shared</text>
-    <text x="162" y="320">ordinary</text>
+    <text x="162" y="320">solo</text>
     <text x="162" y="406">gear</text>
     <text x="162" y="492">missing</text>
   </g>
   <g font-size="21">
     <use href="#item" x="372" y="226"/><text x="436" y="234">item</text>
-    <use href="#item" x="572" y="226"/><text x="636" y="234">item</text>
-    <use href="#item" x="572" y="312"/><text x="636" y="320">item</text>
+    <text x="605" y="234" fill="#bfccda">Absent</text>
+    <use href="#tool" x="572" y="312"/><text x="636" y="320">tool</text>
     <use href="#item" x="372" y="398"/><text x="436" y="406">item</text>
     <use href="#tool" x="572" y="398"/><text x="636" y="406">tool</text>
     <g fill="#bfccda">
       <text x="405" y="320">Absent</text>
       <text x="405" y="492">Absent</text>
-      <text x="605" y="492">No art</text>
+      <text x="605" y="492">Absent</text>
     </g>
-    <text x="882" y="234" fill="#73e5c4">Enhanced item  •  64 px</text>
-    <text x="882" y="320" fill="#90caff">Standard item  •  32 px</text>
+    <text x="882" y="234" fill="#73e5c4">Item  •  64 px</text>
+    <text x="882" y="320" fill="#90caff">Tool  •  64 px</text>
     <text x="882" y="406" fill="#ffbf85">Ambiguous  •  undefined</text>
     <text x="882" y="492" fill="#bfccda">Unavailable  •  undefined</text>
   </g>
   <rect x="20" y="549" width="1040" height="73" rx="14" fill="#1d2a36" stroke="#3a4859"/>
-  <text x="540" y="593" font-size="21">Need the tool?  <tspan font-family="Consolas,monospace" fill="#90caff">getIcon({type: "tool", name: "gear"})</tspan>  returns the 32 px tool.</text>
+  <text x="540" y="593" font-size="21">Need the tool?  <tspan font-family="Consolas,monospace" fill="#90caff">getIcon({type: "tool", name: "gear"})</tspan>  returns the 64 px tool.</text>
 </svg>

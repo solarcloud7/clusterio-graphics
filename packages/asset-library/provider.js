@@ -17,9 +17,9 @@ function bind(reader, current) {
     return rows;
   }
   return Object.freeze({
+    get definitionIdentity() { return structuredClone(reader.definitionIdentity); },
     getExactPixels: (type, name) => current() ? reader.getExactPixels(type, name) : undefined,
     getCategoryMatch: (category, name) => current() ? reader.getCategoryMatch(category, name) : undefined,
-    iconRows: (categories, digests) => batch(() => reader.iconRows(categories, digests)),
     getIcon: (type, name) => current() ? reader.getIcon(type, name) : undefined,
     getCategoryIcon: (category, name) => current() ? reader.getCategoryIcon(category, name) : undefined,
     getPixels: (type, name) => current() ? reader.getPixels(type, name) : undefined,
@@ -50,7 +50,9 @@ export function createReaders(queue, runWorker) {
     try {
       if (warm?.snapshot === snapshot) {
         const cached = warm;
-        const valid = await unchanged(cached.files);
+        // The published index and in-memory pixels have already been verified.
+        // An atomic index switch invalidates the view. A cold open verifies every blob.
+        const valid = await unchanged(cached.files.slice(0, 1));
         if (!current(snapshot)) throw new Error("Stale graphics catalog");
         if (valid) return cached.reader;
       }

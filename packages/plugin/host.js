@@ -1,12 +1,12 @@
 import {Address, ConflictError} from "@clusterio/lib";
-import {appendFile, mkdtemp, rm} from "node:fs/promises";
+import {readFile, mkdtemp, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {GraphicsTransfer, chunkSize} from "./index.js";
-import {inputFiles} from "./pack.js";
-import {runWorker, readChunk, inputLimit} from "./util.js";
+import {externalMods} from "./pack.js";
+import {runWorker, readChunk} from "./util.js";
 
-export function hostSession(config) {
+export function hostSession(config, {fetchMods, build = runWorker} = {}) {
   let active, expiry;
   const empty = {data: "", size: 0};
   async function release() {
@@ -23,7 +23,7 @@ export function hostSession(config) {
       if (!dataDir) throw new Error("Headless host. Set graphics.data_directory.");
       const spec = JSON.parse(data);
       await release();
-      active = {job, spec, dataDir, lengths: new Map(), directory: await mkdtemp(join(tmpdir(), "graphics-"))};
+      active = {job, spec, dataDir, directory: await mkdtemp(join(tmpdir(), "graphics-"))};
       return empty;
     }
     if (!active || active.job !== job) throw new Error("Unknown catalog job");
@@ -37,21 +37,34 @@ export function hostSession(config) {
       }
       return readChunk(join(active.directory, file), offset);
     }
-    if (active.built) throw new Error("Catalog build already finished");
-    if (action === "write") {
-      const bytes = Buffer.from(data, "base64");
-      if (!inputFiles.includes(file) || offset !== (active.lengths.get(file) ?? 0)
-        || !bytes.length || bytes.length > chunkSize || offset + bytes.length > inputLimit) {
-        throw new Error("Invalid catalog input chunk");
+    if (action === "batch") {
+      if (!active.built) throw new Error("Catalog is not ready");
+      const keys = JSON.parse(data);
+      if (!Array.isArray(keys) || !keys.length || keys.length > 128) throw new Error("Invalid batch");
+      const chunks = [];
+      let size = 0;
+      for (const hash of keys) {
+        if (typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash)) throw new Error("Invalid image key");
+        const bytes = await readFile(join(active.directory, hash + ".png"));
+        size += bytes.length;
+        if (size > chunkSize) throw new Error("Image batch exceeds limit");
+        chunks.push(bytes);
       }
-      await appendFile(join(active.directory, file), bytes);
-      active.lengths.set(file, offset + bytes.length);
-    } else if (action === "build") {
+      return {size, data: Buffer.concat(chunks).toString("base64")};
+    }
+    if (active.built) throw new Error("Catalog build already finished");
+    if (action === "build") {
       const {directory, spec, dataDir} = active;
-      await runWorker({directory, spec, dataDir, modsDir: config.get("host.mods_directory")});
+      const archives = externalMods(spec);
+      if (archives.length) await fetchMods?.(archives, spec.game);
+      const result = await build({
+        directory, spec, dataDir, modsDir: config.get("host.mods_directory"),
+        cacheDirectory: config.get("graphics.cache_directory"), executable: config.get("graphics.executable") ?? undefined,
+      });
       active.built = true;
-    } else throw new Error("Unknown catalog action");
-    return empty;
+      return {data: JSON.stringify(result), size: 0};
+    }
+    throw new Error("Unknown catalog action");
   }
 
   // Serialize cleanup with file operations, including reconnects during a build.
@@ -77,7 +90,7 @@ export function hostSession(config) {
 }
 
 export default async function({host, plugin}) {
-  const session = hostSession(host.config);
+  const session = hostSession(host.config, {fetchMods: (mods, game) => host.fetchMods(mods, game)});
   host.handle(GraphicsTransfer, session.handle);
   host.hooks.shutdown.attach(plugin.name, session.close);
 }

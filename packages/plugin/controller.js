@@ -4,13 +4,12 @@ import {runWorker} from "./util.js";
 import {GraphicsCommand} from "./index.js";
 import {createQueue} from "./queue.js";
 
-export default async function(context) {
-  return setupController(context, "static");
-}
-
-export function setupController({controller, plugin, logger}, staticDir) {
+export default async function setupController({controller, plugin, logger}) {
   const hostId = () => controller.config.get("graphics.host_id");
-  const root = join(controller.config.get("controller.database_directory"), "graphics");
+  const principal = () => controller.config.get("controller.default_mod_pack_id");
+  const getPack = id => id === principal() ? controller.modPacks.get(id) : undefined;
+  // A single changing index references the controller's immutable image pool.
+  const directory = join(controller.config.get("controller.database_directory"), "graphics", "principal");
   const publications = new Set(), changes = new Set();
   function notify(listeners, value) {
     readers.prune();
@@ -21,25 +20,34 @@ export function setupController({controller, plugin, logger}, staticDir) {
     }
   }
   const queue = createQueue({
-    getPack: id => controller.modPacks.get(id), hostId,
-    getOverrides: () => controller.config.get("graphics.pack_overrides"),
+    getPack, hostId,
+    getInputs: () => ({
+      gameVersion: controller.config.get("graphics.game_version"),
+      modStore: controller.modStore,
+    }),
     connected: id => controller.wsServer.hostConnections.has(id),
-    root,
-    staticDir,
+    directory,
     send: (id, request) => controller.sendTo({hostId: id}, request),
     warn: message => logger.warn(message),
     onPublish: snapshot => notify(publications, snapshot),
     onChange: id => notify(changes, id),
   });
   const readers = createReaders(queue, runWorker);
-  const refresh = (packs = controller.modPacks.values()) => {
-    for (const pack of packs) queue.enqueue(pack.id);
+  let selected;
+  const refresh = () => {
+    const id = principal();
+    if (selected !== id && Number.isSafeInteger(selected)) queue.enqueue(selected);
+    selected = id;
+    if (Number.isSafeInteger(id)) queue.enqueue(id);
     readers.prune();
   };
   const {hooks} = controller;
-  hooks.modPacksUpdated.attach(plugin.name, async packs => refresh(packs));
+  hooks.modPacksUpdated.attach(plugin.name, async packs => {
+    if (packs.some(pack => pack.id === principal())) refresh();
+  });
+  hooks.modsUpdated?.attach(plugin.name, async () => refresh());
   hooks.controllerConfigFieldChanged.attach(plugin.name, async field => {
-    if (field === "graphics.host_id" || field === "graphics.pack_overrides") refresh();
+    if (["controller.default_mod_pack_id", "graphics.host_id", "graphics.game_version"].includes(field)) refresh();
   });
   hooks.hostConnectionEvent.attach(plugin.name, async (connection, event) => {
     if (connection.id === hostId() && ["connect", "resume"].includes(event)) refresh();
@@ -56,6 +64,7 @@ export function setupController({controller, plugin, logger}, staticDir) {
   });
   refresh();
   return {
+    principal,
     status: id => ({...queue.status(id)}),
     catalog: queue.catalog,
     onCatalogPublished(listener) {

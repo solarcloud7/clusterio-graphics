@@ -1,44 +1,6 @@
 import {randomUUID} from "node:crypto";
-import {Worker} from "node:worker_threads";
-import {createReader, digest} from "./internal.js";
+import {digest} from "./internal.js";
 import {createPack, createSnapshot} from "./selection.js";
-
-function decodeStandard(workerData) {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("./standard-worker.js", import.meta.url), {workerData, execArgv: []});
-    worker.once("message", resolve);
-    worker.once("error", reject);
-    worker.once("exit", () => reject(new Error("Standard export worker exited without a reader")));
-  }).then(createReader);
-}
-
-// Retain only the last standard sheet. Serialize cold decodes and share concurrent requests.
-function standardCache(directory) {
-  let warm, tail = Promise.resolve();
-  const pending = new Map();
-  return {
-    open(assets) {
-      if (!assets) return;
-      const key = assets.metadata + assets.spritesheet;
-      if (warm?.key === key) return warm.reader;
-      if (!pending.has(key)) {
-        const task = tail.then(async () => {
-          warm = undefined;
-          const reader = await decodeStandard({directory, ...assets});
-          warm = {key, reader};
-          return reader;
-        }).finally(() => pending.delete(key));
-        pending.set(key, task);
-        tail = task.then(() => {}, () => {});
-      }
-      return pending.get(key);
-    },
-    async clear() {
-      await tail;
-      warm = undefined;
-    },
-  };
-}
 
 async function discover(plugins, warn, refresh, detach) {
   try {
@@ -51,40 +13,36 @@ async function discover(plugins, warn, refresh, detach) {
         return api;
       }
     }
-    warn("Enhanced icon provider unavailable");
+    warn("Catalog provider unavailable");
   } catch (error) {
     warn(error);
   }
 }
 
 function resolve(controller, kind, id, provider) {
-  let packId = id;
+  const principal = controller.config.get("controller.default_mod_pack_id");
+  let packId = kind === "principal" ? principal : id;
   if (kind === "instance") {
     const instance = controller.instances.get(id);
     if (!instance || instance.isDeleted || instance.status === "deleted") return {};
-    packId = instance.config.get("factorio.mod_pack_id") ?? controller.config.get("controller.default_mod_pack_id");
+    packId = instance.config.get("factorio.mod_pack_id") ?? principal;
   }
   if (!Number.isSafeInteger(packId)) return {};
+  if (packId !== principal) return {packId};
   const pack = controller.modPacks.get(packId);
   if (!pack || pack.isDeleted) return {packId};
-  const {metadata, spritesheet} = pack.exportManifest?.assets ?? {};
-  const assets = typeof metadata === "string" && /^metadata\.[a-f0-9]{40}\.json$/.test(metadata)
-    && typeof spritesheet === "string" && /^spritesheet\.[a-f0-9]{40}\.png$/.test(spritesheet)
-    ? {metadata, spritesheet} : undefined;
   const publication = provider?.catalog(packId);
   // Refuse mismatched provider output even if the names exist in both packs.
-  return {packId, exists: true, assets, publication: publication?.packId === packId ? publication : undefined};
+  return {packId, exists: true, publication: publication?.packId === packId ? publication : undefined};
 }
 
 function same(a, b) {
-  return a.packId === b.packId && a.exists === b.exists && a.publication === b.publication
-    && a.assets?.metadata === b.assets?.metadata && a.assets?.spritesheet === b.assets?.spritesheet;
+  return a.packId === b.packId && a.exists === b.exists && a.publication === b.publication;
 }
 
-export async function connect({controller, plugins, logger}, directory = "static") {
+export async function connect({controller, plugins, logger}) {
   const warn = error => logger?.warn("Asset Library: " + error);
   const name = "asset-library-" + randomUUID();
-  const sheets = standardCache(directory);
   // Keep generations for snapshots across removal and restoration. The connection
   // does not retain readers for these watches.
   const detach = [], watches = new Map();
@@ -96,8 +54,8 @@ export async function connect({controller, plugins, logger}, directory = "static
 
   function follow(kind, id) {
     check();
-    if (!Number.isSafeInteger(id)) throw new TypeError("Invalid " + kind + " ID");
-    return createPack(source => watch(kind, id).snapshot(source), listener => {
+    if (kind !== "principal" && !Number.isSafeInteger(id)) throw new TypeError("Invalid " + kind + " ID");
+    return createPack(() => watch(kind, id).snapshot(), listener => {
       if (typeof listener !== "function") throw new TypeError("Expected a listener");
       return watch(kind, id).onChange(listener);
     });
@@ -116,7 +74,7 @@ export async function connect({controller, plugins, logger}, directory = "static
       const next = resolve(controller, kind, id, provider);
       if (state && same(state, next)) return state;
       // A generation distinguishes removal and restoration of identical bytes.
-      const identity = digest(JSON.stringify([key, next.packId, next.exists, next.assets,
+      const identity = digest(JSON.stringify([key, next.packId, next.exists,
         next.publication?.revision, next.publication?.fingerprint, randomUUID()]));
       state = {...next, identity};
       for (const listener of [...listeners]) {
@@ -124,18 +82,15 @@ export async function connect({controller, plugins, logger}, directory = "static
       }
       return state;
     }
-    async function snapshot(source) {
+    async function snapshot() {
       pinned = true;
       const captured = refresh();
       const assertCurrent = () => {
         if (refresh() !== captured) throw new Error("Stale asset snapshot");
       };
-      const [standard, enhanced] = await Promise.all([
-        source === "enhanced" ? undefined : sheets.open(captured.assets),
-        source === "standard" || !captured.publication ? undefined : provider.openReader(captured.publication),
-      ]);
+      const reader = captured.publication && await provider.openReader(captured.publication);
       assertCurrent();
-      return createSnapshot({identity: captured.identity, standard, enhanced, assertCurrent});
+      return createSnapshot({packId: captured.packId, identity: captured.identity, reader, assertCurrent});
     }
     function onChange(listener) {
       refresh();
@@ -160,7 +115,6 @@ export async function connect({controller, plugins, logger}, directory = "static
     for (const remove of detach.splice(0)) remove();
     for (const watch of watches.values()) watch.listeners.clear();
     watches.clear();
-    await sheets.clear();
   }
   try {
     function attach(event, listener) {
@@ -183,5 +137,5 @@ export async function connect({controller, plugins, logger}, directory = "static
     await close();
     throw error;
   }
-  return Object.freeze({forPack: id => follow("pack", id), forInstance: id => follow("instance", id), close});
+  return Object.freeze({principal: () => follow("principal"), forPack: id => follow("pack", id), forInstance: id => follow("instance", id), close});
 }

@@ -6,7 +6,7 @@
 
 ![Two independent paths. Cover slots use named signal icons. Placed machines and belts use prototype layers and complete textures.](../images/blueprint-rendering.svg)
 
-Use the same Factorio version, enabled mods and startup settings for both paths. The renderer can work offline with the exported prototypes and matching files.
+Use the same Factorio version, enabled mods and startup settings for both paths. The renderer can work offline with the [resolved prototypes](../definitions.md) and matching files.
 
 | Blueprint element | Asset Library input | Renderer responsibility |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ The reader handles all eight [signal types](https://lua-api.factorio.com/latest/
 
 A [signal’s quality](https://lua-api.factorio.com/latest/concepts/SignalID.html) is separate from its type. For a legendary item, read the base item and use `getIcon({type: "quality", name: "legendary"})` for the overlay. A signal with `type: "quality"` returns the quality icon itself.
 
-Asteroid chunk icons use up to 64 × 64 px in the enhanced catalog. [Update readers before rebuilding](../graphics.md#icon-sizes) to add them to an existing catalog. A standard sheet can supply a 32 px icon only if its metadata includes that category. Missing or ambiguous matches return `undefined`.
+Asteroid chunk icons use up to 64 × 64 px in the enhanced catalog. [Update readers before rebuilding](../graphics.md#icon-sizes) to add them to an existing catalog. Missing or ambiguous matches return `undefined`.
 
 ## Keep the entire texture for the scene
 
@@ -83,5 +83,5 @@ A machine’s inventory icon can come from a different file than its in-world sp
 
 ## What to verify
 
-- **Library contract.** The [consumer tests](../../test/contracts.test.js) exercise all eight signal types, same-name collisions and full texture reads with generated artwork.
+- **Library contract.** The [catalog tests](../../test/catalog.test.js) and [original texture tests](../../test/images.test.js) exercise all eight signal types, same-name collisions and full texture reads with generated artwork.
 - **Renderer accuracy.** Compare the same blueprint and mod pack with a Factorio capture at the same scale. Check facing, frame, connections, shadows and layer order. A successful texture lookup alone cannot establish scene accuracy.

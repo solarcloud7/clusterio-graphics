@@ -1,17 +1,11 @@
 import assert from "node:assert/strict";
-import {createHash} from "node:crypto";
-import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
-import {tmpdir} from "node:os";
-import {join} from "node:path";
 import {test} from "node:test";
-import {PNG} from "pngjs";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
-import {connect} from "../packages/asset-library/connection.js";
-import {openStandard} from "../packages/asset-library/catalog.js";
+import {openChatRelayFixture} from "./fixtures/open-chat-relay.mjs";
 
-const {legacy} = JSON.parse(await readFile(new URL("./fixtures/chat-relay-v1.json", import.meta.url)));
-const sheet = Buffer.from(legacy.png, "base64");
 const planet = {category: "space-location", name: "nauvis"};
+const readers = new Map(await Promise.all([1, 2].map(async id =>
+  [id, await openChatRelayFixture({packId: id, seed: 40 + id})])));
 
 function hook() {
   const handlers = new Map();
@@ -24,39 +18,34 @@ function hook() {
 }
 
 async function setup(t) {
-  const directory = await mkdtemp(join(tmpdir(), "asset-controller-"));
-  t.after(() => rm(directory, {recursive: true, force: true}));
-  async function asset(key, data, ext) {
-    const name = key + "." + createHash("sha1").update(data).digest("hex") + ext;
-    await writeFile(join(directory, name), data);
-    return name;
-  }
-  const assets = {
-    metadata: await asset("metadata", JSON.stringify(legacy.metadata), ".json"),
-    spritesheet: await asset("spritesheet", sheet, ".png"),
+  const assets = {metadata: "metadata." + "a".repeat(40) + ".json", spritesheet: "spritesheet." + "b".repeat(40) + ".png"};
+  const publications = new Map([...readers].map(([packId, reader]) =>
+    [packId, {packId, revision: "a1", fingerprint: reader.fingerprint}]));
+  const provider = {
+    catalog: id => publications.get(id),
+    openReader: async publication => readers.get(publication.packId),
+    onCatalogChanged: () => () => {},
   };
-  const other = PNG.sync.read(sheet);
-  other.data.fill(61);
-  const changed = await asset("spritesheet", PNG.sync.write(other), ".png");
+  const plugins = {checkEnabled: () => true, waitFor: async () => provider};
   const config = {"controller.default_mod_pack_id": 1};
   const instance = {status: "running", config: {get: field => config[field]}};
   const hooks = Object.fromEntries(["modPacksUpdated", "instancesUpdated", "instanceConfigFieldChanged",
     "controllerConfigFieldChanged", "instanceStatusChanged", "shutdown"].map(key => [key, hook()]));
   const pack = {id: 1, exportManifest: {assets}};
   const controller = {hooks, instances: new Map([[20, instance]]), config: instance.config,
-    modPacks: new Map([[1, pack], [2, {id: 2, exportManifest: {assets: {...assets, spritesheet: changed}}}]])};
-  const open = async plugins => {
-    const connection = await connect({controller, plugins}, directory);
+    modPacks: new Map([[1, pack], [2, {id: 2}]])};
+  const open = async (services = plugins) => {
+    const connection = await AssetLibrary.connect({controller, plugins: services});
     t.after(() => connection.close());
     return connection;
   };
-  return {hooks, instance, directory, controller, open, config, pack, assets, changed};
+  return {hooks, instance, controller, open, config, pack, assets, publications, provider};
 }
 
-test("standard-only discovery works without optional services, native rendering or a client", async t => {
+test("unavailable providers leave reads empty even with advertised standard assets", async t => {
   const {open, hooks} = await setup(t);
   const disabled = t.mock.fn();
-  for (const api of [undefined, {checkEnabled: () => false, waitFor: disabled},
+  for (const api of [null, {checkEnabled: () => false, waitFor: disabled},
     {checkEnabled: () => true, waitFor: async () => { throw Error("offline"); }},
     {checkEnabled: () => true, waitFor: async () => ({catalog() {}, openReader() {}, onCatalogChanged() {
       throw Error("failed provider");
@@ -69,9 +58,9 @@ test("standard-only discovery works without optional services, native rendering 
     const pack = connection.forPack(1);
     const [first, second] = await Promise.all([pack.snapshot(), pack.snapshot()]);
     assert.equal(first.identity, second.identity);
-    assert.equal((await first.getIcon(planet)).source, "standard");
+    assert.equal(await first.getIcon(planet), undefined);
     assert.equal(await second.getIcon({...planet, source: "enhanced"}), undefined);
-    assert.equal((await second.getInventory(["item", "space-location"])).length, 2);
+    assert.equal((await second.getInventory(["item", "space-location"])).length, 0);
     assert.equal(await connection.forInstance(999).getIcon(planet), undefined);
   }
   assert.equal(disabled.mock.callCount(), 0);
@@ -80,65 +69,64 @@ test("standard-only discovery works without optional services, native rendering 
   for (const event of Object.values(hooks)) assert.equal(event.count(), 0);
 });
 
-test("Surface Export follows configured packs and rejects stale snapshots even after identical restoration", async t => {
-  const {open, hooks, config, instance, pack, controller, assets, changed} = await setup(t);
+test("principal follows the default, unrelated packs stay unsupported, and past reviews stay revoked", async t => {
+  const {open, hooks, config, instance, pack} = await setup(t);
   const connection = await open();
-  const route = connection.forInstance(20);
-  const pinned = connection.forPack(1);
-  const first = await route.snapshot();
-  const fixed = await pinned.snapshot();
-  const image = await first.getIcon(planet);
-  const before = await image.toPNG();
-  const changes = t.mock.fn();
-  const off = route.onChange(changes);
+  const handle = connection.principal();
+  const first = await handle.snapshot();
+  const pinned = await connection.forPack(1).snapshot();
+  assert.equal(first.packId, 1);
+  assert.equal((await first.getIcon(planet)).width, 128);
+  assert.deepEqual(await connection.forPack(2).getInventory(["item"]), []);
+  config["factorio.mod_pack_id"] = 2;
+  const instanceView = connection.forInstance(20);
+  assert.equal(await instanceView.getIcon(planet), undefined);
+  first.assertCurrent();
   config["controller.default_mod_pack_id"] = 2;
   await hooks.controllerConfigFieldChanged.emit("controller.default_mod_pack_id");
   assert.throws(first.assertCurrent, /Stale/);
-  await assert.rejects(first.getIcon(planet), /Stale/);
-  fixed.assertCurrent();
-  assert.notDeepEqual(await (await route.getIcon(planet)).toPNG(), before);
-  config["factorio.mod_pack_id"] = 1;
-  await hooks.instanceConfigFieldChanged.emit(instance, "factorio.mod_pack_id");
-  config["controller.default_mod_pack_id"] = 999;
-  await hooks.controllerConfigFieldChanged.emit("controller.default_mod_pack_id");
-  assert.equal(changes.mock.callCount(), 2);
-  const restored = await route.snapshot();
-  assert.notEqual(restored.identity, first.identity);
-  assert.deepEqual(await (await restored.getIcon(planet)).toPNG(), before);
-  assets.spritesheet = changed;
-  await hooks.modPacksUpdated.emit([pack]);
-  assert.throws(restored.assertCurrent, /Stale/);
-  assert.throws(fixed.assertCurrent, /Stale/);
-  pack.isDeleted = true;
-  await hooks.modPacksUpdated.emit([pack]);
-  assert.equal(await route.getIcon(planet), undefined);
-  pack.isDeleted = false;
-  await hooks.modPacksUpdated.emit([pack]);
-  off();
-  const last = await route.snapshot();
+  assert.throws(pinned.assertCurrent, /Stale/);
+  assert.equal((await handle.snapshot()).packId, 2);
+  assert.equal((await instanceView.getIcon(planet)).width, 128);
+  const loaded = await instanceView.snapshot();
   instance.status = "deleted";
   await hooks.instanceStatusChanged.emit(instance);
-  assert.throws(last.assertCurrent, /Stale/);
-  assert.equal(await route.getIcon(planet), undefined);
-  controller.instances.delete(20);
-  assert.equal(await route.getIcon(planet), undefined);
-  assert.equal(changes.mock.callCount(), 5);
-  await connection.close();
-  await assert.rejects(route.snapshot(), /closed/);
-  assert.deepEqual(await image.toPNG(), before);
+  assert.throws(loaded.assertCurrent, /Stale/);
+  assert.equal(await instanceView.getIcon(planet), undefined);
+  config["controller.default_mod_pack_id"] = null;
+  await hooks.controllerConfigFieldChanged.emit("controller.default_mod_pack_id");
+  assert.equal(await handle.getIcon(planet), undefined);
+  config["controller.default_mod_pack_id"] = 1;
+  await hooks.controllerConfigFieldChanged.emit("controller.default_mod_pack_id");
+  assert.notEqual((await handle.snapshot()).identity, first.identity);
+  assert.throws(first.assertCurrent, /Stale/);
+  pack.isDeleted = true;
+  await hooks.modPacksUpdated.emit([pack]);
+  assert.deepEqual(await handle.getInventory(["item"]), []);
 });
 
-test("unsafe or corrupt standard inputs cannot be served, and failures are retryable", async t => {
-  const {directory, assets, open} = await setup(t);
-  const pack = (await open()).forPack(1);
-  const saved = assets.spritesheet;
-  assets.spritesheet = "../" + saved;
-  assert.equal(await pack.getIcon(planet), undefined);
-  assets.spritesheet = saved;
-  await writeFile(join(directory, saved), "bad");
-  await assert.rejects(pack.getIcon(planet), /checksum/);
-  await writeFile(join(directory, saved), sheet);
-  assert.equal((await pack.getIcon(planet)).width, 32);
+test("no lookup path opens standard files or uses them for snapshot identity", async t => {
+  const {pack, open, hooks, publications} = await setup(t);
+  assert.equal("openStandard" in AssetLibrary, false);
+  let reads = 0;
+  Object.defineProperty(pack, "exportManifest", {get() { reads++; throw Error("Unexpected manifest read"); }});
+  const handle = (await open()).forPack(1);
+  const changed = t.mock.fn();
+  handle.onChange(changed);
+  const snap = await handle.snapshot();
+  assert.equal((await handle.getIcon(planet)).width, 128);
+  assert.equal((await handle.getSignalIcon({name: "iron-plate"})).width, 64);
+  assert.equal((await handle.listIcons("item")).length, 3);
+  assert.equal((await handle.getInventory(["item"])).length, 3);
+  await hooks.modPacksUpdated.emit([pack]);
+  snap.assertCurrent();
+  assert.equal(changed.mock.callCount(), 0);
+  publications.delete(1);
+  await hooks.modPacksUpdated.emit([pack]);
+  assert.throws(snap.assertCurrent, /Stale/);
+  assert.equal(await handle.getIcon(planet), undefined);
+  assert.deepEqual(await handle.getInventory(["item"]), []);
+  assert.equal(reads, 0);
 });
 
 test("unsubscribed watches stop polling while previously issued snapshots still notice restoration", async t => {
@@ -174,28 +162,20 @@ test("a delayed open cannot return art after the selected pack changes", async t
   const pending = route.getIcon(planet);
   config["factorio.mod_pack_id"] = 3;
   await hooks.instanceConfigFieldChanged.emit(controller.instances.get(20), "factorio.mod_pack_id");
-  delayed.resolve(openStandard(legacy.metadata, sheet));
+  delayed.resolve(readers.get(1));
   await assert.rejects(pending, /Stale/);
   assert.equal(await route.getIcon(planet), undefined);
   await connection.close();
 });
 
-test("forced sources open independently and automatic reads use only this pack", async t => {
-  const {directory, assets, open} = await setup(t);
-  const publication = {packId: 1, revision: "rev", fingerprint: "one"};
-  const enhanced = openStandard({"space-location": legacy.metadata["space-location"]}, sheet);
-  const provider = {catalog: () => publication, onCatalogChanged: () => () => {},
-    openReader: async () => { throw Error("corrupt catalog"); }};
-  const connection = await open({checkEnabled: () => true, waitFor: async () => provider});
-  const pack = connection.forPack(1);
-  assert.equal((await pack.getIcon({...planet, source: "standard"})).source, "standard");
-  await assert.rejects(pack.getIcon(planet), /corrupt catalog/);
-  provider.openReader = async () => enhanced;
-  await writeFile(join(directory, assets.spritesheet), "bad");
-  assert.equal((await pack.getIcon({...planet, source: "enhanced"})).source, "enhanced");
-  assert.equal((await pack.getIcon(planet)).source, "enhanced");
-  assert.equal((await pack.getIcon({type: "item", name: "iron-plate"})).source, "standard");
-  const cold = (await open({checkEnabled: () => true, waitFor: async () => provider})).forPack(1);
-  assert.equal((await cold.getIcon({...planet, source: "enhanced"})).source, "enhanced");
-  await assert.rejects(cold.snapshot(), /checksum/);
+test("catalog failures are visible and retryable without changing source", async t => {
+  const {open, provider} = await setup(t);
+  const handle = (await open()).forPack(1);
+  const original = provider.openReader;
+  provider.openReader = async () => { throw Error("corrupt catalog"); };
+  await assert.rejects(handle.getIcon(planet), /corrupt catalog/);
+  await assert.rejects(handle.snapshot(), /corrupt catalog/);
+  provider.openReader = original;
+  assert.equal((await handle.getIcon(planet)).width, 128);
+  assert.equal(await handle.getIcon({type: "item", name: "absent"}), undefined);
 });

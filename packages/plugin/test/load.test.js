@@ -16,11 +16,8 @@ test("Clusterio discovers host, controller and ctl entries with opt-in configura
   const controllerConfig = new lib.ControllerConfig("controller");
   const hostConfig = new lib.HostConfig("host");
   assert.equal(controllerConfig.get("graphics.host_id"), null);
-  assert.deepEqual(controllerConfig.get("graphics.pack_overrides"), {});
-  controllerConfig.set("graphics.pack_overrides", '{"7":{"game":"2.1.25"}}');
-  assert.deepEqual(controllerConfig.get("graphics.pack_overrides"), {"7": {game: "2.1.25"}});
-  controllerConfig.setProp("graphics.pack_overrides", "7", undefined);
-  assert.deepEqual(controllerConfig.get("graphics.pack_overrides"), {});
+  assert.equal(controllerConfig.get("graphics.game_version"), null);
+  assert.equal(hostConfig.get("graphics.cache_directory"), "graphics-cache");
   assert.equal(hostConfig.get("graphics.data_directory"), null);
   const handlers = new Map(), hooks = {};
   for (const name of ["hostConnectionEvent", "modPacksUpdated", "shutdown", "controllerConfigFieldChanged", "addCommands"]) {

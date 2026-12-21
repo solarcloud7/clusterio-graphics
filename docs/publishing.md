@@ -39,7 +39,7 @@ After configuring npm, dispatch **Publish Clusterio Asset Library** on `main` wi
 
 ## Release a subsequent version
 
-1. Change the library version in the same PR. Run [`pnpm run test:consumers`](../README.md#test-a-candidate-in-all-three-consumers) on the intended release tree and compare its printed integrity with the package job. This local check needs access to both private consumers. Use a tag such as `v1.2.3`, `v1.2.3-alpha.1`, `v1.2.3-beta.1` or `v1.2.3-rc.1`. Stable versions use `latest`. Prereleases use the corresponding `alpha`, `beta` or `rc` channel.
+1. Change the library version in the same PR. Run [`pnpm run test:relay`](../README.md#verify-a-candidate) on the intended release tree and compare its printed integrity with the package job. This local check needs the trusted paired Chat Relay checkout. Use a tag such as `v1.2.3`, `v1.2.3-alpha.1`, `v1.2.3-beta.1` or `v1.2.3-rc.1`. Stable versions use `latest`. Prereleases use the corresponding `alpha`, `beta` or `rc` channel.
 2. After merging, check that no manual stages are pending. To opt in, set the GitHub Actions repository variable `ASSET_LIBRARY_PUBLISH` to the exact upcoming tag, including the `v`. Create that tag on the reviewed commit in `main` history. Only one tag is active at a time.
 3. [Tag CI](../.github/workflows/ci.yml) tests the package and retains the tested tarball and manifest for 30 days. [Publish Clusterio Asset Library](../.github/workflows/publish.yml) runs from `main` when the selected tag CI succeeds, and checks again every 15 minutes subject to GitHub scheduling delays. Pull requests have no staging permissions.
 4. Approve the library on npm after comparing the version, channel and SHASUM with the job summary.
