@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 1080 820" width="1080" height="820" role="img" aria-labelledby="title desc"
+     font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" fill="#f3f6fb">
+  <title id="title">Standard Clusterio export and optional Clusterio Asset Library</title>
+  <desc id="desc">Both exports use the same defines and prototypes to render original artwork from
+    Factorio client data and mods. The standard sheet uses 32 pixel tiles. The optional catalog
+    adds tiles up to 64 pixels for items and 128 pixels for planets, technologies and achievements.
+    An event notification can use either source. The standard sheet remains available.</desc>
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#ffdd92"/><stop offset="1" stop-color="#e48348"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#84dafb"/><stop offset=".48" stop-color="#4987cf"/><stop offset="1" stop-color="#243d95"/>
+    </linearGradient>
+    <linearGradient id="gold">
+      <stop stop-color="#db8736"/><stop offset=".32" stop-color="#ffeb91"/>
+      <stop offset=".65" stop-color="#ffc954"/><stop offset="1" stop-color="#e69934"/>
+    </linearGradient>
+    <clipPath id="world"><circle cx="64" cy="64" r="62"/></clipPath>
+    <!-- Original illustrations. Each column uses the same three shapes at its own tile sizes. -->
+    <g id="item" transform="translate(32 32)">
+      <path d="M-6 -22L-4 -31H4L6 -22Z" transform="rotate(0)" fill="#ffa66b"/>
+      <path d="M-6 -22L-4 -31H4L6 -22Z" transform="rotate(36)" fill="#ffa66b"/>
+      <path d="M-6 -22L-4 -31H4L6 -22Z" transform="rotate(72)" fill="#ffa66b"/>
+      <path d="M-6 -22L-4 -31H4L6 -22Z" transform="rotate(108)" fill="#ffa66b"/>
+      <path d="M-6 -22L-4 -31H4L6 -22Z" transform="rotate(144)" fill="#ffa66b"/>
+      <path d="M-6 -22L-4 -31H4L6 -22Z" transform="rotate(180)" fill="#ffa66b"/>
+      <path d="M-6 -22L-4 -31H4L6 -22Z" transform="rotate(216)" fill="#ffa66b"/>
+      <path d="M-6 -22L-4 -31H4L6 -22Z" transform="rotate(252)" fill="#ffa66b"/>
+      <path d="M-6 -22L-4 -31H4L6 -22Z" transform="rotate(288)" fill="#ffa66b"/>
+      <path d="M-6 -22L-4 -31H4L6 -22Z" transform="rotate(324)" fill="#ffa66b"/>
+      <circle r="25" fill="url(#metal)"/>
+      <circle r="19" fill="#884529"/>
+      <circle r="16.5" fill="#b95e35"/>
+      <circle r="13" fill="#ffbf76"/>
+      <circle r="8" fill="#182030"/>
+    </g>
+    <g id="planet">
+      <circle cx="64" cy="64" r="62" fill="url(#sea)"/>
+      <g clip-path="url(#world)">
+      <path fill="#68caae" d="M-2 15L43 2 49 11 39 18 48 24 36 35 21 31 24 46 14 53 -4 51Z M60 13L67 4 87 0 106 12 104 23 117 24 126 43 99 49 87 41 80 57 65 58 56 47 68 34 57 32 49 24Z M4 63L19 58 33 63 39 71 51 72 57 81 47 92 42 106 35 115 25 102 23 86 13 81Z M70 62L83 55 96 61 102 73 116 78 114 90 99 88 91 105 76 98 72 85 64 79Z"/>
+      <path d="M20 18L32 12 36 18 33 22 20 24Z M75 16L91 11 100 21 88 22 78 31 70 29Z M16 67L31 70 29 79Z M76 68L87 65 93 77 82 81Z" fill="#bce68d"/>
+      <path d="M4 36Q15 42 33 42T75 38M77 22Q103 28 122 22 M95 55Q111 59 137 50 M-6 85Q17 91 43 85 M44 96Q72 89 82 93M86 93L92 94" stroke="#dcf6ff" stroke-width="4" stroke-linecap="round" fill="none" opacity=".8"/>
+      <path d="M86 -2C134 52 71 124 10 92L27 130H139V0Z" fill="#111d40" opacity=".45"/>
+      </g>
+      <circle cx="64" cy="64" r="61" fill="none" stroke="#a4eafa" stroke-width="2" opacity=".7"/>
+    </g>
+    <g id="achievement">
+      <path d="M32 23H7Q7 62 45 62M96 23H121Q121 62 83 62" stroke="#efad42" stroke-width="9"
+            stroke-linejoin="round" fill="none"/>
+      <path d="M55 70H73V89Q73 97 86 99V105H42V99Q55 97 55 89Z" fill="url(#gold)"/>
+      <path d="M26 13H102Q102 79 64 82Q26 79 26 13Z" fill="url(#gold)"/>
+      <rect x="21" y="7" width="86" height="10" rx="4" fill="#ffe099"/>
+      <path d="M64 24L70 36 84 38 74 48 76 62 64 55 52 62 54 48 44 38 58 36Z" fill="#a95820"/>
+      <rect x="34" y="103" width="60" height="19" rx="4" fill="#a46546"/>
+      <rect x="49" y="108" width="30" height="9" rx="2" fill="#ffdc81"/>
+    </g>
+  </defs>
+
+  <rect width="1080" height="820" rx="18" fill="#10151d"/>
+  <rect x="20" y="18" width="1040" height="148" rx="15" fill="#1b2532" stroke="#3a4859"/>
+  <text x="540" y="55" font-size="28" font-weight="700">Both exports render icons from original artwork</text>
+  <path d="M50 72H1030" stroke="#3a4859"/>
+  <g font-size="21" text-anchor="start">
+    <text x="62" y="105" font-weight="700" fill="#90caff">Game export</text>
+    <text x="262" y="105">The mod pack’s defines and prototypes identify icon files and layers.</text>
+    <text x="62" y="141" font-weight="700" fill="#90caff">Source images</text>
+    <text x="262" y="141">Factorio client data supplies built-in art. Mods supply their own PNGs.</text>
+  </g>
+  <path d="M540 166V186M275 203V186H805V203M269 197L275 203 281 197M799 197L805 203 811 197"
+        stroke="#8c9fb4" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- The size, output and use rows align across both columns. -->
+  <g fill="#19212d" stroke="#3a4859">
+    <rect x="20" y="209" width="510" height="524" rx="15"/>
+    <rect x="550" y="209" width="510" height="524" rx="15"/>
+    <path d="M38 532H512M38 632H512M568 532H1042M568 632H1042M740 285V517"/>
+  </g>
+  <path d="M21 268V224Q21 210 35 210H515Q529 210 529 224V268Z" fill="#20344c"/>
+  <path d="M551 268V224Q551 210 565 210H1045Q1059 210 1059 224V268Z" fill="#193a36"/>
+  <g font-weight="700" fill="#90caff">
+    <text x="275" y="247" font-size="25">Standard Clusterio export</text>
+    <text x="275" y="308" font-size="26">32 × 32 px</text>
+    <text x="275" y="570" font-size="24">One spritesheet</text>
+  </g>
+  <g font-weight="700" fill="#73e5c4">
+    <text x="805" y="247" font-size="25">Clusterio Asset Library (optional)</text>
+    <text x="645" y="308" font-size="21">Up to 64 × 64 px</text>
+    <text x="900" y="308" font-size="21">Up to 128 × 128 px</text>
+    <text x="805" y="570" font-size="24">Additional spritesheets</text>
+  </g>
+  <use xlink:href="#item" transform="translate(99 372) scale(.5)"/>
+  <use xlink:href="#planet" transform="translate(259 372) scale(.25)"/>
+  <use xlink:href="#achievement" transform="translate(419 372) scale(.25)"/>
+  <use xlink:href="#item" x="613" y="356"/>
+  <use xlink:href="#planet" x="756" y="324"/>
+  <use xlink:href="#achievement" x="916" y="324"/>
+  <g font-size="20" fill="#bfccda">
+    <text x="275" y="484">All supported icon categories</text>
+    <text x="275" y="509">use the same tile size.</text>
+    <text x="645" y="484">Items, entities,</text>
+    <text x="645" y="509">quality and more</text>
+    <text x="900" y="484">Planets, technologies</text>
+    <text x="900" y="509">and achievements</text>
+  </g>
+  <g font-size="21">
+    <text x="275" y="605">spritesheet.png + metadata.json</text>
+    <text x="805" y="605">PNG sheets indexed by catalog.json</text>
+  </g>
+  <g font-size="22" font-weight="700">
+    <text x="275" y="671">Compact lists and dashboards</text>
+    <text x="805" y="671">Detailed previews and Discord emoji</text>
+  </g>
+  <g font-size="20" fill="#bfccda">
+    <text x="275" y="705">Small icons fit beside event names.</text>
+    <text x="805" y="705">Plugins can share detailed event artwork.</text>
+  </g>
+  <rect x="20" y="750" width="1040" height="52" rx="12" fill="#1d2a36" stroke="#3a4859"/>
+  <text x="540" y="783" font-size="22" font-weight="600">The standard sheet stays available. Each plugin can opt into the extra detail.</text>
+</svg>

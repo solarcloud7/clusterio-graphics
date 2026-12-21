@@ -1,5 +1,6 @@
 import {join} from "node:path";
-import {createReaders} from "./readers.js";
+import {createReaders} from "@solarcloud7/clusterio-asset-library/provider";
+import {runWorker} from "./util.js";
 import {GraphicsCommand} from "./index.js";
 import {createQueue} from "./queue.js";
 
@@ -10,12 +11,12 @@ export default async function(context) {
 export function setupController({controller, plugin, logger}, staticDir) {
   const hostId = () => controller.config.get("graphics.host_id");
   const root = join(controller.config.get("controller.database_directory"), "graphics");
-  const listeners = new Set();
-  function notify(snapshot) {
+  const publications = new Set(), changes = new Set();
+  function notify(listeners, value) {
     readers.prune();
-    const failed = error => logger.warn("Graphics catalog listener failed: " + error);
+    const failed = error => logger.warn("Asset Library catalog listener failed: " + error);
     for (const listener of [...listeners]) {
-      try { Promise.resolve(listener(snapshot)).catch(failed); }
+      try { Promise.resolve(listener(value)).catch(failed); }
       catch (error) { failed(error); }
     }
   }
@@ -27,9 +28,10 @@ export function setupController({controller, plugin, logger}, staticDir) {
     staticDir,
     send: (id, request) => controller.sendTo({hostId: id}, request),
     warn: message => logger.warn(message),
-    onPublish: notify,
+    onPublish: snapshot => notify(publications, snapshot),
+    onChange: id => notify(changes, id),
   });
-  const readers = createReaders(queue);
+  const readers = createReaders(queue, runWorker);
   const refresh = (packs = controller.modPacks.values()) => {
     for (const pack of packs) queue.enqueue(pack.id);
     readers.prune();
@@ -43,8 +45,9 @@ export function setupController({controller, plugin, logger}, staticDir) {
     if (connection.id === hostId() && ["connect", "resume"].includes(event)) refresh();
   });
   hooks.shutdown.attach(plugin.name, async () => {
-    listeners.clear();
+    publications.clear();
     queue.stop();
+    changes.clear();
     readers.prune();
   });
   controller.handle(GraphicsCommand, async ({action, packId}) => {
@@ -56,8 +59,12 @@ export function setupController({controller, plugin, logger}, staticDir) {
     status: id => ({...queue.status(id)}),
     catalog: queue.catalog,
     onCatalogPublished(listener) {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
+      publications.add(listener);
+      return () => { publications.delete(listener); };
+    },
+    onCatalogChanged(listener) {
+      changes.add(listener);
+      return () => { changes.delete(listener); };
     },
     openReader: readers.openReader,
   };

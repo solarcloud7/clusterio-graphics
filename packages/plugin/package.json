@@ -1,5 +1,6 @@
 {
   "name": "@solarcloud7/clusterio-graphics",
+  "description": "Clusterio Asset Library plugin for building and sharing mod pack icon catalogs.",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -21,8 +22,7 @@
     "vite": "^8.3.4"
   },
   "dependencies": {
-    "@solarcloud7/graphics-catalog": "workspace:*",
-    "@solarcloud7/graphics-exporter": "workspace:*",
+    "@solarcloud7/clusterio-asset-library": "workspace:*",
     "@sinclair/typebox": "^0.34.52"
   },
   "scripts": {

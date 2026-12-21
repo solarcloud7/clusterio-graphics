@@ -1,4 +1,4 @@
-# Working on Clusterio Graphics
+# Working on Clusterio Asset Library
 
 Run with Node 24 and pnpm. Run the workspace tests and git diff --check before pushing. Use codex/ branches for changes. Keep real artwork, client installs, mod archives, credentials and full game exports outside Git. Test with generated images and temporary directories.
 

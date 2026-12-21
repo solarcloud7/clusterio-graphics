@@ -2,7 +2,7 @@ import {randomUUID} from "node:crypto";
 import {renameSync} from "node:fs";
 import {appendFile, readFile, mkdir, mkdtemp, rm, rename, stat} from "node:fs/promises";
 import {join} from "node:path";
-import {validateIndex} from "@solarcloud7/graphics-catalog";
+import {validateIndex} from "@solarcloud7/clusterio-asset-library/provider";
 import {GraphicsTransfer, chunkSize} from "./index.js";
 import {inputFiles} from "./pack.js";
 import {readChunk, runWorker, inputLimit, indexLimit} from "./util.js";
@@ -14,7 +14,7 @@ export async function transfer({spec, directory, staticDir, send, current, publi
     try {
       const limit = request.action === "build" ? 11 * 60_000 : 60_000;
       const timeout = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Graphics host timed out")), limit);
+        timer = setTimeout(() => reject(new Error("Catalog build host timed out")), limit);
       });
       return await Promise.race([send(request), timeout]);
     } finally {
@@ -22,7 +22,7 @@ export async function transfer({spec, directory, staticDir, send, current, publi
     }
   }
   function check() {
-    if (!current()) throw new Error("Graphics job superseded");
+    if (!current()) throw new Error("Catalog job superseded");
   }
   async function request(action, fields = {}) {
     check();

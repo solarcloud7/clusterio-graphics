@@ -4,8 +4,8 @@ import {join} from "node:path";
 import {buffer} from "node:stream/consumers";
 import {PNG} from "pngjs";
 import {ZipFile} from "yazl";
-import {openCatalog, limits} from "@solarcloud7/graphics-catalog";
-import {buildCatalog, openSources} from "@solarcloud7/graphics-exporter";
+import {openCatalog, limits} from "../../packages/asset-library/catalog.js";
+import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 
 const scope = {packId: 42, revision: "a1"};
 const ref = name => "__sample__/" + name + ".png";
@@ -49,16 +49,11 @@ export async function buildFixture(directory, {packId = scope.packId, revision =
   zip.end();
   const path = join(directory, "sample_1.0.0.zip");
   await writeFile(path, await bytes);
-  const sources = openSources({sample: path});
   const categories = Object.fromEntries(Object.keys(limits).map(key => [key, {[key]: 0}]));
   categories.entity = {"spider-vehicle": 0};
   categories["space-location"].planet = 1;
-  try {
-    return await buildCatalog({directory, packId, revision, prototypes, defines: {prototypes: categories},
-      readTexture: sources.readTexture, width, maxHeight});
-  } finally {
-    await sources.close();
-  }
+  return AssetLibrary.build({directory, packId, revision, prototypes, defines: {prototypes: categories},
+    roots: {sample: path}, width, maxHeight});
 }
 
 // Safe to import from another checkout. The returned reader owns all decoded pixels.

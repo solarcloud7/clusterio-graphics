@@ -1,7 +1,6 @@
 import {readFile, realpath, stat} from "node:fs/promises";
 import {relative, isAbsolute, resolve, sep} from "node:path";
 import {promisify} from "node:util";
-import yauzl from "yauzl";
 
 const maxBytes = 64 * 1024 ** 2;
 
@@ -15,6 +14,7 @@ function parse(ref) {
 }
 
 async function archive(path, mod) {
+  const {default: yauzl} = await import("yauzl");
   const zip = await promisify(yauzl.open)(path, {lazyEntries: true, autoClose: false, strictFileNames: true});
   try {
     const entries = new Map();

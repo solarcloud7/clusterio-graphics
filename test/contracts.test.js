@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {test} from "node:test";
+import {PNG} from "pngjs";
+import * as library from "@solarcloud7/clusterio-asset-library";
+import {buildFixture} from "./fixtures/open-chat-relay.mjs";
+
+const {AssetLibrary, pixelDigestV1} = library;
+const fixture = JSON.parse(await readFile(new URL("./fixtures/chat-relay-v1.json", import.meta.url)));
+async function example(t) {
+  const directory = await mkdtemp(join(tmpdir(), "asset-consumer-"));
+  t.after(() => rm(directory, {force: true, recursive: true}));
+  const {packId, revision, sheets} = await buildFixture(directory);
+  assert.ok(sheets.length > 1);
+  const pack = await AssetLibrary.openCatalog({directory, packId, revision, fingerprint: fixture.fingerprint});
+  return {directory, pack};
+}
+
+test("one public entry point, no private reader or renderer imports", async () => {
+  assert.deepEqual(Object.keys(library), ["AssetLibrary", "pixelDigestV1"]);
+  for (const key of ["internal", "core", "exporter", "sources"]) {
+    await assert.rejects(import("@solarcloud7/clusterio-asset-library/" + key), {code: "ERR_PACKAGE_PATH_NOT_EXPORTED"});
+  }
+});
+
+test("Chat Relay contract matches every generated PNG and digest across sheets", async t => {
+  const {pack} = await example(t);
+  const snapshot = await pack.snapshot();
+  const categories = [...new Set(fixture.icons.map(icon => icon.category))];
+  const rows = await snapshot.getInventory(categories);
+  assert.equal(rows.length, fixture.icons.length);
+  for (const {type, name, width, height, category, png} of fixture.icons) {
+    const image = await snapshot.getIcon({type, name});
+    const bytes = Buffer.from(png, "base64");
+    assert.deepEqual([image.width, image.height, image.source], [width, height, "enhanced"]);
+    assert.deepEqual(await image.toPNG(), bytes);
+    assert.deepEqual(rows.find(row => row.type === type && row.name === name),
+      {type, name, category, digest: pixelDigestV1(PNG.sync.read(bytes)), source: "enhanced"});
+  }
+  snapshot.assertCurrent();
+});
+
+test("Atlas contract keeps all texture frames and separately renders the icon", async t => {
+  const {directory, pack} = await example(t);
+  const sources = await AssetLibrary.openSources({sample: join(directory, "sample_1.0.0.zip")});
+  const texture = await sources.getTexture("__sample__/strip.png");
+  await sources.close();
+  const icon = await pack.getIcon({category: "entity", name: "spidertron"});
+  assert.deepEqual([texture.width, texture.height, texture.source, icon.width], [120, 64, "original", 64]);
+  const rgba = await texture.toRGBA();
+  const cropped = Buffer.alloc(icon.width * icon.height * 4);
+  for (let y = 0; y < icon.height; y++) {
+    const offset = y * texture.width * 4;
+    const row = icon.width * 4;
+    rgba.copy(cropped, y * row, offset, offset + row);
+  }
+  // Compositing can clear invisible RGB. Compare the rendered appearance of the first frame.
+  const digest = data => pixelDigestV1({width: icon.width, height: icon.height, data});
+  assert.equal(digest(await icon.toRGBA()), digest(cropped));
+  assert.equal(rgba.length, 120 * 64 * 4);
+  assert.deepEqual(PNG.sync.read(await texture.toPNG()).data, rgba);
+});
+
+test("Atlas can require exact marker pixels and reject a replacement with the same revision", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "asset-marker-"));
+  t.after(() => rm(directory, {force: true, recursive: true}));
+  const target = {directory, packId: 42, revision: "atlas"};
+  const query = {type: "spider-vehicle", name: "spidertron"};
+  async function build(blue) {
+    const strip = new PNG({width: 120, height: 64});
+    strip.data.fill(255);
+    const frame = new PNG({width: 64, height: 64});
+    for (let y = 0; y < 64; y++) {
+      for (let x = 0; x < 64; x++) {
+        const pixel = x === y ? [0, 0, 0, 0] : [x, y, blue, x < y ? 128 : 255];
+        frame.data.set(pixel, (64 * y + x) * 4);
+      }
+    }
+    PNG.bitblt(frame, strip, 0, 0, 64, 64, 0, 0);
+    await writeFile(join(directory, "marker.png"), PNG.sync.write(strip));
+    await AssetLibrary.build({...target, roots: {sample: directory}, width: 128,
+      defines: {prototypes: {entity: {[query.type]: 0}}},
+      prototypes: {[query.type]: {[query.name]: {icon: "__sample__/marker.png"}}},
+    });
+    return frame.data;
+  }
+  const expected = await build(42);
+  const fingerprint = createHash("sha256").update(await readFile(join(directory, "catalog.json"))).digest("hex");
+  const first = await AssetLibrary.openCatalog({...target, fingerprint});
+  const next = await build(83);
+  await assert.rejects(AssetLibrary.openCatalog({...target, fingerprint}), /fingerprint mismatch/);
+  const second = await AssetLibrary.openCatalog(target);
+  assert.deepEqual(await (await first.getIcon(query)).toRGBA(), expected);
+  assert.deepEqual(await (await second.getIcon(query)).toRGBA(), next);
+});
+
+test("blueprints resolve virtual and default item signals without crossing namespaces", async t => {
+  const {pack} = await example(t);
+  const images = await Promise.all([undefined, "virtual", "fluid"].map(type => pack.getSignalIcon({type, name: "shared"})));
+  assert.deepEqual(images.map(image => image.width), [56, 64, 64]);
+  assert.notDeepEqual(await images[1].toRGBA(), await images[2].toRGBA());
+  assert.equal(await pack.getSignalIcon({type: "fluid", name: "iron-plate"}), undefined);
+});
+
+test("Surface Export uses one planet query for standard and enhanced output", async t => {
+  const {pack} = await example(t);
+  const {metadata, png} = fixture.legacy;
+  const standard = await AssetLibrary.openStandard({metadata, spritesheet: Buffer.from(png, "base64")});
+  for (const [reader, size] of [[standard, 32], [pack, 128]]) {
+    assert.equal((await reader.getIcon({category: "space-location", name: "nauvis"})).width, size);
+    assert.equal((await reader.getIcon({type: "planet", name: "nauvis"})).width, size);
+    assert.equal(await reader.getIcon({type: "space-location", name: "nauvis"}), undefined);
+  }
+});

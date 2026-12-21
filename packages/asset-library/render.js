@@ -1,5 +1,9 @@
-import sharp from "sharp";
 import {PNG} from "pngjs";
+
+// The rest of the library works with optional dependencies omitted.
+const {default: sharp} = await import("sharp").catch(cause => {
+  throw new Error("Building an icon catalog requires Sharp. Install optional dependencies on the build host.", {cause});
+});
 
 function color(value) {
   if (!value) return [1, 1, 1, 1];

@@ -6,8 +6,7 @@ import {normalizeGzip, releaseTag, validateLibrary, registry} from "../ci/releas
 import {authorize, nextStep, validateSource} from "../ci/publish.mjs";
 
 const release = {...releaseTag("v1.2.3"), packages: {
-  catalog: {name: "@solarcloud7/graphics-catalog", integrity: "sha512-first"},
-  exporter: {name: "@solarcloud7/graphics-exporter", integrity: "sha512-second"},
+  "asset-library": {name: "@solarcloud7/clusterio-asset-library", integrity: "sha512-first"},
 }};
 const {tag, version, packages} = release;
 
@@ -30,13 +29,13 @@ function metadata(...live) {
     const info = {name, "dist-tags": {latest: "0.0.0-stage"}, versions: {}};
     if (live.includes(key)) {
       info["dist-tags"].latest = version;
-      info.versions[version] = {name, version, dist: {integrity}, dependencies: {[packages.catalog.name]: version}};
+      info.versions[version] = {name, version, dist: {integrity}};
     }
     return [key, info];
   }));
 }
 
-test("paired tags select explicit stable and prerelease channels", () => {
+test("tags select explicit stable and prerelease channels", () => {
   assert.equal(release.channel, "latest");
   for (const channel of ["alpha", "beta", "rc"]) {
     assert.equal(releaseTag("v0.1.0-" + channel + ".2").channel, channel);
@@ -46,10 +45,9 @@ test("paired tags select explicit stable and prerelease channels", () => {
   }
 });
 
-test("only the paired public libraries with exact file lists and dependency pins qualify", async () => {
+test("only the single public library with exact files and dependencies qualifies", async () => {
   for (const key of Object.keys(packages)) {
     const pkg = JSON.parse(await readFile(new URL(`../packages/${key}/package.json`, import.meta.url)));
-    if (key === "exporter") pkg.dependencies[packages.catalog.name] = pkg.version;
     const paths = [...pkg.files, "package.json"];
     const check = (changes, files = paths) => validateLibrary(key, {...pkg, ...changes}, files, pkg.version);
     check({});
@@ -58,7 +56,8 @@ test("only the paired public libraries with exact file lists and dependency pins
     }
     assert.throws(() => check({}, [...paths, "extra.js"]));
     assert.throws(() => check({}, paths.slice(1)));
-    if (key === "exporter") assert.throws(() => check({dependencies: {[packages.catalog.name]: "workspace:*"}}));
+    assert.throws(() => check({dependencies: {other: "workspace:*"}}));
+    assert.throws(() => check({exports: {".": "./internal.js"}}));
   }
 });
 
@@ -78,16 +77,14 @@ test("require a successful tag CI artifact from the same repo, commit and attemp
 });
 
 test("public approvals advance one step, including versions first staged locally", () => {
-  assert.equal(nextStep(release, metadata()), "stage-catalog");
-  assert.equal(nextStep(release, metadata("catalog")), "stage-exporter");
-  assert.equal(nextStep(release, metadata("catalog", "exporter")), "finalize");
-  assert.throws(() => nextStep(release, metadata("exporter")), /without its catalog/);
+  assert.equal(nextStep(release, metadata()), "stage-asset-library");
+  assert.equal(nextStep(release, metadata("asset-library")), "finalize");
   const newer = metadata();
-  newer.exporter["dist-tags"].latest = "1.10.0";
+  newer["asset-library"]["dist-tags"].latest = "1.10.0";
   assert.throws(() => nextStep(release, newer), /downgrade/);
 });
 
-test("bad public metadata stops the whole pair before staging or finalization", async t => {
+test("bad public metadata stops the release before staging or finalization", async t => {
   for (const key of Object.keys(packages)) {
     for (const mutate of [
       info => { info.versions[version].dist.integrity = "wrong"; },
@@ -95,29 +92,25 @@ test("bad public metadata stops the whole pair before staging or finalization", 
       info => { info.versions[version].version = "wrong"; },
       info => { info["dist-tags"].latest = "other"; },
     ]) {
-      const pair = metadata("catalog", "exporter");
-      mutate(pair[key]);
-      assert.throws(() => nextStep(release, pair));
+      const result = metadata("asset-library");
+      mutate(result[key]);
+      assert.throws(() => nextStep(release, result));
     }
   }
-  const pair = metadata("catalog", "exporter");
-  pair.exporter.versions[version].dependencies[packages.catalog.name] = "^1.0.0";
-  assert.throws(() => nextStep(release, pair));
   t.mock.method(globalThis, "fetch", async () => new Response(null, {status: 404}));
   await assert.rejects(registry(release), /404/);
 });
 
 test("reserved or uncertain stages cannot be resubmitted by polling or job retries", () => {
-  for (const step of ["stage-catalog", "stage-exporter"]) {
-    assert.equal(authorize("status", step), "status");
-    assert.equal(authorize("auto", step, "1"), step);
-    assert.equal(authorize(step, step, "1", "true"), step);
-    assert.equal(authorize("auto", step, "1", "", true), "wait");
-    assert.equal(authorize(step, step, "1", "true", true), "wait");
-    assert.throws(() => authorize("auto", step, "2"));
-    assert.throws(() => authorize(step, step, "1", "false"));
-    assert.throws(() => authorize("finalize", step));
-    assert.throws(() => authorize(step, "finalize"));
-  }
+  const step = "stage-asset-library";
+  assert.equal(authorize("status", step), "status");
+  assert.equal(authorize("auto", step, "1"), step);
+  assert.equal(authorize(step, step, "1", "true"), step);
+  assert.equal(authorize("auto", step, "1", "", true), "wait");
+  assert.equal(authorize(step, step, "1", "true", true), "wait");
+  assert.throws(() => authorize("auto", step, "2"));
+  assert.throws(() => authorize(step, step, "1", "false"));
+  assert.throws(() => authorize("finalize", step));
+  assert.throws(() => authorize(step, "finalize"));
   assert.equal(authorize("auto", "finalize", "2"), "finalize");
 });

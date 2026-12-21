@@ -3,8 +3,8 @@ import {test} from "node:test";
 import {PNG} from "pngjs";
 import {
   cropIcon, isIconName, legacyIcons, pixelDigestV1, uniqueIcons, validSheetHeader,
-} from "@solarcloud7/graphics-catalog/core";
-import {digest, openLegacy} from "@solarcloud7/graphics-catalog";
+} from "../packages/asset-library/core.js";
+import {digest, openStandard} from "../packages/asset-library/catalog.js";
 
 test("Chat Relay v1 visual digests include dimensions, ignore only hidden RGB and leave bytes intact", () => {
   const data = Buffer.from("12345600fe123401", "hex");
@@ -55,11 +55,11 @@ test("sheet header checks reject invalid dimensions before decoding", () => {
     const invalid = Buffer.from(bytes);
     invalid.writeUInt32BE(value, offset);
     assert.equal(validSheetHeader(invalid), false);
-    assert.throws(() => openLegacy({}, invalid), /sheet size/);
+    assert.throws(() => openStandard({}, invalid), /sheet size/);
   }
 });
 
-test("tolerant legacy crops are lazy, isolate bad rows and retain missing names and valid neighbors", t => {
+test("tolerant standard sheet crops are lazy, isolate bad rows and retain missing names and valid neighbors", t => {
   const sheet = makeSheet();
   const png = PNG.sync.write(sheet);
   const icon = {x: 0, y: 0, size: 32};
@@ -86,12 +86,12 @@ test("tolerant legacy crops are lazy, isolate bad rows and retain missing names 
   assert.deepEqual([...legacyIcons({...metadata, "space-location": []}, sheet, "space-location")], []);
   assert.equal([...legacyIcons(metadata, {...sheet, data: Buffer.alloc(1)}, "item")][0].crop, undefined);
 
-  const reader = openLegacy(metadata, png, {tolerant: true});
+  const reader = openStandard(metadata, png, {tolerant: true});
   assert.equal(reader.getPixels("tool", "right").data[0], 100);
   assert.equal(reader.getIcon("item", "outside"), undefined);
   assert.deepEqual(reader.inventoryV1(["item"]).map(row => row.name), ["left", "right"]);
   assert.equal(reader.getCategoryIcon("space-location", "home").width, 32);
-  assert.throws(() => openLegacy({item: [metadata.item[5]]}, png), /bounds/);
+  assert.throws(() => openStandard({item: [metadata.item[5]]}, png), /bounds/);
 });
 
 test("ambiguous category names never guess, even when one row is a concrete item", () => {
@@ -106,7 +106,7 @@ test("ambiguous category names never guess, even when one row is a concrete item
   assert.deepEqual(rows.map(row => row.name), ["solo"]);
   assert.equal(rows[0].crop().data[0], 10);
   assert.deepEqual([...uniqueIcons([rows[0], rows[0], rows[0]])], []);
-  for (const reader of [openLegacy(metadata, png), openLegacy(metadata, png, {tolerant: true})]) {
+  for (const reader of [openStandard(metadata, png), openStandard(metadata, png, {tolerant: true})]) {
     assert.equal(reader.getPixels("item", "gear").data[0], 10);
     assert.equal(reader.getPixels("tool", "gear").data[0], 100);
     assert.equal(reader.getCategoryIcon("item", "gear"), undefined);
@@ -115,7 +115,7 @@ test("ambiguous category names never guess, even when one row is a concrete item
     assert.deepEqual(reader.inventoryV1(["item"]).map(row => row.name), ["solo"]);
   }
   delete metadata.item[1].icon;
-  const reader = openLegacy(metadata, png, {tolerant: true});
+  const reader = openStandard(metadata, png, {tolerant: true});
   assert.ok(reader.getIcon("item", "gear"));
   assert.equal(reader.getCategoryIcon("item", "gear"), undefined);
 });

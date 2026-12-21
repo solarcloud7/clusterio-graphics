@@ -43,12 +43,12 @@ export class GraphicsCommand {
 }
 
 export const plugin = {
-  name, title: "Clusterio Graphics",
-  description: "Build supplemental icon catalogs on a designated graphics host.",
+  name, title: "Clusterio Asset Library",
+  description: "Build icon catalogs on one host and share them across controller plugins.",
   hostEntrypoint: "host.js", controllerEntrypoint: "controller.js", ctlEntrypoint: "ctl.js",
   controllerConfigFields: {
     "graphics.host_id": {
-      type: "number", optional: true, title: "Graphics host ID",
+      type: "number", optional: true, title: "Catalog build host ID",
       description: "Use a host with the matching full client and mods. Clear to disable builds.",
     },
     "graphics.pack_overrides": {
@@ -60,12 +60,12 @@ export const plugin = {
   hostConfigFields: {
     "graphics.data_directory": {
       type: "string", optional: true, title: "Client data directory",
-      description: "Full Factorio data directory on the graphics host. Leave empty on headless hosts.",
+      description: "Full Factorio client data directory on the build host. Leave empty on other hosts.",
     },
   },
   permissions: [{
-    name: "graphics.manage", title: "Manage graphics catalogs",
-    description: "Read export status and request graphics rebuilds.", grantByDefault: false,
+    name: "graphics.manage", title: "Manage Clusterio Asset Library",
+    description: "Check catalog status and request rebuilds.", grantByDefault: false,
   }],
   messages: [GraphicsTransfer, GraphicsCommand],
 };

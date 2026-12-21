@@ -1,10 +1,10 @@
-# Clusterio icon export review
+# Clusterio Asset Library measurements
 
-[Choosing artwork by consumer](graphics.md)
+[Consumer guides](consumers/README.md) · [How the Asset Library extends the standard export](graphics.md)
 
 ## First independent exporter run
 
-The offline Graphics implementation produced **18,742.4 KB** of supplemental PNG data and a **465.0 KB** index. The original installed sheet plus this supplemental sheet total **22,278.6 KB** before the index. The installed baseline omits achievements. The nine-category comparison below uses a reconstructed baseline for equivalent coverage.
+The offline exporter produced **18,742.4 KB** of supplemental PNG data and a **465.0 KB** index. The original installed sheet plus this supplemental sheet total **22,278.6 KB** before the index. The installed baseline omits achievements. The nine-category comparison below uses a reconstructed baseline for equivalent coverage.
 
 The named lookup test found all 2,308 existing references and 90 achievements. Pixel deduplication reduced 2,398 entries to 1,643 distinct tiles on a single 2,048 × 5,400 sheet. The original host-based experiment below used a different renderer and deduplication scheme, so the sizes are separate measurements.
 
@@ -20,13 +20,15 @@ The named lookup test found all 2,308 existing references and 90 achievements. P
 | Achievements | 90 |
 | Space locations | 16 |
 
-The current Atlas movers catalog supplied a 64 × 64 Spidertron reference inside a one-pixel guard. Looking up `spider-vehicle/spidertron` in the new catalog matched every alpha value. The 73 visible pixels with differing RGB values were within one level per channel. This checks one map marker. Blueprint rendering and whole-map parity remain unverified.
+The Atlas movers catalog used in that experiment supplied a 64 × 64 Spidertron reference inside a one-pixel guard. Looking up `spider-vehicle/spidertron` in the new catalog matched every alpha value. The 73 visible pixels with differing RGB values were within one level per channel. This checks one map marker. The [Atlas build](consumers/atlas.md) uses an exact RGBA comparison when considering an optional catalog tile. Blueprint rendering and whole-map parity remain unverified.
 
 The local test used archived gateway graphics matching the original snapshot. The pack ID and revision were isolated test identifiers. The test did not change the running cluster.
 
 ### Reading a full inventory
 
 Local probes found 64 px iron plate, legendary quality and Spidertron, and 128 px Nauvis and mining productivity in place of their 32 px tiles. A 128 px achievement was available only in the new export. Some mod icons retained their 56 px source size.
+
+These historical measurements use the original internal reader. See the [current API](consumers/integrating.md) for application code.
 
 On Node 24.22.3, opening the existing local catalog with the standalone reader took 311 ms. The 2,048 × 5,400 sheet alone occupies 44,236.8 KB decoded as RGBA. For all 2,398 entries, the raw crop matched every byte of the decoded named PNG, including transparent pixels.
 
@@ -39,7 +41,7 @@ These local timings exclude enumeration, controller freshness checks, consumer h
 
 ### Opening a controller reader
 
-Three local Windows runs used Node 24.22.3 and a temporary copy of the 2,398-entry transport catalog. Each run started a fresh Graphics controller plugin with a simulated offline host, waited for startup verification, then called `openReader(snapshot)` twice. A 4 ms interval ran from 12 ms before each call until 12 ms after it returned. The table reports median elapsed time and the longest gap between timer callbacks across the three runs.
+Three local Windows runs used Node 24.22.3 and a temporary copy of the 2,398-entry transport catalog. Each run started a fresh Asset Library controller plugin with a simulated offline host, waited for startup verification, then called `openReader(snapshot)` twice. A 4 ms interval ran from 12 ms before each call until 12 ms after it returned. The table reports median elapsed time and the longest gap between timer callbacks across the three runs.
 
 | Controller path | Median open | Longest timer gap |
 | --- | ---: | ---: |
@@ -59,7 +61,7 @@ The timer’s longest gap during an idle sample was 17.6 ms on this machine. Sta
 | Installed export, 8 categories | 3,536.1 KB | 17,019.2 KB | **20,555.3 KB** | +481.3% |
 | Same pack including achievements, 9 categories | 3,807.4 KB | 20,256.7 KB | **24,064.1 KB** | +532.0% |
 
-These are measured file sizes from a local rendering experiment using Factorio 2.1.25 and a modded Space Age pack. The installed sheet has 2,308 icon references. Its reconstruction matched the original PNG byte for byte. The second row includes 90 achievement icons from the same prototype data on both sides. Each row compares identical coverage. The nine-category result is a local benchmark for the optional Graphics plugin.
+These are measured file sizes from a local rendering experiment using Factorio 2.1.25 and a modded Space Age pack. The installed sheet has 2,308 icon references. Its reconstruction matched the original PNG byte for byte. The second row includes 90 achievement icons from the same prototype data on both sides. Each row compares identical coverage. The nine-category result is a local benchmark for the optional Asset Library plugin.
 
 All sizes use decimal KB. Totals cover complete PNG files only and exclude metadata, transport overhead and Discord uploads. Results depend on the mod pack, packing layout and encoder.
 
@@ -76,7 +78,7 @@ Calculated as width × height × 4 for RGBA pixels, divided by 1,000. Actual pea
 
 1. Read the installed Clusterio metadata, prototypes and PNG. Reuse the host’s simple and layered icon loaders with Factorio 2.1.25 client graphics and matching mod artwork. Four gateway icons required the archived 0.7.11 graphics because those paths are absent from the installed 0.8.3 mod.
 2. Reproduce the existing 1,024 × 1,664 PNG with the same row growth and compositing order. Check all 2,308 references, their 1,664 tile positions and exact PNG equality. Add the 90 achievements from the pack’s prototype data for the 1,024 × 1,760 comparison baseline.
-3. Render one additional sheet with the caps in the [plugin plan](graphics.md). Use starmap sources where available, clamp sizes to the base artwork, reuse simple icons by source and size, and compose layered icons individually. Pack like-sized tiles together in rows on a 2,048 px wide canvas. Encode with the host’s Jimp PNG encoder. No icons failed to load.
+3. Render one additional sheet with the caps in the [icon size table](graphics.md#icon-sizes). Use starmap sources where available, clamp sizes to the base artwork, reuse simple icons by source and size, and compose layered icons individually. Pack like-sized tiles together in rows on a 2,048 px wide canvas. Encode with the host’s Jimp PNG encoder. No icons failed to load.
 4. Measure the resulting 2,048 × 5,400 and 2,048 × 6,168 PNGs on disk. The nine-category optional sheet has 403 tiles at 128 px, 1,346 at 64 px, three at 56 px and one at 32 px. The PNG totals above include row padding. Keep full mod-pack exports local.
 
 ## Planet examples at Discord upload size

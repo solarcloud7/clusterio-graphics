@@ -2,7 +2,7 @@ import {randomUUID} from "node:crypto";
 import {mkdir, rename, rm, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {PNG} from "pngjs";
-import {limits, digest, maxPixels, pixelDigestV1, validateIndex} from "@solarcloud7/graphics-catalog";
+import {limits, digest, maxPixels, pixelDigestV1, validateIndex} from "./catalog.js";
 import {artwork, render} from "./render.js";
 
 export {openSources} from "./sources.js";
