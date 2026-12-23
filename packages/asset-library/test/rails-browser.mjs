@@ -77,3 +77,66 @@ test("a static page selects the same columns as Node after losing its network", 
   assert.deepEqual(requests.filter(path => path !== "/favicon.ico").sort(), ["/", "/profiles.json", "/vendor/rails.js"]);
   assert.deepEqual(problems, []);
 });
+
+test("an offline page switches fence modes without changing ramp buffers", {timeout: 30_000}, async t => {
+  const source = await readFile(new URL("../rails/elevated.js", import.meta.url), "utf8");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.context().setOffline(true);
+  const result = await page.evaluate(async source => {
+    const url = URL.createObjectURL(new Blob([source], {type: "text/javascript"}));
+    const {fenceSections, rampFenceEnd, selectTransition} = await import(url);
+    URL.revokeObjectURL(url);
+    const ramp = {type: "rail-ramp", front: [1], back: [3], path: [], upper: [],
+      fences: {2: {object: [2], high: []}, 4: {object: [4], high: []}}};
+    const links = [true, true];
+    return [undefined, {mode: "first-draw", earlier: [true, false]}, {mode: "settled"}].map(view => {
+      const {front, back, object} = selectTransition(ramp, links, view);
+      return [front, back, object, rampFenceEnd(links, view),
+        fenceSections("elevated-straight-rail", 0, links, () => false, view)];
+    });
+  }, source);
+  const settled = [[], [], [2], 2, [["body"], ["body"]]];
+  assert.deepEqual(result, [settled, [[], [], [4], 4, [["end"], ["end"]]], settled]);
+});
+
+test("an offline page builds and reads regular and chain signal tables", {timeout: 30_000}, async t => {
+  const source = await readFile(new URL("../rails/signals.js", import.meta.url), "utf8");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.context().setOffline(true);
+  const result = await page.evaluate(async source => {
+    const url = URL.createObjectURL(new Blob([source], {type: "text/javascript"}));
+    const {signalSites, signalAlignment, signalPictures, selectSignal} = await import(url);
+    URL.revokeObjectURL(url);
+    const alignment = Array(192).fill(0);
+    const results = [];
+    for (const layer of [0, 1]) {
+      const type = layer ? "rail-chain-signal" : "rail-signal";
+      const set = {
+        structure: {filename: "head.png", frame_count: 4},
+        structure_render_layer: layer ? "elevated-rail-stone-path" : "floor-mechanics",
+        signal_color_to_structure_frame_index: {red: 2, yellow: 0, green: 1, blue: 3},
+        structure_align_to_animation_index: alignment,
+        rail_piece: {
+          sprites: {filename: "metal.png", frame_count: 1}, align_to_frame_index: alignment,
+          render_layer: layer ? "elevated-rail-stone-path-lower" : "rail-chain-signal-metal",
+        },
+      };
+      const prototype = {[layer ? "elevated_picture_set" : "ground_picture_set"]: set};
+      const table = JSON.parse(JSON.stringify(await signalPictures(type, prototype, layer, d => d.index)));
+      const [site] = signalSites([[0, -1, 0, layer], [0, 1, 8, layer]]);
+      const state = {...site, turns: [site.turn], color: layer ? "blue" : "yellow"};
+      results.push(signalAlignment(state), selectSignal(table, state),
+        selectSignal(table, {...state, turns: undefined}) === undefined);
+    }
+    return results;
+  }, source);
+  const alignment = {alignmentOffset0: 6, alignmentIndex0: 6};
+  assert.deepEqual(result, [
+    alignment, {"rail-chain-signal-metal": [0], "floor-mechanics": [0]}, true,
+    alignment, {"elevated-rail-stone-path-lower": [0], "elevated-rail-stone-path": [3]}, true,
+  ]);
+});

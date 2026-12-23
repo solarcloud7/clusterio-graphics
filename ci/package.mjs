@@ -64,6 +64,7 @@ try {
   for (const path of ["asset-library/index.d.ts", "asset-library/provider.js", "plugin/controller/index.js",
     "asset-library/client/remote.js", "asset-library/rails/index.js", "asset-library/rails/index.d.ts",
     "asset-library/rails/elevated.js", "asset-library/rails/elevated.d.ts",
+    "asset-library/rails/signals.js", "asset-library/rails/signals.d.ts",
     "service/src/definitions/rail-ids.lua", "service/cli/main.js", "service/src/index.js"]) {
     assert.ok((await stat(join(workspace, "packages", path))).size > 0, path);
   }
@@ -79,7 +80,8 @@ try {
   assert.equal(plugin.controllerEntrypoint, "controller/index.js");
   assert.equal((await bundle.get("./package.json")).version, versions.get("@solarcloud7/clusterio-graphics"));
 
-  const tests = ["packages/asset-library/test/elevated.test.js", "packages/asset-library/test/rails.test.js", "packages/service/test/rail-profile.test.js",
+  const tests = ["packages/asset-library/test/signals.test.js", "packages/asset-library/test/elevated.test.js",
+    "packages/asset-library/test/rails.test.js", "packages/service/test/rail-profile.test.js",
     "test/connection.test.js", "test/cache.test.js", "test/capture.test.js", "test/definitions.test.js", "test/chat-relay.test.js",
     "test/end-to-end/service.test.js", "test/end-to-end/cli.test.js", "test/contracts/service.test.js",
     "test/end-to-end/artwork.test.js", "packages/plugin/test/artwork.test.js", "packages/plugin/test/status.test.js",

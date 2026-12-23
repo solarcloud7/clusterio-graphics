@@ -2,12 +2,78 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {
-  deckPictures, elevatedRuleVersion, fenceSections, selectDeck,
+  deckPictures, elevatedRuleVersion, fenceSections, rampFenceEnd, selectDeck,
   selectTransition, transitionDirection, transitionPictures,
 } from "@solarcloud7/clusterio-asset-library/rails/elevated";
 
 const straight = "elevated-straight-rail";
 const clear = () => false;
+const both = [true, true];
+const first = (front, back) => ({mode: "first-draw", earlier: [front, back]});
+const curveA = "elevated-curved-rail-a", curveB = "elevated-curved-rail-b";
+const nearby = (...tracks) => (...query) => tracks.some(track => track.every((v, i) => v === query[i]));
+
+test("first draw uses earlier connections and the full neighbourhood independently", () => {
+  const line = first(true, false);
+  assert.deepEqual(fenceSections(straight, 0, [false, true], clear, first(false, false)), [[], []]);
+  assert.deepEqual(fenceSections(straight, 0, both, clear, line), [["end"], ["end"]]);
+  assert.deepEqual(fenceSections(straight, 0, both, clear), [["body"], ["body"]]);
+  assert.deepEqual(fenceSections(straight, 0, both, clear, {mode: "settled"}), [["body"], ["body"]]);
+  for (const type of [curveA, "elevated-half-diagonal-rail"]) {
+    assert.deepEqual(fenceSections(type, 2, both, clear, first(false, true)),
+      [["end", "body"], ["end", "body"]]);
+  }
+  assert.deepEqual(fenceSections(curveA, 6, both, nearby([curveA, 0, 0, 4]), line), [[], ["body", "end"]]);
+  assert.deepEqual(fenceSections(straight, 4, both, nearby([straight, 0, 2, 4]), first(false, true)), [["end"], []]);
+  assert.deepEqual(fenceSections(curveB, 0, [true, false], nearby([straight, 2, 2, 0]), first(false, false)),
+    [["end", "short"], ["end", "end"]]);
+});
+
+test("first draw keeps crossing clearance and turnout geometry on extended tracks", () => {
+  for (const d of [0, 4]) for (const distance of [-2, 0, 2]) {
+    const has = nearby([straight, d ? distance : 0, d ? 0 : distance, 4 - d]);
+    const drawn = first(d === 0, d === 4);
+    assert.deepEqual(fenceSections(straight, d, both, has, drawn),
+      distance > 0 ? [["short"], ["short"]] : [[], []]);
+    const cap = distance > 0 ? "short" : "shortOpposite";
+    assert.deepEqual(fenceSections(straight, d, both, has), distance ? [[cap], [cap]] : [[], []]);
+  }
+  const through = nearby([straight, 2, 0, 0]);
+  assert.deepEqual(fenceSections(curveB, 0, [false, false], through, first(false, false)),
+    [[], ["end", "end"]]);
+  assert.deepEqual(fenceSections(curveB, 0, [false, false], through), [[], ["end", "end"]]);
+  const branch = nearby([curveA, 0, 5, 0], [curveB, -2, 0, 0]);
+  assert.deepEqual(fenceSections(straight, 0, both, branch, first(true, false)), [["short"], ["end"]]);
+  assert.deepEqual(fenceSections(straight, 0, both, branch), [["short"], ["body"]]);
+});
+
+test("one prepared deck serves both modes without changing a saved strip", () => {
+  const part = {end: [[0], [1]], body: [[2], [3]]};
+  const deck = {layers: [[4], [5], [6], [7]], sides: [[part], [part]]};
+  const settled = selectDeck(deck, straight, 0, both, clear);
+  const preview = selectDeck(deck, straight, 0, both, clear, first(true, false));
+  assert.deepEqual(preview, {...settled, fence: [0, 0], foreground: [1, 1]});
+  assert.deepEqual(selectDeck(deck, straight, 0, both, clear), settled);
+  assert.deepEqual(settled.fence, [2, 2]);
+  assert.equal(selectDeck(deck, straight, 0, both, () => undefined, first(true, false)), undefined);
+});
+
+test("missing or contradictory first-draw evidence cannot silently select settled art", () => {
+  const connected = [true, false];
+  const ramp = {type: "rail-ramp", fences: {2: {}, 4: {}}};
+  for (const invalid of [null, {}, {mode: "other"}, {mode: "first-draw"}, first(true, undefined),
+    first(1, false), first(false, true), {mode: "first-draw", earlier: [true, false, true]}]) {
+    assert.equal(fenceSections(straight, 0, connected, clear, invalid), undefined);
+    assert.equal(selectTransition(ramp, connected, invalid), undefined);
+    assert.equal(rampFenceEnd(connected, invalid), undefined);
+  }
+  for (const unknown of [undefined, [true, null], [false]]) {
+    assert.equal(fenceSections(straight, 0, unknown, clear, first(false, false)), undefined);
+    assert.equal(selectTransition(ramp, unknown, first(false, false)), undefined);
+  }
+  assert.deepEqual(selectTransition({type: "rail-support", object: [1]}, undefined, {mode: "first-draw"}),
+    {object: [1]});
+});
 
 test("offline module, unknown links and settled ends on a parallel track", async () => {
   const source = await readFile(new URL("../rails/elevated.js", import.meta.url), "utf8");
@@ -78,6 +144,15 @@ test("ramp cuts, uphill seam, endpoints and passes around trains", async () => {
   assert.equal(selectTransition(state), undefined);
   assert.deepEqual(selectTransition(state, [false, true]), {path: ["path0"], upper: [],
     object: ["base0"], high: [], rear: ["pathUpper", "A20"], near: ["B20", "B2Upper"], front: ["front12"], back: []});
+  // The east-facing ramp joins both tracks. Only the downhill track has drawn.
+  assert.deepEqual(selectTransition(state, both, first(true, false)), {path: ["path0"], upper: [],
+    object: ["base0"], high: [], rear: ["pathUpper", "A40"], near: ["B40", "B4Upper"], front: [], back: []});
+  assert.equal(rampFenceEnd(both, first(true, false)), 4);
+  assert.equal(rampFenceEnd(both, first(false, true)), 2);
+  assert.equal(rampFenceEnd(both), 2);
+  assert.deepEqual(selectTransition(state, both), selectTransition(state, both, first(false, true)));
+  assert.deepEqual(selectTransition(state, [false, true], first(false, false)).front, ["front12"]);
+  assert.deepEqual(selectTransition(state, [false, true], first(false, false)).back, []);
   const downhill = selectTransition(state, [true, false]);
   assert.deepEqual(downhill.back, ["back4"]);
   assert.deepEqual(downhill.rear, ["pathUpper", "A40"]);

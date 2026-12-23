@@ -1,7 +1,7 @@
 {
   "name": "@solarcloud7/clusterio-asset-library",
   "type": "module",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Access a Factorio Asset Library service or read original textures and catalogs offline.",
   "engines": {
     "node": ">=24"
@@ -38,6 +38,8 @@
     "rails/elevated.js",
     "rails/index.d.ts",
     "rails/index.js",
+    "rails/signals.d.ts",
+    "rails/signals.js",
     "reader/catalog.js",
     "reader/internal.js",
     "reader/selection.js"
@@ -47,7 +49,8 @@
     "./provider": "./provider.js",
     "./offline": "./offline/index.js",
     "./rails": "./rails/index.js",
-    "./rails/elevated": "./rails/elevated.js"
+    "./rails/elevated": "./rails/elevated.js",
+    "./rails/signals": "./rails/signals.js"
   },
   "dependencies": {
     "pngjs": "7.0.0",

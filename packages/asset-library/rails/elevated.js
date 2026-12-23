@@ -1,4 +1,4 @@
-// Pure picture rules for settled elevated rails. Both this module and the
+// Pure picture rules for elevated rails. Both this module and the
 // frame tables it describes can be served statically. No service or DOM.
 export const elevatedRuleVersion = 1;
 
@@ -120,11 +120,30 @@ function known(connected) {
   return connected?.length === 2 && typeof connected[0] === "boolean" && typeof connected[1] === "boolean";
 }
 
-export function selectTransition(state, connected) {
+// Topology is final even on the first draw. Earlier neighbours affect
+// fence continuity only. Never put buffers at physically connected ends.
+function fenceConnections(connected, options) {
+  if (!known(connected)) return;
+  if (options === undefined || options?.mode === "settled") return connected;
+  if (options?.mode !== "first-draw") return;
+  const {earlier} = options;
+  if (!Array.isArray(earlier) || !known(earlier) || !Array.isArray(connected)) return;
+  if ((earlier[0] && !connected[0]) || (earlier[1] && !connected[1])) return;
+  return earlier;
+}
+
+export function rampFenceEnd(connected, options) {
+  const visible = fenceConnections(connected, options);
+  if (visible) return visible[1] ? 2 : 4;
+}
+
+export function selectTransition(state, connected, options = undefined) {
   if (state.type === "rail-support") return {object: state.object};
-  if (state.type !== "rail-ramp" || !known(connected)) return;
+  if (state.type !== "rail-ramp") return;
+  const end = rampFenceEnd(connected, options);
+  if (end === undefined) return;
   const [downhill, uphill] = connected;
-  const fences = state.fences[uphill ? 2 : 4];
+  const fences = state.fences[end];
   return {path: state.path, upper: fences.rear ? [] : state.upper, ...fences,
     front: downhill ? [] : state.front, back: uphill ? [] : state.back};
 }
@@ -135,12 +154,14 @@ function axes(d) {
   return [x, y, y * sign, -x * sign];
 }
 
-// Both connected ends matter once Factorio has drawn the full junction.
-// A cold screenshot only accounts for neighbours drawn earlier.
-export function fenceSections(type, d, connected, has) {
-  if (!deckHeading(type, d) || !known(connected) || typeof has !== "function") return;
+// Both modes query the full same-layer neighbourhood. Earlier connections
+// change the strips at the ends, not the presence of a crossing or fork.
+export function fenceSections(type, d, connected, has, options = undefined) {
+  if (!deckHeading(type, d) || typeof has !== "function") return;
+  const visible = fenceConnections(connected, options);
+  if (!visible) return;
   let complete = true;
-  const sections = settled(type, d, connected, (...args) => {
+  const sections = sectionsFor(type, d, visible, (...args) => {
     const present = has(...args);
     if (typeof present !== "boolean") complete = false;
     return present;
@@ -148,7 +169,7 @@ export function fenceSections(type, d, connected, has) {
   return complete ? sections : undefined;
 }
 
-function settled(type, d, connected, has) {
+function sectionsFor(type, d, connected, has) {
   const firstFront = type === half ? d !== 0 : d % 4 === 2;
   const [first, last] = firstFront ? connected : [connected[1], connected[0]];
   const earlier = d === 0 || d === 6 ? 0 : 1;
@@ -194,8 +215,8 @@ function singleFrame(strip) {
   return Array.isArray(strip) && strip.length === 1 && strip[0] != null;
 }
 
-export function selectDeck(state, type, d, connected, has) {
-  const parts = fenceSections(type, d, connected, has);
+export function selectDeck(state, type, d, connected, has, options = undefined) {
+  const parts = fenceSections(type, d, connected, has, options);
   if (!parts || !Array.isArray(state?.layers) || state.layers.length !== 4) return;
   for (const layer of state.layers) if (!singleFrame(layer)) return;
   const a = type === curveA, b = type === curveB;
