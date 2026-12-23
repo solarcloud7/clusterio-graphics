@@ -67,10 +67,28 @@ function frame(sprite, state, options) {
     blend: sprite.blend_mode ?? "normal", renderLayer: options.renderLayer ?? sprite.render_layer};
 }
 
+// Keep usable body layers when a definition also declares parts we cannot draw.
+function attachments(prototype, row, gap) {
+  const missing = new Set();
+  function inspect(source, keys) {
+    for (const key of keys) if (source?.[key]) missing.add(key);
+  }
+  inspect(prototype, ["fence_pictures"]);
+  inspect(prototype.pictures, ["rail_endings", "front_rail_endings", "back_rail_endings",
+    "secondary_render_layers", "fog_mask", "segment_visualisation_endings"]);
+  inspect(row, ["water_reflection", "underwater_structure", "shadow_subtract_mask", "shadow_mask",
+    "segment_visualisation_middle"]);
+  for (const box of [prototype.fluid_box, prototype.input_fluid_box, prototype.output_fluid_box,
+    ...Object.values(prototype.fluid_boxes ?? {})]) {
+    inspect(box, ["pipe_covers", "pipe_covers_frozen", "pipe_picture", "pipe_picture_frozen"]);
+  }
+  for (const role of missing) gap(role, undefined, "Unsupported declared part: " + role);
+}
+
 // Interpret the effective prototype, independent of any map, scene or atlas.
 // A caller may omit an alignment only when it cannot change the selected frame.
 export function spriteLayers(prototype, state, layer, gap) {
-  let count = 0;
+  let count = 0, railRow;
   function add(role, source, options = {}) {
     const layers = source?.layers ? Object.values(source.layers) : [source];
     check(layers.length && (count += layers.length) <= 256, "Invalid sprite layer count");
@@ -106,6 +124,7 @@ export function spriteLayers(prototype, state, layer, gap) {
   } else if (prototype.pictures?.render_layers) {
     const row = own(prototype.pictures, compass[direction(state)]);
     check(row, "Unsupported rail direction");
+    railRow = row;
     for (const [name, render] of railway) {
       if (row[name]) add(name, row[name], {renderLayer: prototype.pictures.render_layers[render]});
     }
@@ -117,6 +136,7 @@ export function spriteLayers(prototype, state, layer, gap) {
     }
     if (source) add("body", source);
   }
+  attachments(prototype, railRow, gap);
   check(count, "Unsupported graphical definition");
 }
 

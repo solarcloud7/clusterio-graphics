@@ -42,3 +42,20 @@ test("a rotated signal selects the alignment and color separately from the stati
   assert.deepEqual(layers[1].region, {left: 4, top: 12, width: 2, height: 3});
   assert.equal([...coverageStates(signal)].length, 34);
 });
+
+test("whole sprites retain verified layers and identify unsupported attachments", () => {
+  const body = {render_layers: {}, north: {metals: sprite}};
+  for (const endings of [["rail_endings"], ["front_rail_endings", "back_rail_endings"]]) {
+    const pictures = {...body, ...Object.fromEntries(endings.map(key => [key, [sprite]]))};
+    const {layers, gaps} = plan({pictures, fence_pictures: {north: sprite}}, {direction: 0});
+    assert.deepEqual(layers.map(l => l.role), ["metals"]);
+    assert.deepEqual(gaps.map(g => g.role).sort(), [...endings, "fence_pictures"].sort());
+    for (const gap of gaps) assert.match(gap.reason, /Unsupported/);
+  }
+  const box = {pipe_covers: {north: sprite}, pipe_covers_frozen: {east: sprite}};
+  const {layers, gaps} = plan({animation: {layers: [sprite, {...sprite, draw_as_shadow: true}]},
+    fluid_boxes: [box, box]}, {});
+  assert.deepEqual(layers.map(l => l.role), ["body", "shadow"]);
+  assert.deepEqual(gaps.map(g => g.role), ["pipe_covers", "pipe_covers_frozen"]);
+  assert.deepEqual(plan({picture: sprite}, {}).gaps, []);
+});
