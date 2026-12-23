@@ -137,3 +137,11 @@ export async function signal(prototype: Record<string, unknown>) {
   return [alignment.alignmentOffset0, alignment.alignmentIndex0,
     selectSignal(table, {...placement, color: "blue"})?.["elevated-rail-screw"]];
 }
+
+import {machinePicture, type MachineOptions} from "@solarcloud7/clusterio-asset-library/machines";
+
+export function machine(prototype: Record<string, unknown>, options: MachineOptions) {
+  const {layers, gaps, bounds} = machinePicture(prototype, options);
+  if (!bounds || gaps.length) return gaps;
+  return layers.map(({filename, rect, x, y}) => ({filename, rect, x: x + bounds.anchorX, y: y + bounds.anchorY}));
+}

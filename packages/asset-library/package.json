@@ -26,6 +26,8 @@
     "images/layers.js",
     "index.d.ts",
     "index.js",
+    "machines/index.d.ts",
+    "machines/index.js",
     "offline/cache.js",
     "offline/definitions.js",
     "offline/exporter.js",
@@ -48,6 +50,7 @@
     ".": "./index.js",
     "./provider": "./provider.js",
     "./offline": "./offline/index.js",
+    "./machines": "./machines/index.js",
     "./rails": "./rails/index.js",
     "./rails/elevated": "./rails/elevated.js",
     "./rails/signals": "./rails/signals.js"

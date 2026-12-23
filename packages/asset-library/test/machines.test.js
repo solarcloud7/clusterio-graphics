@@ -1,0 +1,149 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
+
+const sprite = (id, options) => ({filename: id + ".png", width: 12, height: 16, scale: 0.5, ...options});
+const machine = graphics_set => ({name: "renamed", graphics_set});
+const working = animation => ({always_draw: true, animation});
+const names = result => result.layers.map(part => part.filename);
+
+test("directional body and recipe mask retain independent frame crops and a common origin", () => {
+  const body = machine({animation: {
+    north: sprite("north"),
+    east: {layers: [sprite("shadow", {draw_as_shadow: true}), sprite("shell", {shift: [0.5, -0.25]})]},
+  }, working_visualisations: [
+    {always_draw: true, east_position: {x: -0.5, y: 0.25}, apply_recipe_tint: "primary",
+      east_animation: sprite("fluid", {position: [2, 3], frame_count: 4, line_length: 2, tint_as_overlay: true})},
+    {animation: sprite("smoke")},
+  ]});
+  const result = machinePicture(body, {direction: 4, frame: 3});
+  assert.deepEqual(result.gaps, []);
+  assert.deepEqual(names(result), ["shell.png", "fluid.png"]);
+  assert.deepEqual(result.excluded.map(e => e.reason), ["shadow", "activity"]);
+  const [shell, mask] = result.layers;
+  assert.deepEqual([shell.frame, shell.x, shell.y, shell.width, shell.height], [0, 26, -24, 12, 16]);
+  assert.deepEqual(mask.rect, {x: 14, y: 19, width: 12, height: 16});
+  assert.equal(mask.recipeTint, "primary");
+  assert.equal(mask.tintAsOverlay, true);
+  assert.deepEqual([mask.x, mask.y], [-38, 8]);
+  assert.deepEqual(result.bounds, {width: 76, height: 48, anchorX: 38, anchorY: 24});
+  assert.deepEqual(names(machinePicture(body, {direction: 4, includeShadows: true})),
+    ["shadow.png", "shell.png", "fluid.png"]);
+  // A four-way animation falls back to north. An east-only visual is specific to east.
+  assert.deepEqual(names(machinePicture(body, {direction: 12})), ["north.png"]);
+});
+
+test("a state filter selects every matching structural part, independent of declaration order", () => {
+  const prototype = machine({idle_animation: sprite("base"), states: [{name: "rest"}, {name: "turn"}],
+    working_visualisations: [
+      {...working(sprite("turn", {filename: undefined, filenames: ["a.png", "b.png"],
+        lines_per_file: 2, line_length: 3, frame_count: 9})), draw_in_states: ["turn"]},
+      {...working(sprite("rest")), draw_in_states: ["rest"]},
+      {...working(sprite("lock")), draw_when_state_filter_matches: false, draw_in_states: ["turn"]},
+      working(sprite("rail")),
+    ]});
+  assert.deepEqual(names(machinePicture(prototype)), ["base.png", "rest.png", "lock.png", "rail.png"]);
+  const result = machinePicture(prototype, {state: "turn", frame: 7});
+  assert.deepEqual(result.gaps, []);
+  assert.deepEqual(names(result), ["base.png", "b.png", "rail.png"]);
+  assert.deepEqual(result.layers[1].rect, {x: 12, y: 0, width: 12, height: 16});
+  assert.equal(machinePicture(prototype, {state: "other"}).gaps[0].reason, "invalid-state");
+});
+
+test("drill machinery uses authored positions, first waypoint, stopped wheels and one-based sequence", () => {
+  const graphics = {animation: sprite("gantry"), shift_animation_waypoints: {south: [[0, -0.25], [0, 1]]},
+    shift_animation_waypoint_stop_duration: 8,
+    working_visualisations: [
+      {...working(sprite("track")), animated_shift: true, enabled_in_animated_shift_during_waypoint_stop: false},
+      {...working(sprite("carriage", {shift: [0.5, -1], line_length: 6,
+        frame_count: 18, frame_sequence: [18, 2]})), animated_shift: true, south_position: [-0.5, 0.125]},
+      {always_draw: true, north_animation: sprite("north-only")},
+      {always_draw: true, light: {size: 4}},
+    ]};
+  const pick = machinePicture(machine(graphics), {direction: 8});
+  assert.deepEqual(pick.gaps, []);
+  assert.deepEqual(names(pick), ["gantry.png", "carriage.png"]);
+  assert.deepEqual(pick.layers[1].shift, [0, -1.125]);
+  assert.deepEqual(pick.layers[1].rect, {x: 60, y: 32, width: 12, height: 16});
+  assert.equal(pick.layers[1].y, -80);
+  assert.deepEqual(pick.excluded.map(e => e.reason), ["transition", "direction", "light"]);
+  assert.equal(machinePicture(machine(graphics), {direction: 8, waypoint: 1}).layers[1].y, 0);
+  assert.equal(machinePicture(machine(graphics), {direction: 8, waypoint: 2}).gaps[0].reason, "invalid-waypoint");
+  const wet = machinePicture({...machine(graphics), wet_mining_graphics_set: {animation: sprite("wet")}}, {wet: true});
+  assert.deepEqual(names(wet), ["wet.png"]);
+});
+
+test("a structure keeps authored placement and order hints without any port or pipe geometry", () => {
+  const prototype = {...machine({structure: {layers: [sprite("casing"), sprite("glow", {draw_as_glow: true})]},
+    connections_graphics: [{pictures: sprite("port")}], working_light_pictures: sprite("lamp"),
+    working_visualisations: [{...working(sprite("under")), secondary_draw_order: -1, west_secondary_draw_order: -2}]}),
+    fluid_boxes: [{pipe_covers: {west: sprite("cover")}}]};
+  const result = machinePicture(prototype, {direction: 12, resolution: 1});
+  assert.deepEqual(result.gaps, []);
+  assert.deepEqual(names(result), ["casing.png", "under.png"]);
+  assert.equal(result.layers[1].secondaryDrawOrder, -2);
+  assert.deepEqual(result.bounds, {width: 6, height: 8, anchorX: 3, anchorY: 4});
+});
+
+test("a visual-only mod can reuse one generated sheet at the same shift with distinct cells", () => {
+  const pixels = [[1, 2, 3, 4], [5, 6, 7, 8]];
+  const cell = x => working({filename: "grid.png", size: [2, 2], x});
+  const prototype = machine({working_visualisations: [cell(2), cell(0)]});
+  const a = machinePicture(prototype);
+  assert.deepEqual(a.gaps, []);
+  assert.deepEqual(a, machinePicture({...prototype, name: "unrelated"}));
+  assert.deepEqual(a.layers.map(({rect: r}) => pixels.slice(r.y, r.y + r.height).map(row => row.slice(r.x, r.x + r.width))),
+    [[[3, 4], [7, 8]], [[1, 2], [5, 6]]]);
+});
+
+test("chosen animation, render layer and mask inputs remain separate from recipe and activity decisions", () => {
+  const set = {render_layer: "lower-object", idle_animation: sprite("idle"), animation: sprite("active"),
+    working_visualisations: [working(sprite("team", {flags: ["mask"], apply_runtime_tint: true})),
+      {always_draw: true, animation: sprite("lamp"), apply_tint: "status"}]};
+  assert.deepEqual(names(machinePicture(machine(set))), ["idle.png", "team.png", "lamp.png"]);
+  const active = machinePicture(machine(set), {active: true});
+  assert.deepEqual(names(active), ["active.png", "team.png", "lamp.png"]);
+  assert.equal(active.layers[0].renderLayer, "lower-object");
+  assert.equal(active.layers[1].runtimeTint, true);
+  assert.equal(active.layers[2].applyTint, "status");
+  const both = machinePicture(machine({...set, always_draw_idle_animation: true}), {active: true});
+  assert.deepEqual(names(both), ["idle.png", "active.png", "team.png", "lamp.png"]);
+});
+
+test("new graphics groups and mixed layouts cannot silently pass beside a valid body", () => {
+  const prototype = machine({structure: sprite("body"), extra_art: {layers: [sprite("part")]},
+    integration_patch: sprite("floor"), animation: {north: sprite("only"), layers: [sprite("other")]},
+    working_visualisations: [{...working(sprite("dynamic")), enabled_by_name: true},
+      {...working(sprite("ground")), mining_drill_scorch_mark: true}]});
+  const result = machinePicture(prototype);
+  assert.deepEqual(names(result), ["body.png"]);
+  assert.deepEqual(result.gaps.map(g => g.path).sort(), ["graphics_set.animation", "graphics_set.extra_art",
+    "graphics_set.working_visualisations[0]"]);
+  assert.deepEqual(result.excluded.map(e => e.reason).sort(), ["ground-effect", "ground-effect"]);
+});
+
+test("each unsupported structural layer is located and valid siblings survive without icon substitution", () => {
+  const prototype = {...machine({picture: [{render_layer: "higher-object-above", layers: [
+    sprite("ok"), {stripes: []}, sprite("rotated", {direction_count: 8}), sprite("opaque", {blend_mode: "additive"}),
+    sprite("bad", {shift: [NaN, 0]}), sprite("bad-sequence", {frame_sequence: [0]}), {}, null,
+  ]}], working_visualisations: [{always_draw: true, unknown: {}}]}), icon: "fallback.png"};
+  const result = machinePicture(prototype);
+  assert.deepEqual(names(result), ["ok.png"]);
+  assert.equal(result.layers[0].renderLayer, "higher-object-above");
+  assert.deepEqual(result.gaps.map(g => g.path), [
+    ...Array.from({length: 7}, (_, i) => "graphics_set.picture[0].layers[" + (i + 1) + "]"),
+    "graphics_set.working_visualisations[0]",
+  ]);
+  for (const value of [{icon: "fallback.png"}, machine({animation: {east: sprite("east")}}),
+    machine({animation: sprite("invalid", {width: 0})})]) {
+    const missing = machinePicture(value);
+    assert.ok(missing.gaps.length);
+    assert.deepEqual(missing.layers, []);
+    assert.equal(missing.bounds, null);
+  }
+  for (const options of [{direction: 1}, {resolution: 0}, {frame: -1}]) {
+    const bad = machinePicture(prototype, options);
+    assert.ok(bad.gaps.length);
+    assert.deepEqual(bad.layers, []);
+  }
+});

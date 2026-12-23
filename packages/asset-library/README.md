@@ -55,6 +55,57 @@ The optional controller plugin connects to the service. It no longer builds cata
 
 Original textures keep their full frame layout. Request dimensions or PNG bytes without decoding the image. Only `toRGBA()` inflates the texture, which can require hundreds of MiB for large sprites. The resolver accepts original PNGs up to 64 MiB, 16,384 pixels per side and 67,108,864 pixels total.
 
+## Machine bodies offline
+
+`@solarcloud7/clusterio-asset-library/machines` is a standalone ES module for
+Node and browsers. Pass a resolved machine prototype from the same pack as
+your textures. Selection reads no files, decodes no images and uses no entity
+names. It returns a drawing plan for one pose.
+
+```js
+import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
+
+const picture = machinePicture(prototype, {direction: 4, resolution: 2, frame: 0});
+for (const {path, reason} of picture.gaps) console.warn(path, reason);
+if (picture.bounds) {
+  const {anchorX, anchorY} = picture.bounds;
+  for (const part of picture.layers) {
+    const {filename, rect, x, y, width, height} = part;
+    // Queue the source crop and its destination inside a tightly packed sprite.
+    queueLayer(filename, rect, {x: anchorX + x, y: anchorY + y, width, height}, part);
+  }
+}
+```
+
+- `direction` is 0, 4, 8 or 12, starting at north. Four-way animations can
+  reuse north. A direction-specific working visual only applies on its side.
+- The selector reads structure, picture, base visualisation, base animation
+  and matching `always_draw` parts. A standalone top-level picture works
+  without a graphics set. `state` defaults to the first declared visual state.
+  `active: true` switches the base from idle to active where available and
+  respects `always_draw_idle_animation`. The caller chooses both inputs.
+- `frame` defaults to zero and stops at each layer's last sequence entry or
+  cell. Authored sequence values start at one. The returned frame is zero-based
+  across sheets and `rect` is local to the selected file. The caller controls
+  timing. Drills use a stopped `waypoint` (zero by default). Set `wet: true`
+  to request the wet graphics set explicitly.
+- `shift` combines authored positions in tiles. Output coordinates already
+  include scale and shift at `32 * resolution` pixels per tile (default 64).
+  For a world draw, add `x` and `y` directly to the entity centre. For a
+  packed image, use the bounds and anchor as above.
+- Layers retain source order and carry render layer, secondary draw order,
+  shadow and tint inputs. The application supplies runtime colours, recipe,
+  activity and connectivity, orders the draws and composites the crops.
+  Shadows are opt-in with `includeShadows: true`.
+
+`excluded` identifies parts outside the selected pose, such as lights,
+reflections, ground effects and transition-only visuals. Pipe covers and
+connections are outside the body. `gaps` identifies unsupported or malformed
+parts, including stripes, rotated sheets and unsupported effects. Usable
+siblings remain available. Bounds are null when no layer was selected.
+There is no icon fallback. Validate the crops against the actual sheets when
+loading the images.
+
 ## Ground rail bodies
 
 Use a direct service snapshot to build a static rail catalog. The first explicit
