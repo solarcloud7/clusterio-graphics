@@ -2,13 +2,13 @@
 
 [Architecture](README.md) · [Diagrams](diagrams.md)
 
-**Contain a failure to the dependencies it affects.** The first implementation could lose valid high-resolution artwork when an unrelated standard sheet was damaged. Recreating that failure with a single all-or-nothing pack status would defeat the redesign.
+A failed request can affect a single layer, a named assignment or the entire connection. The status and the result's gaps identify different parts of the problem. A missing shadow can leave the body usable.
 
 ## Know what remains usable
 
 ```mermaid
 flowchart TD
-    C[Clusterio mod management]
+    C[Controller mod archives]
     F[Factorio client installation]
     M[External mod archives]
 
@@ -20,7 +20,7 @@ flowchart TD
         V[Verify source contents]
         V --> S[Verified source inventory]
         S --> O[Original artwork]
-        S --> D[Resolved graphical definitions]
+        S -->|Selected pack| D[Resolved graphical definitions]
         O --> A[Asset access]
         D --> A
     end
@@ -33,36 +33,22 @@ flowchart TD
     style S fill:#176b4a,color:#fff
 ```
 
-Follow references from the failed input to the affected results. A failed verification is a reason to withhold that input. It is never a reason to substitute an unverified source with the same name.
+| Failure | Effect and response |
+|---|---|
+| Required name absent | Other assets remain available. Check the exact prototype, pack and declaration. Optional gaps do not block readiness. |
+| Pinned mod missing or damaged | Supply the matching ZIP. A controller can resupply a matching archive from its mod store. A repaired request can recover without changing the revision. |
+| Mounted installation changed or missing | Restore the registered files and restart discovery. An intentionally different build needs its own registration. |
+| Definition dump missing | A lookup that needs definitions can run the resolver again. Reads of a known original path or prepared digest can bypass the dump. |
+| Prepared image damaged | Repeat the asset request to regenerate it from verified inputs. A direct read of the damaged digest can fail. |
+| Controller unavailable | Direct clients can use retained service selections. The service cannot observe a newer controller default until reconciliation. |
+| Service unavailable | New service requests fail. The controller can retain a verified publication through a temporary outage if its inputs are unchanged. Retention does not supply missing bytes. |
 
-| Failure | What callers can still use | What the service or operator does |
-|---|---|---|
-| Required name absent from effective definitions | Other assets, including optional ones | Report the missing name and revision. Check the pack selection and declaration |
-| Original archive at the import location changes | All revisions whose retained copies still verify | Reject a mismatch against the old pin. Import a deliberate change separately |
-| A required shadow is damaged and no verified copy remains | The signal body, light, and unrelated icons | Identify the layer and missing original. Reacquire the exact source and verify it |
-| A prepared result is damaged | Other results and verified originals | Discard the invalid result and rebuild the requested operation from those inputs |
-| Factorio rejects settings or loads an unexpected mod set | Already verified revisions | Reject the run. Report the failed input and retry only with matching inputs |
-| Acquisition or definition worker goes offline | First use and repeat use for resolved, covered revisions | Wait for a compatible worker for missing sources or new definition runs |
-| Image preparation is unavailable | Verified originals and independently usable prepared results | Report unfinished work. Retry missing preparation when capacity returns |
-| Controller disconnects | Known revisions via the independent service | Label the last confirmed selection and reconcile missed changes on reconnect |
-| Application loses contact with the service | Local verified results whose mapping to the pinned revision is known | Report other requests as unavailable. Recheck freshness before claiming a current selection |
+## Status and recovery
 
-If the library cannot establish an asset's relationship to the requested revision, a cached image with a familiar name proves nothing. Where a required dependency is lost, reflect the gap in readiness. An optional gap remains visible without blocking the pack.
-
-## A useful failure report
-
-For a partial rail signal, identify the revision, requested entity and state, each verified layer, and the specific failure. For example, “Pack B · elevated eastbound green signal · body and light available · required shadow failed source verification.” Explain which required declaration is affected. The caller can choose a preview, a label, or a delayed export.
-
-When the exact shadow is restored, recheck the affected mapping and coverage. If the restored inputs and existing preparation verify, reuse that work. Restoring a file should not force a new render of every rail or icon.
+The [dashboard](../clusterio.md#dashboard-access) shows saved observations, including missing clients, pack resolution and per-application coverage. Direct [status and repair commands](../service.md#retention-and-repair) cover the selected inputs. The controller's synchronization state and the available publication's coverage can differ. See [controller recovery](../clusterio.md#status-and-recovery) for withdrawal conditions.
 
 ## Administrator cleanup
 
-There are three separate operations. Releasing scratch files ends a job. Discarding a derived cache trades future processing for space. Removing retained originals is an explicit administrative decision that can remove the ability to reproduce a revision.
+Removing an assignment or disconnecting an application does not delete originals. The [cleanup command](../../packages/service/src/storage/cleanup.js) requires exclusive local access. Its preview lists blocking selections and saved revisions, shared objects and exclusive bytes. Every saved revision protects its inputs, including former defaults.
 
-Before permanent removal, identify affected manifests, retained revisions, active workers and renders, and any shared objects still required elsewhere. An unused pack association is insufficient evidence that its bytes are unused. Preserve shared objects and live jobs. A cleanup should explain which future combinations will require reacquisition. The exact preview, authorization, and recovery procedure is an [open operational decision](b-open-decisions.md).
-
----
-
-Discussion records 03, 08, 13–16, 18–23, 25–28. See the [source note](README.md#how-to-read-these-chapters).
-
-[← Revision changes and active work](10-revisions.md) · [Architecture](README.md) · [Acceptance criteria and evidence →](12-acceptance.md)
+Only an explicit `--apply` can remove an unreferenced source. Cleanup removes its associations, local view, exclusive stored objects and manifest. An administrator-managed client directory remains outside the store. There is no automatic expiry or forced retirement of a revision.

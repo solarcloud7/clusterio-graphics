@@ -2,17 +2,9 @@
 
 [Architecture](README.md) · [Diagrams](diagrams.md)
 
-**Readiness describes coverage. Availability describes what a caller can use right now.** A missing shadow should never make an unrelated iron plate disappear. A ready pack should be able to satisfy a first request even with the acquisition host offline.
+A pack can be ready with an empty image cache. Readiness answers whether the service can locate the declared inputs for the states it understands. It cannot guarantee that a later decode will succeed or that an application can draw a complete scene.
 
-## Three decisions at different times
-
-| Decision | Trigger | Scope |
-|---|---|---|
-| What to acquire | A new source enters the library | All original files, including artwork no installed application asks for |
-| What must be usable | A pack revision or an application's declared requirements change | The combined required families and names of installed applications for that revision |
-| What to process | An application requests an image | Only the work needed for the requested representation that has not already been done |
-
-The distinction prevents two expensive mistakes. Acquiring only today's required images sends tomorrow's application back to the build host. Rendering everything during import spends time on states nobody may ever request.
+## Acquisition, coverage and preparation
 
 ```mermaid
 flowchart TD
@@ -26,9 +18,9 @@ flowchart TD
         D[Effective pack definitions]
         O --> S[Resolve requested asset]
         D --> S
-        S --> P[Prepare and reuse layers]
+        S -->|On request| P[Prepare and reuse layers]
         P --> I[Compose Factorio icons]
-        S --> R[Determine availability and readiness]
+        S -->|Check definitions and files| R[Determine availability and readiness]
 
         O --> A[Shared asset access]
         S --> A
@@ -42,32 +34,27 @@ flowchart TD
     A --> F[Factograph]
 ```
 
-## Work out coverage
+- **Acquisition** retains a complete verified source tree even when no application has declared a need.
+- **Coverage** expands each applicable declaration against the resolved prototypes and checks the selected regions and originals. A client can declare a family, a name, a particular state or a PNG path. A required name with no match or an empty required family produces a gap.
+- **Preparation** begins when a caller requests an image, layers or a visual digest. Discovery and coverage do no image processing.
 
-An application can declare a whole category or family, such as item icons or rail signals, and individual assets. It can distinguish required from optional artwork. Resolve family membership against the effective pack so a new mod can contribute a member without an application update.
+## What status means
 
-Combine overlapping declarations. A requirement from one application still counts if another treats the same image as optional. Keep enough information to explain who is affected by a gap.
+| Status | Meaning |
+|---|---|
+| `unselected` | The name has no assignment. |
+| `acquiring` | A required installation or archive is missing. |
+| `resolving` | The service is establishing the revision. |
+| `available` | The selection pointer has a revision. Request status for its coverage. |
+| `resolved` | Definitions are available and no needs have been checked. Coverage is `untested`. |
+| `ready` | At least one need was checked and no required gaps remain. Optional gaps can still be present. |
+| `incomplete` | Required gaps remain. Other verified layers are available. |
+| `failed` | Resolution failed. The status includes a reason. |
 
-For a required asset, the service must be able to resolve its supported states to verified original files and provide the requested representation. A name in a definition dump alone is insufficient. A prepared PNG need not exist yet. If the library cannot establish coverage, it should report that uncertainty.
-
-| Situation | Effect on readiness | What the application receives |
-|---|---|---|
-| All required inputs verified, no requests yet | Ready | First use can prepare a layer |
-| An optional decoration is absent | Stays ready if all requirements are met | Explicit absence alongside usable results |
-| A required named item does not exist in this revision | Incomplete | The missing name and the revision searched |
-| The signal body is verified but a required shadow is damaged | Incomplete | The body, its placement, and the damaged shadow's identity |
-| A required source is still being acquired | Incomplete | Verified assets immediately, with the pending dependency identified |
+The [coverage calculation](../../packages/service/src/assets/library.js) counts shared outputs once overall and once for each application that requests them. It records known preparation failures. A later successful request can clear a failure. A selector that omits an attachment cannot report its absence in coverage. See [graphical coverage](07-asset-selection.md#graphical-coverage).
 
 ## When a new renderer connects
 
-Suppose Chat Relay requires item icons and Atlas adds rail signals. Recheck coverage using the retained inventory and definitions. If the signal was already acquired and is understood, it can be served on first use. If a file is damaged or a graphical definition is unsupported, report the specific gap. The icon service remains usable.
+A connection alone changes nothing. [Register a declaration](../service.md#declare-installed-applications) for the relevant selections. The service persists it and rechecks affected revisions. A renderer can request a verified signal body even if a missing shadow makes the pack incomplete. It decides whether to draw the partial result. Disconnecting leaves the declaration installed.
 
-The interactive diagram's **New app** scenario shows a pending source. That is an incomplete acquisition or recovery case. A normal completed import already acquired the pack's originals regardless of which applications were installed.
-
-How applications register, amend, or retire declarations is an [open interface question](b-open-decisions.md). A temporary network failure should be distinguishable from an administrator removing an application.
-
----
-
-Discussion records 06–16, 18, 20, 23. See the [source note](README.md#how-to-read-these-chapters).
-
-[← Ownership and service boundaries](02-service-boundaries.md) · [Architecture](README.md) · [Source acquisition and verification →](04-source-acquisition.md)
+A direct status request checks current coverage. The [dashboard](../clusterio.md#dashboard-access) reads saved observations, so a refresh does not walk the pack or start a Factorio run.

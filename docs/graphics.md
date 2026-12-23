@@ -2,7 +2,7 @@
 
 [Consumer guides](consumers/README.md) · [Configure the controller](clusterio.md) · [Build offline](../README.md#export-an-entire-mod-pack)
 
-Open the [interactive asset lifecycle diagram](asset-library-lifecycle.html) in a browser from a local checkout. Its six scenarios show the intended division of responsibility between Clusterio, the Asset Library and consuming applications. The [service and client diagrams](service-architecture.md) show how the plugin fits into the service deployment. This guide describes the current implementation.
+The [controller and service diagram](images/build-host.svg) shows how the plugin synchronizes the default pack. Follow the [interactive lifecycle](asset-library-lifecycle.html) through six scenarios, or compare the [two ways to reach the service](architecture/02-service-boundaries.md#two-ways-to-reach-the-service).
 
 ## Doesn't Clusterio already export icons?
 
@@ -10,7 +10,7 @@ Clusterio can produce a 32 px sheet for its own views. Choosing a new default pa
 
 ![Icon sizes for an item, a planet and an achievement](images/export-comparison.svg)
 
-[Chat Relay](consumers/chat-relay.md) requests its Factorio icons from the library. If a suitable publication or image is missing, the event still has text.
+The [Chat Relay contract](consumers/chat-relay.md) calls for library icons when available and a text fallback when a publication or image is missing.
 
 ## Does the plugin change the standard export?
 
@@ -43,4 +43,4 @@ The service applies the limit while it plans the icon, so a capped icon reuses t
 | Technology, achievement | 128 px | A research or achievement notification |
 | Space location, including planet | 128 px | Prefer starmap artwork, fall back to the ordinary icon |
 
-Both paths enforce these [size caps](../packages/asset-library/reader/internal.js) automatically and produce the same pixels, so a visual digest approved with one stays valid with the other. Completed icons are 8-bit RGBA. Original requests keep the source's depth. Use the returned dimensions. An icon represents one square image. [Original textures](consumers/atlas.md) preserve the frames a renderer needs.
+Both paths enforce these [size caps](../packages/asset-library/reader/internal.js) automatically. Approval can carry over when the visible pixels and dimensions match. Completed icons are 8-bit RGBA. Original requests keep the source's depth. Use the returned dimensions. An icon represents one square image. [Original textures](consumers/atlas.md) preserve the frames a renderer needs.

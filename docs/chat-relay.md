@@ -8,7 +8,9 @@ Chat Relay’s `lib/graphics.ts` and [provider fixture](#shared-synthetic-fixtur
 
 The [controller plugin](clusterio.md) follows the default pack. The [independent service](service.md) verifies retained files, resolves the definitions and prepares artwork on request. Clusterio's standard export is outside this path.
 
-The client and plugin in this workspace support the existing synchronous controller guard. Direct service snapshots support long reads and require an asynchronous freshness check before a current-selection action. See the [service examples](consumers/service.md#chat-relay) and the [two separate acceptance questions](architecture/12-acceptance.md#two-questions-with-different-evidence). Only paired testing can establish actual coverage across the bot.
+The client and plugin in this workspace support the existing synchronous controller guard. Direct service snapshots support long reads and require an asynchronous freshness check before a current-selection action. See the [service examples](consumers/service.md#chat-relay) and [snapshot guards](architecture/10-revisions.md#before-an-external-action).
+
+The provider contract covers the calls routed through it. Whether every Chat Relay view uses those calls depends on the bot. Separately, a manual Clusterio export or a consumer crop can repeat [work outside the service](architecture/08-processing.md#where-work-can-repeat).
 
 ## Controller contract
 
@@ -26,7 +28,7 @@ export async function review(pack) {
 
 | Step | Check |
 | --- | --- |
-| Inventory | A batch returns one row per unambiguous category name with its concrete type, selected source and visual digest. The service caches the visible digest by image identity. Use `listIcons` for discovery without preparing every result. |
+| Inventory | The inventory includes unambiguous names with a concrete type, selected source and available visual digest. The service caches the visible digest by image identity. Use `listIcons` for discovery without preparing every result. |
 | Preview | Read the exact row with `await snapshot.getIcon({type, name, source})`. Use `await image.toRGBA()` to composite a quality badge from the same snapshot. |
 | Approval | Compare the reviewed identity to a new snapshot, verify the selected pixels and any overlay, then call `snapshot.assertCurrent()` immediately before the write. Drop stale work. |
 | Refresh | An identical visual digest can preserve an existing verified mapping across repacks. New or altered artwork needs review. Refreshing alone makes no Discord changes. |
@@ -45,7 +47,7 @@ git diff -- test/fixtures/chat-relay-v1.json
 pnpm test
 ```
 
-The paired Chat Relay checkout runs `test/lib/graphicsContract.test.ts` against the adjacent Asset Library package during development. From its repository root, run the focused test with Node 24.
+The paired Chat Relay integration uses `test/lib/graphicsContract.test.ts` against the adjacent Asset Library package during development. From its repository root, run the focused test with Node 24.
 
 ```sh
 pnpm install --frozen-lockfile

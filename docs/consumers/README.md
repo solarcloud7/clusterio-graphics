@@ -4,9 +4,9 @@ Start with the image your application needs. A gateway button needs one planet i
 
 [What Clusterio already provides](../graphics.md) · [Why a separate plugin?](../graphics.md#why-keep-this-separate-from-clusterio) · [Client data requirements](../graphics.md#do-i-need-a-game-client-instead-of-the-server) · [Add a consumer](integrating.md)
 
-## New service integrations
+## Service integrations
 
-[Use one service client](service.md) for named icons, native originals and prepared layers. A renderer supplies the scene state. The service selects frames, reports missing layers and shares the pixel work. The examples below describe the existing offline and controller interfaces during migration.
+[Use one service client](service.md) for named icons, native originals and prepared layers. A renderer supplies the scene state. The service selects frames, reports missing layers and shares the pixel work. The examples below also cover the offline and controller interfaces.
 
 ## Which path fits?
 
@@ -28,7 +28,7 @@ The examples measure the encoded PNG returned by `toPNG()`. The same 64 × 64 ic
 | [Factograph](blueprints.md#factograph-native-rails) | Native rail renderer | Original PNGs from installed game modules | Sprite rectangles, variations, layer order, caching and source hashes |
 | [Surface Export](surface-export.md) | Example controller and web view | A pack-specific planet icon | Destination selection, authorization and display size |
 
-Chat Relay, Atlas’s inventory branch and Factograph’s native rail runtime use the [published package](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library). The [cover icon](blueprints.md#draw-the-cover) and Surface Export examples show how to build additional consumers. [Check the candidate](../../README.md#verify-a-candidate) before changing a shared behavior.
+The [published package](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library) supplies the readers used in these examples. The [cover icon](blueprints.md#draw-the-cover) and Surface Export guides show how to integrate other consumers.
 
 ## What changes when a mod moves an icon?
 
@@ -45,7 +45,7 @@ Suppose a mod moves its iron plate artwork into a different file while preservin
 | Parse built-in paths and search versioned ZIPs | `openSources` reads only the configured roots | The same prototype filename works with extracted files or archives. |
 | Interpret layered icons and crop mip strips | `AssetLibrary.buildFromGame` composes each distinct render once | A dashboard and a bot can start with the same pixels. |
 | Track sheet positions in application data | The reader resolves names and checks the index and sheets | Repacking can move an icon without breaking a saved name. |
-| Decode every PNG to detect changes | `getInventory` returns names and visual digests in a batch | Reviewers can inspect changed images without encoding the entire pack. |
+| Decode every PNG to detect changes | `getInventory` requests visual digests for all eligible icons | The service reuses saved digests. Use `listIcons` for discovery without preparing pixels. |
 | Handle a changed pack during an async request | The controller revokes stale readers | A consumer can drop late results and keep the localized label. |
 
 For a minimal integration, [read an icon from a generated fixture](integrating.md#try-a-lookup-without-factorio). For a cluster, [configure the controller integration](../clusterio.md#setup).
