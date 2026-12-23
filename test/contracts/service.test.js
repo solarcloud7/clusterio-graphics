@@ -130,10 +130,12 @@ test("rail profiles are explicit, revision pinned, measured once, and usable aft
     assert.match(groundColumns(profile, {...at, direction: 2}).reason, /outside/i);
     assert.match(groundColumns(profile, {...at, direction: 6}).reason, /sheet/i);
   }
-  const absent = await (await select(0)).railProfile();
+  const invalid = await select(0);
+  const absent = await invalid.railProfile();
   assert.equal(absent.rows.length, 0);
   assert.equal(absent.captureDigest, undefined);
   assert.match(groundColumns(absent, at).reason, /evidence/i);
+  assert.deepEqual(await invalid.railProfile(), absent);
   assert.deepEqual(f.runs.sort(), [0, 34, 46]);
   assert.equal(service.stats().processing.decodes, 0);
   assert.equal(service.stats().processing.encodes, 0);

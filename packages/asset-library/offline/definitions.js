@@ -288,7 +288,9 @@ async function readOrDump(output, request, settings, timeoutMs, run) {
   } catch (error) {
     if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
   }
-  const {runtime, bytes, prototypes} = await execute(request, settings, timeoutMs, run);
+  // A service queues only a cache miss. Start workspace checks and timing after the wait.
+  const dump = () => execute(request, settings, timeoutMs, run);
+  const {runtime, bytes, prototypes} = await (request.schedule ? request.schedule(dump) : dump());
   const definitionIdentity = {...inputs, inputKey, ...runtime, dumpSha256: sha(bytes)};
   await mkdir(output, {recursive: true});
   await publish(dumpPath, bytes);

@@ -257,21 +257,35 @@ test("unavailable repair input leaves other icons and the partial selection avai
 
 test("a late completion cannot undo a newer controller default or publish stale pixels", async t => {
   const started = Promise.withResolvers(), release = Promise.withResolvers();
-  let first = true;
+  let runs = 0;
   const {service, packs, choose, wait, provider} = await environment(t, async (...args) => {
-    if (first) { first = false; started.resolve(); await release.promise; }
+    if (++runs === 2) { started.resolve(); await release.promise; }
     await simulateFactorio(...args);
   });
-  await started.promise;
+  // Return to a cached pack while the other pack still holds the only Factorio slot.
+  await wait(1);
+  const original = provider.catalog(1);
+  const {fetch} = globalThis;
+  const replies = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const response = await fetch(url, options);
+    if (options.method === "POST") replies.push(response.status);
+    return response;
+  });
   try {
     packs.get(2).settings.startup.set("option", {value: true});
     await choose(2);
-    await wait(2);
+    await started.promise;
+    await choose(1);
+    await wait(1);
   } finally { release.resolve(); }
-  await t.waitFor(() => assert.equal(service.stats().definitions.runs, 2));
-  assert.equal(service.pointer("clusterio.default").packId, 2);
-  assert.equal(provider.catalog(1), undefined);
-  assert.equal(provider.catalog(2).revision, service.pointer("clusterio.default").revision);
+  await t.waitFor(() => assert.deepEqual(replies, [200, 409]));
+  assert.equal(service.stats().definitions.runs, 2);
+  assert.equal(service.pointer("clusterio.default").packId, 1);
+  assert.equal(provider.catalog(2), undefined);
+  assert.equal(provider.catalog(1).revision, original.revision);
+  assert.equal(provider.catalog(1).revision, service.pointer("clusterio.default").revision);
+  assert.notEqual(provider.catalog(1).fingerprint, original.fingerprint);
 });
 
 test("an archive changed in the controller store fails its pin and can be supplied after repair", async t => {

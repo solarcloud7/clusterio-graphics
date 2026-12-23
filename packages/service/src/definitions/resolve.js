@@ -1,6 +1,6 @@
 import {join} from "node:path";
 import {categories, resolveVerified} from "@solarcloud7/clusterio-asset-library/offline";
-import {once} from "../concurrency.js";
+import {limitConcurrency, once} from "../concurrency.js";
 import {count} from "../work.js";
 import {check, digest, identity, isDigest, readRecord, writeRecord} from "../storage/store.js";
 import {views} from "./views.js";
@@ -15,6 +15,8 @@ function sourceRoots(game, mods, enabled) {
 }
 
 export function definitions(store, sources, {run, timeoutMs} = {}) {
+  // One resolver per service. Dumps and measurements share the same process limit.
+  const schedule = limitConcurrency(1);
   const stats = {runs: 0, hits: 0, joined: 0, workspaces: 0, links: 0, privateCopies: 0};
   const materializer = views(store, stats, sources.registry);
   const pending = new Map(), recent = new Map();
@@ -36,7 +38,7 @@ export function definitions(store, sources, {run, timeoutMs} = {}) {
         const defines = categories(await store.read(api), game.game);
         const names = new Set(enabled.map(mod => mod.name));
         const manifest = [...new Set([...game.builtins, ...names])].map(name => ({name, enabled: names.has(name)}));
-        const request = {inputs, inputKey, defines, manifest, requireFull: true, privateHome: game.external,
+        const request = {inputs, inputKey, defines, manifest, schedule, requireFull: true, privateHome: game.external,
           measured: ms => { attempt.runMs = ms; }, prepare: async dir => {
           const paths = await materializer.prepare(game, mods, dir);
           stats.runs++;
@@ -84,8 +86,17 @@ export function definitions(store, sources, {run, timeoutMs} = {}) {
   // Explicit local diagnostics use the already resolved inputs. This never
   // crosses the HTTP boundary, which exposes no executable or storage paths.
   async function withInputs(revision, use) {
-    const pack = await open(revision);
-    const record = await readRecord(file(revision), revision);
+    return useInputs(await open(revision), use);
+  }
+
+  function withMeasurementInputs(pack, use) {
+    // The caller has already opened the revision. Never wait for a dump inside
+    // the slot, and verify the installation only after earlier jobs finish.
+    return schedule(() => useInputs(pack, use));
+  }
+
+  async function useInputs(pack, use) {
+    const record = await readRecord(file(pack.revision), pack.revision);
     const game = pack.roots.get("core").source;
     check(game.platform === process.platform && game.arch === process.arch, "No compatible diagnostic worker");
     const install = await materializer.view(game);
@@ -103,5 +114,5 @@ export function definitions(store, sources, {run, timeoutMs} = {}) {
       definitions: {definitionIdentity, prototypes, defines, dumpPath}, attachMods: dir => materializer.attach(mods, dir)});
   }
 
-  return {resolve, open, stats, withInputs};
+  return {resolve, open, stats, withInputs, withMeasurementInputs};
 }

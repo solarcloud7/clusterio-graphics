@@ -59,20 +59,28 @@ async function capture(pack, inputs, script, {run, timeoutMs}) {
 // Only explicit profile reads enter here. Retain the observation independently of
 // any selector version. A retry after failure must start with a clean workspace.
 export function railMeasurements(store, resolver, options) {
-  const pending = new Map();
+  const pending = new Map(), failed = new Set();
+  const gap = Object.freeze({reason: "Missing or contradictory rail ID evidence"});
+  function coolDown(revision) {
+    failed.add(revision);
+    setTimeout(() => failed.delete(revision), 60_000).unref();
+  }
   return pack => once(pending, pack.revision, async () => {
-    const file = join(store.root, method, pack.revision + ".json");
+    const {revision} = pack;
+    if (failed.has(revision)) return gap;
+    const file = join(store.root, method, revision + ".json");
     try {
       const script = await readFile(new URL("./rail-ids.lua", import.meta.url));
       const saved = await readRecord(file);
       if (saved) return verify(pack, saved, script);
-      const record = await resolver.withInputs(pack.revision, inputs => capture(pack, inputs, script, options));
+      const record = await resolver.withMeasurementInputs(pack, inputs => capture(pack, inputs, script, options));
       const result = verify(pack, record, script);
       await writeRecord(file, record);
       return result;
     } catch {
-      // Neither game logs nor local paths may cross the service boundary.
-      return {reason: "Missing or contradictory rail ID evidence"};
+      // Only an explicit request can retry. Never persist a failure or expose game logs.
+      coolDown(revision);
+      return gap;
     }
   });
 }
