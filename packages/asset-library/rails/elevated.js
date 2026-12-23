@@ -190,9 +190,14 @@ function settled(type, d, connected, has) {
   return sides;
 }
 
+function singleFrame(strip) {
+  return Array.isArray(strip) && strip.length === 1 && strip[0] != null;
+}
+
 export function selectDeck(state, type, d, connected, has) {
   const parts = fenceSections(type, d, connected, has);
-  if (!parts) return;
+  if (!parts || !Array.isArray(state?.layers) || state.layers.length !== 4) return;
+  for (const layer of state.layers) if (!singleFrame(layer)) return;
   const a = type === curveA, b = type === curveB;
   const normal = [], near = [];
   for (const side of (a || b) && (d === 4 || d === 14) ? [1, 0] : [0, 1]) {
@@ -201,8 +206,8 @@ export function selectDeck(state, type, d, connected, has) {
     const separate = reverse || a && d === 4 && parts[side].every(part => part === "body");
     const delayed = [];
     for (const [i, part] of parts[side].entries()) {
-      const pair = state.sides[side][i][part];
-      if (pair?.length !== 2 || pair.some(strip => strip?.length !== 1 || strip[0] == null)) return;
+      const pair = state.sides?.[side]?.[i]?.[part];
+      if (!Array.isArray(pair) || pair.length !== 2 || !singleFrame(pair[0]) || !singleFrame(pair[1])) return;
       const [[lower], [upper]] = pair;
       const front = b && (side === 1 ? d === 2 && i === 1 : (d === 8 && i === 0) || (d === 10 && i === 1));
       if (reverse && i === 1) normal.splice(normal.length - 1, 0, lower);

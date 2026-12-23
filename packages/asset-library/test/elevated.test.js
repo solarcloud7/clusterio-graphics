@@ -50,6 +50,19 @@ test("renamed curved deck takes two spatial columns and interleaves its upper st
   assert.throws(() => deckPictures(type, 2, prototype, frame), /segments/);
 });
 
+test("incomplete saved decks decline selection, including missing segments and sparse pairs", () => {
+  const part = {body: [[0], [1]]};
+  const state = {layers: [[0], [1], [2], [3]], sides: [[part], [part]]};
+  const draw = table => selectDeck(table, straight, 0, [true, true], clear);
+  assert.deepEqual(draw(state).fence, [0, 0]);
+  for (const sides of [undefined, [], [null], [[]], [[{}]], [[{body: new Array(2)}]], [[{body: ["a", "b"]}]]]) {
+    assert.equal(draw({...state, sides}), undefined);
+  }
+  for (const layers of [undefined, [], new Array(4), [[0], [1], [], [3]]]) {
+    assert.equal(draw({...state, layers}), undefined);
+  }
+});
+
 test("ramp cuts, uphill seam, endpoints and passes around trains", async () => {
   const side = id => ({ends: [1, 2, 3, 4].map(n => ({east: {id: id + n}}))});
   const prototype = {name: "incline", fence_pictures: {side_A: side("A"), side_B: side("B")},
