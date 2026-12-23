@@ -82,6 +82,8 @@ try {
   assert.equal((await bundle.get("./package.json")).version, versions.get("@solarcloud7/clusterio-graphics"));
 
   const tests = ["packages/asset-library/test/machines.test.js",
+    "packages/asset-library/test/machines-assemblies.test.js", "packages/asset-library/test/machines-direct.test.js",
+    "packages/asset-library/test/machines-extras.test.js", "packages/asset-library/test/machines-special.test.js",
     "packages/asset-library/test/signals.test.js", "packages/asset-library/test/elevated.test.js",
     "packages/asset-library/test/rails.test.js", "packages/service/test/rail-profile.test.js",
     "test/connection.test.js", "test/cache.test.js", "test/capture.test.js", "test/definitions.test.js", "test/chat-relay.test.js",

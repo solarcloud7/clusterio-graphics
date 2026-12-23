@@ -11,6 +11,10 @@ export interface MachineOptions {
   /** Zero-based stopped drill waypoint. */
   waypoint?: number;
   wet?: boolean;
+  /** Request the authored flipped graphics set. Never reflects pixels. */
+  flipped?: boolean;
+  /** Names of optional working visuals enabled by the application. */
+  enabledVisuals?: readonly string[];
   includeShadows?: boolean;
 }
 

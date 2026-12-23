@@ -7,6 +7,62 @@ const machine = graphics_set => ({name: "renamed", graphics_set});
 const working = animation => ({always_draw: true, animation});
 const names = result => result.layers.map(part => part.filename);
 
+test("named visuals are optional until an application selects them", () => {
+  const prototype = machine({animation: sprite("main"), working_visualisations: [
+    {...working(sprite("option")), enabled_by_name: true, name: "custom"},
+  ]});
+  assert.deepEqual(machinePicture(prototype).excluded,
+    [{path: "graphics_set.working_visualisations[0]", reason: "named-visual"}]);
+  assert.deepEqual(names(machinePicture(prototype, {enabledVisuals: ["custom"]})), ["main.png", "option.png"]);
+});
+
+test("a sequence spans stripe rectangles and reports a missing physical cell", () => {
+  const body = machine({animation: {size: [8, 10], frame_count: 5, frame_sequence: [4, 1, 5],
+    stripes: [{filename: "a.png", width_in_frames: 2, height_in_frames: 1},
+      {filename: "b.png", width_in_frames: 1, height_in_frames: 2, x: 3, y: 2}]}});
+  const first = machinePicture(body).layers[0];
+  assert.equal(first.filename, "b.png");
+  assert.deepEqual(first.rect, {x: 3, y: 12, width: 8, height: 10});
+  assert.equal(machinePicture(body, {frame: 1}).layers[0].filename, "a.png");
+  assert.equal(machinePicture(body, {frame: 2}).gaps[0].reason, "invalid-stripes");
+});
+
+test("a successful body cannot hide a separate assembly or unfamiliar prototype artwork", () => {
+  const prototype = {...machine({animation: sprite("body")}), crane: {unknown: sprite("arm")},
+    base_day_sprite: sprite("platform"), other_art: [{detail: sprite("extra")}],
+    water_reflection: {pictures: sprite("water")}, working_sound: {sound: {filename: "running.ogg"}}};
+  const result = machinePicture(prototype);
+  const paths = [...result.layers, ...result.excluded, ...result.gaps].map(part => part.path);
+  for (const field of ["crane", "base_day_sprite", "other_art", "water_reflection"]) {
+    assert.ok(paths.some(p => p === field || p.startsWith(field + ".")), field);
+  }
+  assert.ok(result.gaps.some(g => g.path === "other_art"));
+  assert.ok(!paths.some(p => p.startsWith("working_sound")));
+  assert.ok(names(result).includes("body.png"));
+});
+
+test("an unsupported direct field is visible even without a graphics set", () => {
+  const result = machinePicture({picture: sprite("body"), extra_layer_picture: sprite("unknown")});
+  assert.deepEqual(names(result), ["body.png"]);
+  assert.deepEqual(result.gaps, [{path: "extra_layer_picture", reason: "unsupported-artwork"}]);
+  assert.ok(machinePicture({unknown: sprite("other")}).gaps.some(g => g.path === "unknown"));
+});
+
+test("flipped artwork is explicitly selected and never invented by reversing a regular sprite", () => {
+  const prototype = {...machine({animation: sprite("regular")}),
+    graphics_set_flipped: {animation: {west: sprite("reverse", {shift: [-1, 0]})}}};
+  assert.deepEqual(machinePicture(prototype).excluded, [{path: "graphics_set_flipped", reason: "orientation"}]);
+  const result = machinePicture(prototype, {direction: 12, flipped: true});
+  assert.deepEqual(names(result), ["reverse.png"]);
+  assert.deepEqual(result.layers[0].shift, [-1, 0]);
+  assert.deepEqual(result.excluded, [{path: "graphics_set", reason: "orientation"}]);
+  for (const options of [{wet: true, flipped: true}, {flipped: true}]) {
+    const missing = machinePicture(machine({animation: sprite("ordinary")}), options);
+    assert.deepEqual(missing.layers, []);
+    assert.equal(missing.gaps[0].reason, "missing-graphics");
+  }
+});
+
 test("directional body and recipe mask retain independent frame crops and a common origin", () => {
   const body = machine({animation: {
     north: sprite("north"),

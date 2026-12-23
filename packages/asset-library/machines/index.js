@@ -1,4 +1,9 @@
 // Static structural pictures from one resolved prototype. No image reads or scene state.
+import {extras} from "./extras.js";
+import {direct} from "./direct.js";
+import {special} from "./special.js";
+import {assemblies} from "./assemblies.js";
+
 const sides = ["north", "east", "south", "west"];
 const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const natural = value => Number.isSafeInteger(value) && value >= 0;
@@ -10,12 +15,43 @@ const present = (obj, key) => Object.hasOwn(obj, key);
 const parts = ["structure", "picture", "base_visualisation"];
 const fields = new Set([...parts, "animation", "idle_animation", "working_visualisations",
   "states", "status_colors", "default_recipe_tint", "recipe_not_set_tint", "default_fuel_glow_color",
-  "shift_animation_waypoints", "direction_to_connections_graphics"]);
+  "shift_animation_waypoints", "direction_to_connections_graphics", "no_modules_tint", "glow_color", "flame_position"]);
 const outsideBody = new Map([
   ["integration_patch", "ground-effect"], ["water_reflection", "reflection"], ["frozen_patch", "frozen"],
   ["working_light_pictures", "light"], ["light", "light"], ["fusion_effect_uv_map", "activity"],
   ["connections_graphics", "connections"],
 ]);
+const indirect = new Map([
+  ["icon", "icon"], ["icons", "icon"], ["water_reflection", "reflection"],
+  ["radius_visualisation_picture", "interface"], ["placeable_position_visualization", "interface"],
+  ["circuit_connector", "connections"], ["circuit_connector_flipped", "connections"],
+  ["fluid_box", "connections"], ["input_fluid_box", "connections"], ["output_fluid_box", "connections"],
+  ["fluid_boxes", "connections"], ["integration_patch", "ground-effect"], ["frozen_patch", "frozen"],
+]);
+
+// Discover art even in new prototype wrappers. Sound definitions also use "filename".
+function hasArt(value) {
+  if (typeof value === "string") return /\.(png|dds|webp|jpe?g|bmp|tga)$/i.test(value);
+  if (!value || typeof value !== "object") return false;
+  if (value.filename && !/\.(ogg|wav|flac|mp3|bnvib)$/i.test(value.filename)) return true;
+  return !!value.filenames || !!value.stripes || Object.values(value).some(hasArt);
+}
+
+function stripeCell(stripes, frame, width, height) {
+  if (!Array.isArray(stripes)) return;
+  let cell = frame;
+  for (const stripe of stripes) {
+    if (!record(stripe)) return;
+    const {filename, width_in_frames: cols, height_in_frames: rows, x = 0, y = 0} = stripe;
+    if (!positive(cols) || !positive(rows) || !natural(x) || !natural(y) || typeof filename !== "string" || !filename) return;
+    if (cell < cols * rows) {
+      const left = x + (cell % cols) * width, top = y + Math.floor(cell / cols) * height;
+      if (!natural(left + width) || !natural(top + height)) return;
+      return {filename, frame, rect: {x: left, y: top, width, height}};
+    }
+    cell -= cols * rows;
+  }
+}
 
 // The caller chooses a logical frame, independent of game ticks and animation speeds.
 // Sequence values are one-based sheet cells. A file boundary resets the row index.
@@ -31,6 +67,10 @@ function crop(sprite, requested) {
     const cell = sequence[Math.min(requested, sequence.length - 1)];
     if (!positive(cell) || cell > count) return "invalid-sequence";
     frame = cell - 1;
+  }
+  if (sprite.stripes !== undefined) {
+    if (sprite.filename || sprite.filenames) return "unsupported-layout";
+    return stripeCell(sprite.stripes, frame, width, height) ?? "invalid-stripes";
   }
   let row = Math.floor(frame / columns);
   let filename = sprite.filename;
@@ -68,13 +108,15 @@ export function machinePicture(prototype, options = {}) {
   const result = () => ({layers, bounds: bounds(layers), gaps, excluded});
   const gap = (path, reason) => gaps.push({path, reason});
   const exclude = (path, reason) => excluded.push({path, reason});
-  const root = options.wet ? "wet_mining_graphics_set" : "graphics_set";
+  const root = (options.wet ? "wet_mining_graphics_set" : "graphics_set") + (options.flipped ? "_flipped" : "");
   const graphics = prototype?.[root];
   if (![0, 4, 8, 12].includes(direction)) gap("direction", "invalid-direction");
   if (!natural(frame)) gap("frame", "invalid-frame");
   if (!natural(waypoint)) gap("waypoint", "invalid-waypoint");
   if (!Number.isFinite(resolution) || resolution <= 0) gap("resolution", "invalid-resolution");
-  if (!record(graphics) && (options.wet || graphics !== undefined || !prototype?.picture)) gap(root, "missing-graphics");
+  if (!record(prototype) || (!record(graphics) && (root !== "graphics_set" || graphics !== undefined))) {
+    gap(root, "missing-graphics");
+  }
   if (gaps.length) return result();
   const side = sides[direction / 4];
   const set = graphics ?? {};
@@ -95,10 +137,10 @@ export function machinePicture(prototype, options = {}) {
       return gap(path, "unsupported-effect");
     }
     if (typeof context.renderLayer !== "string" || !Number.isSafeInteger(context.order)) return gap(path, "invalid-order");
-    if (sprite.stripes || (sprite.direction_count ?? 1) !== 1 || (sprite.variation_count ?? 1) !== 1) {
+    if ((sprite.direction_count ?? 1) !== 1 || (sprite.variation_count ?? 1) !== 1) {
       return gap(path, "unsupported-layout");
     }
-    const source = crop(sprite, frame);
+    const source = crop(sprite, context.frame ?? frame);
     if (typeof source === "string") return gap(path, source);
     const own = pair(sprite.shift ?? zero);
     const scale = sprite.scale ?? 1;
@@ -147,7 +189,11 @@ export function machinePicture(prototype, options = {}) {
     if (v.always_draw !== true) return exclude(path, "activity");
     if (v.mining_drill_scorch_mark) return exclude(path, "ground-effect");
     if (v.draw_as_light || v.draw_as_glow) return exclude(path, "light");
-    if (v.enabled_by_name || v.align_to_waypoint || v.effect) return gap(path, "unsupported-visual");
+    if (v.enabled_by_name) {
+      if (typeof v.name !== "string" || !v.name) return gap(path, "unsupported-visual");
+      if (!options.enabledVisuals?.includes(v.name)) return exclude(path, "named-visual");
+    }
+    if (v.align_to_waypoint || v.effect) return gap(path, "unsupported-visual");
     if (v.draw_in_states !== undefined && set.states) {
       if (!Array.isArray(v.draw_in_states)) return gap(path, "invalid-state");
       if (v.draw_in_states.includes(state) !== (v.draw_when_state_filter_matches ?? true)) return exclude(path, "state");
@@ -176,15 +222,34 @@ export function machinePicture(prototype, options = {}) {
     });
   }
 
-  // An unfamiliar group must not make a partial body appear complete.
+  const selection = {prototype, set, side, root, options, gap, exclude, visual,
+    visit: (node, path, context) => visit(node, path, {...base, ...context})};
+  for (const select of [extras, direct, special, assemblies]) select(selection);
+
+  // Only selected or explicitly reported fields can suppress the unknown-art fallback.
+  const handled = new Set();
+  for (const {path} of [...layers, ...excluded, ...gaps]) {
+    const [key, part] = path.split(/[.\[]/);
+    handled.add(key === root ? root + "." + part : key);
+  }
+  for (const [key, value] of Object.entries(prototype)) {
+    if (key === root || handled.has(key)) continue;
+    if (/^(wet_mining_)?graphics_set(_flipped)?$/.test(key)) exclude(key, "orientation");
+    else if (key === "picture" && graphics === undefined) visit(value, key);
+    else if (hasArt(value)) {
+      if (key === "energy_source" && value?.fluid_box) exclude(key + ".fluid_box", "connections");
+      else if (indirect.has(key)) exclude(key, indirect.get(key));
+      else gap(key, "unsupported-artwork");
+    }
+  }
   for (const [key, value] of Object.entries(set)) {
+    if (handled.has(root + "." + key)) continue;
     if (outsideBody.has(key)) exclude(root + "." + key, outsideBody.get(key));
     else if (!fields.has(key) && value && typeof value === "object") gap(root + "." + key, "unsupported-group");
   }
   for (const key of parts) {
     if (present(set, key)) visit(set[key], root + "." + key);
   }
-  if (graphics === undefined) visit(prototype.picture, "picture");
   const idle = present(set, "idle_animation");
   const animated = present(set, "animation");
   if (idle) {
