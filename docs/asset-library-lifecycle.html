@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>From mod pack to application · Agreed business logic</title>
+<style>
+:root{color-scheme:light dark;--background:Canvas;--foreground:CanvasText;--font-size-base:14px;--green:light-dark(#128649,#6bd29d);--red:light-dark(#ca3737,#f78383);--orange:light-dark(#c75713,#ffa465);--viz-series-1:light-dark(#258cec,#83c3ff);--viz-series-2:light-dark(#d66b1f,#ffac66)}
+*{box-sizing:border-box}
+body{font:400 14px/1.35 system-ui,sans-serif;background:var(--background);color:var(--foreground);margin:0 auto;max-width:838px;padding:12px 8px}
+h2,h3{margin:0}
+.viz-controls{display:flex;flex-wrap:wrap;gap:7px}
+.btn{font:500 13px/1.25 system-ui,sans-serif;background:var(--background);color:var(--foreground);padding:9px 13px;border-radius:32px;border:1px solid color-mix(in srgb,var(--foreground) 19%,var(--background));cursor:pointer}
+.btn:hover{background:var(--side)}
+.btn[aria-pressed=true]{background:var(--bluewash);color:var(--ink);border-color:var(--lib);box-shadow:inset 0 0 0 .6px var(--lib)}
+@media (pointer:coarse){.btn{min-height:44px}}
+</style>
+</head>
+<body>
+<div id="al-flow" data-scene="pack">
+<style>
+#al-flow {
+  --paper:var(--background); --ink:var(--foreground);
+  --sub:color-mix(in srgb,var(--ink) 77%,var(--paper));
+  --edge:color-mix(in srgb,var(--ink) 49%,var(--paper));
+  --side:color-mix(in srgb,var(--ink) 7%,var(--paper));
+  --rule:color-mix(in srgb,var(--ink) 20%,var(--paper));
+  --lib:color-mix(in srgb,var(--viz-series-1) 72%,var(--ink));
+  --app:color-mix(in srgb,var(--viz-series-2) 68%,var(--ink));
+  --wire:color-mix(in srgb,var(--lib) 76%,var(--paper));
+  --surface:color-mix(in srgb,var(--viz-series-1) 4%,var(--paper));
+  --bluewash:color-mix(in srgb,var(--viz-series-1) 14%,var(--paper));
+  --ok:color-mix(in srgb,var(--green) 65%,var(--ink));
+  --warn:color-mix(in srgb,var(--orange) 68%,var(--ink));
+  --type:clamp(13px,var(--font-size-base),15px);
+  container-type:inline-size; color:var(--ink); line-height:1.35;
+}
+#al-flow .flow {font-size:var(--type);padding:2px 1px 6px}
+#al-flow .title {font-size:1.22em;font-weight:600;margin:0 80px 12px 0;letter-spacing:-.022em}
+#al-flow .inputs, #al-flow .outputs {display:grid;text-align:center;align-items:start}
+#al-flow .inputs {grid-template-columns:repeat(2,minmax(0,1fr));margin-top:19px}
+#al-flow .outputs {grid-template-columns:repeat(3,minmax(0,1fr))}
+#al-flow .node {padding:0 9px;min-width:0;text-wrap:balance}
+#al-flow .label {display:flex;justify-content:center;align-items:center;gap:7px;font-size:1em;font-weight:600;letter-spacing:-.012em}
+#al-flow .caption {display:block;color:var(--sub);font-size:.93em;line-height:1.36;margin-top:4px;text-wrap:balance}
+#al-flow .symbol {width:21px;height:21px;flex:none;stroke:var(--app);fill:none;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+#al-flow .packmark {stroke:var(--sub)}
+#al-flow .join {display:block;width:100%;height:39px;stroke:var(--wire);stroke-width:1.45;fill:none;overflow:visible}
+#al-flow .boundary {border:1px solid color-mix(in srgb,var(--lib) 59%,var(--paper));border-radius:16px;background:var(--surface);padding:13px 14px 12px}
+#al-flow .band {display:flex;align-items:center;justify-content:center;gap:10px}
+#al-flow .band::before,#al-flow .band::after {content:"";height:1px;background:color-mix(in srgb,var(--lib) 20%,var(--paper));flex:1}
+#al-flow .owner {font-weight:600;font-size:1.1em;text-align:center;color:var(--lib);letter-spacing:-.015em}
+#al-flow .rail {display:grid;grid-template-columns:minmax(0,1fr) 8% minmax(0,1fr) 8% minmax(0,1fr);margin:7px 0 14px;align-items:start;text-align:center}
+#al-flow .stage {min-width:0}
+#al-flow .art {display:block;overflow:visible;width:100%;max-width:166px;height:104px;margin:0 auto 4px}
+#al-flow .art * {vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+#al-flow .face {fill:var(--paper);stroke:var(--edge);stroke-width:1.15}
+#al-flow .flank {fill:var(--side);stroke:var(--edge);stroke-width:1}
+#al-flow .ink {fill:none;stroke:var(--edge);stroke-width:1}
+#al-flow .bold {fill:none;stroke:var(--lib);stroke-width:1.65}
+#al-flow .plane {fill:var(--bluewash);stroke:var(--lib);stroke-width:1.1}
+#al-flow .shaft {width:100%;height:104px;stroke:var(--wire);stroke-width:1.55;fill:none;overflow:visible}
+#al-flow .down {display:none}
+#al-flow .condition {font-weight:500;display:flex;align-items:center;justify-content:center;gap:9px;font-size:.96em;text-align:center}
+#al-flow .condition::before {content:"";display:block;width:10px;height:10px;border:1.45px solid var(--lib);transform:rotate(45deg);background:var(--bluewash);flex:none}
+#al-flow .fork {position:relative;display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px 0}
+#al-flow .outcome {position:relative;border:1px dashed var(--rule);border-radius:10px;min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:8px;background:var(--paper);color:var(--sub);--path:var(--rule)}
+#al-flow .outcome .label {font-size:.96em}
+#al-flow .outcome .caption {font-size:.88em;margin-top:3px}
+#al-flow .outcome.active {border:1.3px solid var(--tone);--path:var(--tone);color:var(--ink);background:color-mix(in srgb,var(--tone) 6%,var(--paper))}
+#al-flow .outcome::before,#al-flow .outcome::after {content:"";position:absolute;width:calc(50% + 8px);height:9px;border-color:var(--path);border-style:solid;border-width:0}
+#al-flow .outcome::before {bottom:100%;border-top-width:1.4px}
+#al-flow .outcome::after {top:100%;border-bottom-width:1.4px}
+#al-flow .yes {--tone:var(--ok)}
+#al-flow .no {--tone:var(--warn)}
+#al-flow .yes::before,#al-flow .yes::after {left:50%;border-left-width:1.4px}
+#al-flow .no::before,#al-flow .no::after {right:50%;border-right-width:1.4px}
+#al-flow .yes::before {border-top-left-radius:5px}
+#al-flow .yes::after {border-bottom-left-radius:5px}
+#al-flow .no::before {border-top-right-radius:5px}
+#al-flow .no::after {border-bottom-right-radius:5px}
+#al-flow .outcome.active .label::before {content:"";width:8px;height:8px;border-radius:50%;background:var(--tone);flex:none}
+#al-flow .handoff {text-align:center;font-weight:600;text-wrap:balance;color:var(--ink);font-size:.98em}
+#al-flow .handoff .caption {font-weight:400}
+#al-flow .only-error, #al-flow .only-switch, #al-flow .only-gap, #al-flow .only-shared {display:none}
+#al-flow[data-scene=zip] .only-error, #al-flow[data-scene=switch] .only-switch, #al-flow[data-scene=layer] .only-gap, #al-flow[data-scene=share] .only-shared {display:inline}
+#al-flow[data-scene=zip] .verified, #al-flow[data-scene=switch] .first-frame, #al-flow[data-scene=layer] .solid-shadow {display:none}
+#al-flow .proof.face {stroke:var(--lib);stroke-width:1.5}
+#al-flow[data-scene=zip] .proof {fill:color-mix(in srgb,var(--warn) 10%,var(--paper));stroke:var(--warn)}
+#al-flow[data-scene=app] .arm {stroke-dasharray:4 3;stroke:var(--warn)}
+#al-flow[data-scene=switch] .pixel {fill:var(--red)}
+#al-flow[data-scene=zip] .pixel {fill:var(--warn)}
+#al-flow .scene-note {font-size:.92em;line-height:1.4;text-wrap:balance;text-align:center;margin:13px auto 0;color:var(--sub)}
+@container (max-width:570px){
+  #al-flow .boundary {padding:12px}
+  #al-flow .rail {display:flex;flex-direction:column;align-items:stretch;text-align:left;margin:9px 0 14px}
+  #al-flow .stage {display:grid;grid-template-columns:39% 1fr;align-items:center;gap:12px}
+  #al-flow .stage .label {justify-content:start}
+  #al-flow .art {height:80px;margin:0 auto}
+  #al-flow .shaft {width:39%;height:21px}
+  #al-flow .down {display:inline}
+  #al-flow .across {display:none}
+  #al-flow .node {padding:0 4px}
+  #al-flow .outputs .label,#al-flow .inputs .label {flex-direction:column;gap:4px}
+  #al-flow .fork {gap:8px}
+  #al-flow .outcome {padding:7px 4px}
+  #al-flow .outcome::before,#al-flow .outcome::after {width:calc(50% + 6px)}
+  #al-flow .outcome .label {gap:4px}
+  #al-flow .join {height:32px}
+  #al-flow .caption {text-wrap:pretty;overflow-wrap:anywhere}
+  #al-flow .outputs .caption {font-size:clamp(12px,.88em,14px)}
+  #al-flow .inputs {margin-top:15px}
+  #al-flow .title {font-size:1.14em}
+}
+@container (max-width:390px){
+  #al-flow .flow {font-size:13px}
+  #al-flow .boundary {padding:10px 8px}
+  #al-flow .condition {gap:6px}
+  #al-flow .condition::before {width:8px;height:8px}
+  #al-flow .outcome .label {font-size:12px}
+}
+</style>
+<div class="flow">
+ <h2 class="title">From mod pack to application</h2>
+ <div class="viz-controls" role="group" aria-label="Example scenario">
+  <button type="button" class="btn" data-case="pack" aria-pressed="true">New pack</button>
+  <button type="button" class="btn" data-case="share" aria-pressed="false">First use</button>
+  <button type="button" class="btn" data-case="app" aria-pressed="false">New app</button>
+  <button type="button" class="btn" data-case="layer" aria-pressed="false">Missing layer</button>
+  <button type="button" class="btn" data-case="zip" aria-pressed="false">ZIP mismatch</button>
+  <button type="button" class="btn" data-case="switch" aria-pressed="false">Pack switch</button>
+ </div>
+ <div class="inputs">
+  <div class="node">
+   <div class="label"><svg class="symbol packmark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 22 7 12 12 2 7Z M2 7v10l10 5 10-5V7 M12 12v10 M7 4.5l10 5v4"/></svg>Clusterio</div>
+   <span class="caption" data-field="cluster">Select Pack A, its game version, mods and settings</span>
+  </div>
+  <div class="node">
+   <div class="label"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="m2 6 2 2 4-5 M11 6h10 M2 15l2 2 4-5 M11 15h10 M11 20h6"/></svg>Applications</div>
+   <span class="caption" data-field="apps">Declare families, required names and optional names</span>
+  </div>
+ </div>
+ <svg class="join" aria-hidden="true">
+  <defs><marker id="al-flow-tip" refX="8" refY="5" markerWidth="10" markerHeight="10" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 8 5 1 9" fill="none" stroke="var(--wire)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+  <line x1="25%" x2="25%" y1="16%" y2="48%"/><line x1="75%" x2="75%" y1="16%" y2="48%"/>
+  <line x1="25%" x2="75%" y1="48%" y2="48%"/><line x1="50%" x2="50%" y1="48%" y2="96%" marker-end="url(#al-flow-tip)"/>
+ </svg>
+ <section class="boundary" aria-label="Asset Library responsibilities">
+  <div class="band"><h3 class="owner">Asset Library</h3></div>
+  <div class="rail">
+   <div class="stage">
+    <svg class="art" viewBox="0 0 160 105" aria-hidden="true">
+     <g transform="translate(10 7)">
+      <path class="flank" d="M8 25 65 38v51L8 75Z"/>
+      <path class="plane" d="m65 38 51-24v50L65 89Z"/>
+      <path class="face" d="M8 25 57 2l59 12-51 24Z"/>
+      <path class="ink" d="M15 36 57 46M15 42l29 7M15 65l13 3M21 57l7 2"/>
+      <path class="plane" d="m37 11 12-5 59 12-12 6Z" transform="translate(-10 6)"/>
+      <path class="ink" d="m38 18 6 1m0 2 6 1m0 2 6 1m0 2 6 1m0 2 6 1m0 2 6 1m0 2 6 1" transform="translate(2 -2)"/>
+      <path class="bold" d="m86 29 10-5v13l-10 5Z"/>
+      <path class="face" d="m70 60 18-8v14l-18 8Z"/>
+      <path class="ink" d="m74 62 10-5m-10 10 7-3"/>
+      <path class="proof face" d="m113 41 19 7v14q0 13-19 24-19-11-19-24V48Z"/>
+      <path class="verified" d="m104 61 6 6 12-14" fill="none" stroke="var(--ok)" stroke-width="2.7"/>
+      <path class="only-error" d="m106 55 14 14m-14 0 14-14" stroke="var(--warn)" stroke-width="2.7"/>
+     </g>
+    </svg>
+    <div><div class="label" data-field="one">Verify the originals</div><span class="caption" data-field="a">Match files to the exact pack revision</span></div>
+   </div>
+   <svg class="shaft" aria-hidden="true"><line class="across" x1="0" y1="50%" x2="100%" y2="50%" marker-end="url(#al-flow-tip)"/><line class="down" x1="50%" x2="50%" y1="0" y2="100%" marker-end="url(#al-flow-tip)"/></svg>
+   <div class="stage">
+    <svg class="art" viewBox="0 0 160 105" aria-hidden="true">
+     <defs>
+      <g id="al-signal">
+       <path d="M-3 12h6v14h-6ZM-10 26H10v4h-20Z" fill="var(--edge)" stroke="var(--sub)"/>
+       <rect x="-11" y="-23" width="22" height="40" rx="8" stroke="var(--sub)" fill="var(--side)"/>
+       <circle cx="0" cy="-12" r="5.2" fill="var(--rule)" stroke="var(--edge)"/><circle cx="0" cy="5" r="5.2" fill="var(--rule)" stroke="var(--edge)"/>
+      </g>
+     </defs>
+     <g transform="matrix(1 .18 -.29 .86 31 9)">
+      <path class="flank" d="M0 76h120V0l3 3v76H3Z"/>
+      <rect class="face" width="120" height="76"/>
+      <path class="ink" d="M60 0v76 M0 38h120M30 0v76M90 0v76" stroke-dasharray="2 4"/>
+      <rect class="first-frame plane" x="4" y="4" width="52" height="68" rx="2"/>
+      <rect class="only-switch plane" x="64" y="4" width="52" height="68" rx="2"/>
+      <use href="#al-signal" x="30" y="36"/><use href="#al-signal" x="90" y="36"/>
+      <circle cx="30" cy="41" r="5.2" fill="var(--green)"/><circle cx="90" cy="24" r="5.2" fill="var(--red)"/>
+      <path class="bold first-frame" d="M0 14V0h14m32 0h14v14m0 48v14H46m-32 0H0V62" style="stroke-width:2.2"/>
+      <path class="bold only-switch" d="M60 14V0h14m32 0h14v14m0 48v14h-14m-32 0H60V62" style="stroke-width:2.2"/>
+     </g>
+    </svg>
+    <div><div class="label" data-field="two">Interpret definitions</div><span class="caption" data-field="b">Map each state to frames, tints and offsets</span></div>
+   </div>
+   <svg class="shaft" aria-hidden="true"><line class="across" x1="0" y1="50%" x2="100%" y2="50%" marker-end="url(#al-flow-tip)"/><line class="down" x1="50%" x2="50%" y1="0" y2="100%" marker-end="url(#al-flow-tip)"/></svg>
+   <div class="stage">
+    <svg class="art" viewBox="0 0 160 105" aria-hidden="true">
+     <g transform="translate(10 -1)">
+      <path class="solid-shadow flank" d="m12 73 43-19 75 16-44 24Z"/>
+      <path class="solid-shadow face" d="m12 69 43-20 75 17-44 24Z"/>
+      <ellipse class="solid-shadow" cx="72" cy="69" rx="26" ry="6" fill="var(--rule)" transform="rotate(12 72 69)"/>
+      <path class="only-gap" d="m12 70 43-21 75 17-44 24Z" stroke="var(--warn)" fill="none" stroke-dasharray="4 4" stroke-width="1.6"/>
+      <path class="only-gap" d="m63 64 16 9m-17-3 18-4" stroke="var(--warn)" stroke-width="1.8"/>
+      <path class="ink" d="M12 34v32m74-10v32m44-54v32" stroke-dasharray="2 3"/>
+      <path class="flank" d="m12 51 43-19 75 16-44 24Z"/>
+      <path class="plane" d="m12 48 43-20 75 17-44 24Z"/>
+      <path class="bold" d="m45 42 42 10m-36-20 39 9"/>
+      <path class="flank" d="m12 33 43-19 75 16-44 24Z"/>
+      <path class="face" d="m12 30 43-20 75 17-44 24Z"/>
+      <path class="plane" d="m45 30 21-10 31 8-20 11Z"/>
+      <circle class="pixel" cx="72" cy="29" r="4.6" fill="var(--green)"/>
+      <g class="only-error" stroke="var(--warn)" stroke-width="2.25">
+       <circle cx="117" cy="68" r="14" fill="var(--paper)"/>
+       <path d="m107 78 20-20"/>
+      </g>
+      <path class="only-shared bold" d="M86 91v7h-23m23 0h23M67 94l-5 4 5 4m38-8 5 4-5 4"/>
+     </g>
+    </svg>
+    <div><div class="label" data-field="three">Share across the cluster</div><span class="caption" data-field="c">Crop and tint each distinct layer once, on demand</span></div>
+   </div>
+  </div>
+  <div class="condition">All required artwork available?</div>
+  <div class="fork" aria-live="polite" aria-atomic="true">
+   <div class="outcome yes active"><div class="label">Yes · Ready</div><span class="caption" data-field="yes">First use works with the build host offline</span></div>
+   <div class="outcome no"><div class="label">No · Not ready</div><span class="caption" data-field="no">Report missing, pending or damaged artwork</span></div>
+  </div>
+  <div class="handoff">Deliver every verified asset and identify gaps<span class="caption" data-field="give">Original files, icons and individual layers with placement</span></div>
+ </section>
+ <svg class="join" aria-hidden="true">
+  <line x1="50%" y1="0" x2="50%" y2="84%" marker-end="url(#al-flow-tip)"/>
+  <line x1="16.667%" y1="35%" x2="83.333%" y2="35%"/>
+  <line x1="16.667%" x2="16.667%" y1="35%" y2="84%" marker-end="url(#al-flow-tip)"/>
+  <line class="arm" x1="83.333%" x2="83.333%" y1="35%" y2="84%" marker-end="url(#al-flow-tip)"/>
+ </svg>
+ <div class="outputs">
+  <div class="node"><div class="label"><svg class="symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H10l-6 4v-4H3Z M7 9h10 M7 13h6"/></svg>Chat Relay</div><span class="caption" data-field="chat">Compose emoji and manage Discord uploads</span></div>
+  <div class="node"><div class="label"><svg class="symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="m2 5 7-3 6 3 7-3v17l-7 3-6-3-7 3Z M9 2v17M15 5v17M5 12l4-2 6 3 4-2"/></svg>Atlas</div><span class="caption" data-field="map">Place objects and draw the map in order</span></div>
+  <div class="node"><div class="label"><svg class="symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v18H3Z M7 15V7h6v5h4v5h-5 M7 18v-1M16 7h1"/></svg>Factograph</div><span class="caption" data-field="plan">Connect rails and draw the blueprint</span></div>
+ </div>
+ <div class="scene-note" aria-live="polite" data-field="note">The standard Clusterio graphics export is independent of this flow.</div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('al-flow');
+  const controls = Array.from(root.querySelectorAll('[data-case]'));
+  const fields = Array.from(root.querySelectorAll('[data-field]'));
+  const baseline = Object.fromEntries(fields.map(el => [el.dataset.field,el.textContent]));
+  const cases = {
+    pack:{ready:true},
+    share:{
+      ready:true,
+      cluster:'Pack A is ready. The build host disconnects.',
+      apps:'Atlas and Factograph both request a green elevated signal',
+      one:'Use verified inputs',a:'Original strip and definitions still available',
+      two:'Select the frame',b:'Green · eastbound · elevated',
+      three:'Prepare once',c:'One crop and tint for two simultaneous requests',
+      yes:'The connected cluster can prepare an unseen frame',
+      give:'Both renderers receive the same layer and its offsets',
+      chat:'Keep using verified icons',map:'Place the signal beside the track',plan:'Draw the signal on the blueprint',
+      note:'A repeat request reuses the prepared layer. Each application draws its own scene.'
+    },
+    app:{
+      ready:false,
+      cluster:'Pack A remains selected. The build host is offline.',
+      apps:'A new renderer requires rails and signals',
+      one:'Reuse verified art',a:'Rail textures already available',
+      two:'Find missing art',b:'Signal definitions found, source image pending',
+      three:'Share available art',c:'Supply rails now and collect signals on reconnection',
+      no:'Required signals are still pending',give:'Verified rails available immediately · Signals pending',
+      chat:'Keep using item icons',map:'Continue drawing verified rails',plan:'Preview tracks while signals wait',
+      note:'A missing optional name would leave the pack ready. A required signal must be available.'
+    },
+    layer:{
+      ready:false,
+      cluster:'Pack A includes a modded rail signal',
+      apps:'A renderer requires the signal and its shadow',
+      one:'Check each source',a:'The body is intact. The shadow file is damaged.',
+      two:'Trace the impact',b:'Identify the affected signal and the missing shadow',
+      three:'Keep valid layers',c:'Return the body and mark the signal incomplete',
+      no:'A required layer failed verification',give:'Signal body available · Shadow damaged · Other icons unaffected',
+      chat:'Display an iron plate icon',map:'Show a preview without the shadow',plan:'Wait for the shadow before final output',
+      note:'Each application decides whether it can use the incomplete signal.'
+    },
+    zip:{
+      ready:false,
+      cluster:'Pack A still specifies the original mod archive',
+      apps:'Request a signal after the archive was replaced',
+      one:'Reject the new ZIP',a:'Same name and version, different bytes',
+      two:'Check the mapping',b:'A’s definitions refer to the original archive',
+      three:'Withhold the signal',c:'No verified copy of its artwork remains',
+      no:'The library cannot verify a required source',give:'Flag the affected signal · Share independently verified art',
+      chat:'Keep verified base icons',map:'Mark the missing signal',plan:'Wait for the exact source',
+      note:'The library cannot attribute replacement pixels to the original archive.'
+    },
+    switch:{
+      ready:true,
+      cluster:'Change the default from Pack A to Pack B',
+      apps:'Atlas is rendering A. Factograph starts a new render.',
+      one:'Match the sources',a:'Same signal strip, both frames already prepared',
+      two:'Resolve Pack B',b:'Green now selects the right frame instead of the left',
+      three:'Reuse both layers',c:'No new crops or tints for the same pixels',
+      yes:'B covers all requirements. A stays valid for the active job.',
+      give:'Preserve A for the active render · Use B for new default requests',
+      chat:'Refresh current icons for B',map:'Finish with A’s left frame',plan:'Use B’s right frame',
+      note:'A change in meaning can require new definitions while the artwork stays reusable.'
+    }
+  };
+  function show(key) {
+    if (!Object.prototype.hasOwnProperty.call(cases,key)) key='pack';
+    const scene=cases[key];
+    root.dataset.scene=key;
+    controls.forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.case===key)));
+    fields.forEach(el=>{const f=el.dataset.field;el.textContent=scene[f]??baseline[f]});
+    for(const el of root.querySelectorAll('.outcome')){
+      const active=el.classList.contains('yes')===scene.ready;
+      el.classList.toggle('active',active);
+      el.setAttribute('aria-current',String(active));
+    }
+  }
+  controls.forEach(el=>el.addEventListener('click',()=>{
+    const key=el.dataset.case;
+    show(key);
+  }));
+  show('pack');
+})();
+</script>
+</div></body></html>

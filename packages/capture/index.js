@@ -5,6 +5,7 @@ import {setTimeout as delay} from "node:timers/promises";
 import {isDeepStrictEqual} from "node:util";
 import {PNG} from "pngjs";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+import {withArchives} from "@solarcloud7/clusterio-asset-library/offline";
 import {normalizeScene, inspectFrame, blueprintOffset} from "./scene.js";
 import {graphics, runClient} from "./runtime.js";
 import {diagnostic} from "./shadows.js";
@@ -18,7 +19,7 @@ const validHash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(va
 const file = name => readFile(new URL(name, import.meta.url));
 const entries = object => Object.entries(object).sort(([a], [b]) => a < b ? -1 : 1);
 
-async function sourceArt(scene, prototypes, roots) {
+async function sourceArt(scene, prototypes, roots, verified) {
   const paths = new Set();
   function scan(value) {
     if (typeof value === "string" && value.startsWith("__") && /\.png$/i.test(value)) paths.add(value);
@@ -31,8 +32,10 @@ async function sourceArt(scene, prototypes, roots) {
   try {
     for (const name of [...paths].sort()) {
       const image = await sources.getTexture(name);
-      if (image) textures[name] = sha(await image.toPNG());
-      else unsupported.push(name);
+      if (image) {
+        textures[name] = sha(await image.toPNG());
+        verified.set(name, {width: image.width, height: image.height, sha256: textures[name]});
+      } else unsupported.push(name);
     }
   } finally {
     await sources.close();
@@ -165,12 +168,22 @@ async function render(options, definitions, request, control, key, folder) {
 
 const inflight = new Map();
 export async function capture(options) {
-  options = {...options, roots: {...options.roots}, settings: options.settings && Buffer.from(options.settings)};
+  return withArchives(options, async pinned => {
+    const definitions = await AssetLibrary.resolveDefinitions({...pinned, directory: resolve(pinned.directory, "definitions")});
+    return captureResolved(pinned, definitions);
+  });
+}
+
+export function captureRetained({definitions, ...options}) {
+  return captureResolved(options, definitions);
+}
+
+async function captureResolved(options, definitions) {
+  options = {...options, settings: options.settings && Buffer.from(options.settings), verified: new Map()};
   const scene = normalizeScene(structuredClone(options.scene));
   if (!options.executable || options.mods.some(m => m.name === diagnostic)) throw new Error("Invalid capture client or mod list");
-  const definitions = await AssetLibrary.resolveDefinitions({...options, directory: resolve(options.directory, "definitions")});
   const original = definitions.definitionIdentity;
-  const sources = await sourceArt(scene, definitions.prototypes, options.roots);
+  const sources = await sourceArt(scene, definitions.prototypes, options.roots, options.verified);
   const control = await file("control.lua");
   const tools = {};
   for (const name of ["index.js", "runtime.js", "scene.js", "shadows.js", "control.lua"]) tools[name] = sha(await file(name));

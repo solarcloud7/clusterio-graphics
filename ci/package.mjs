@@ -7,7 +7,7 @@ import {pathToFileURL} from "node:url";
 import {libraries, normalizeGzip, saveTested} from "./release.mjs";
 
 const workspace = await mkdtemp(join(tmpdir(), "graphics-package-"));
-const packages = [...libraries, "plugin", "capture"];
+const packages = [...libraries, "plugin", "capture", "service"];
 const json = async path => JSON.parse(await readFile(path, "utf8"));
 
 function pnpm(cwd, args, stdio = "inherit") {
@@ -30,7 +30,7 @@ try {
     const {name, version} = await json(path);
     versions.set(name, version);
   }
-  for (const file of ["package.json", "packages/plugin/package.json", "packages/capture/package.json"]) assert.equal((await json(file)).private, true);
+  for (const file of ["package.json", "packages/plugin/package.json", "packages/capture/package.json", "packages/service/package.json"]) assert.equal((await json(file)).private, true);
   pnpm(workspace, ["install", "--prefer-offline", "--frozen-lockfile", "--ignore-scripts"]);
 
   for (const pkg of packages) {
@@ -43,7 +43,10 @@ try {
       const runtime = /^(README\.md|package\.json|[\w-]+\.(js|d\.ts))$/.test(path);
       const web = pkg === "plugin" && /^dist\/web\/(manifest\.json|static\/[\w-]+\.js(\.map)?)$/.test(path);
       const scene = pkg === "capture" && ["control.lua", "upperRegular-line.json"].includes(path);
-      assert.ok(runtime || web || scene, `Unexpected file in ${pkg}: ${path}`);
+      const client = pkg === "asset-library" && /^(client|reader|images|offline)\/[\w-]+\.(js|d\.ts)$/.test(path);
+      const controller = pkg === "plugin" && /^(controller\/[\w-]+\.js|web\/[\w-]+\.(js|jsx|css))$/.test(path);
+      const service = pkg === "service" && /^(cli|src(\/(acquisition|api|assets|definitions|storage|packs|processing))?)\/[\w-]+\.js$/.test(path);
+      assert.ok(runtime || web || scene || client || controller || service, `Unexpected file in ${pkg}: ${path}`);
     }
     if (libraries.includes(pkg)) await writeFile(archive, normalizeGzip(await readFile(archive)));
     execFileSync("tar", ["-xzf", archive, "--strip-components=1", "-C", dest]);
@@ -57,7 +60,8 @@ try {
     console.log(`Checked ${packed.name} (${files.length} files)`);
   }
 
-  for (const path of ["asset-library/index.d.ts", "asset-library/provider.js", "plugin/worker.js"]) {
+  for (const path of ["asset-library/index.d.ts", "asset-library/provider.js", "plugin/controller/index.js",
+    "asset-library/client/remote.js", "service/cli/main.js", "service/src/index.js"]) {
     assert.ok((await stat(join(workspace, "packages", path))).size > 0, path);
   }
   const web = join(workspace, "packages/plugin/dist/web");
@@ -66,12 +70,20 @@ try {
   const {plugin} = await bundle.get("./");
   assert.equal(plugin.name, "graphics");
   assert.equal(plugin.title, "Clusterio Asset Library");
+  assert.equal(plugin.hostEntrypoint, undefined);
+  assert.equal(plugin.webEntrypoint, "./web");
+  assert.ok(plugin.routes.includes("/asset-library"));
+  assert.equal(plugin.controllerEntrypoint, "controller/index.js");
   assert.equal((await bundle.get("./package.json")).version, versions.get("@solarcloud7/clusterio-graphics"));
 
   const tests = ["test/connection.test.js", "test/cache.test.js", "test/capture.test.js", "test/definitions.test.js", "test/chat-relay.test.js",
+    "test/end-to-end/service.test.js", "test/end-to-end/cli.test.js", "test/contracts/service.test.js",
+    "test/end-to-end/artwork.test.js", "packages/plugin/test/artwork.test.js", "packages/plugin/test/status.test.js",
+    "packages/service/test/clients.test.js", "packages/asset-library/test/client.test.js", "test/contracts/chat-relay.test.js",
     "packages/plugin/test/load.test.js", "packages/plugin/test/graphics.test.js"];
-  for (const path of [...tests, "test/types/consumer.mts", "test/fixtures/chat-relay-v1.json",
-    "test/fixtures/open-chat-relay.mjs"]) await copy(path);
+  for (const path of [...tests, "contracts/asset-service.v1.json", "test/types/consumer.mts", "test/fixtures/chat-relay-v1.json",
+    "test/fixtures/installation.mjs", "test/fixtures/lifecycle.mjs", "test/fixtures/startup.mjs",
+    "test/fixtures/open-chat-relay.mjs", "packages/plugin/test/artwork-fixture.mjs", "packages/plugin/test/status-fixtures.mjs"]) await copy(path);
   pnpm(workspace, ["run", "test:types"]);
   execFileSync(process.execPath, ["--test", ...tests], {cwd: workspace, stdio: "inherit"});
   // Reject accidental static imports of the optional renderer, ZIP backend or Clusterio.
@@ -83,6 +95,8 @@ try {
       return next(id, context);
     }});
     const {AssetLibrary} = await import("@solarcloud7/clusterio-asset-library");
+    const service = AssetLibrary.connectService({url: "http://127.0.0.1", token: "test"});
+    await service.close();
     const {icons} = JSON.parse(await readFile("test/fixtures/chat-relay-v1.json"));
     const {writeFile} = await import("node:fs/promises");
     const {hash} = await import("node:crypto");

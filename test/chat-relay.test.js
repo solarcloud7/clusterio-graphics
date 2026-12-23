@@ -4,8 +4,8 @@ import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {PNG} from "pngjs";
-import {openCatalog, limits} from "../packages/asset-library/catalog.js";
-import {pixelDigestV1} from "../packages/asset-library/core.js";
+import {openCatalog, limits} from "../packages/asset-library/reader/catalog.js";
+import {pixelDigestV1} from "../packages/asset-library/images/core.js";
 import {buildFixture, openChatRelayFixture, serializeFixture} from "./fixtures/open-chat-relay.mjs";
 
 const fixture = new URL("./fixtures/chat-relay-v1.json", import.meta.url);

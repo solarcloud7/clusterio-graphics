@@ -1,4 +1,6 @@
 /// <reference types="node" />
+import type {AssetService, ServiceOptions} from "./client/remote.js";
+export type * from "./client/remote.js";
 
 export type IconSource = "enhanced";
 export type IconQuery = {name: string; source?: IconSource} & (
@@ -145,6 +147,8 @@ export declare class AssetLibrary {
   }): Promise<Omit<ResolvedDefinitions, "defines" | "prototypes"> & {catalog: CatalogIndex; stats: BuildStats}>;
   static resolveDefinitions(options: DefinitionOptions): Promise<ResolvedDefinitions>;
   static connect(context: AssetContext): Promise<AssetConnection>;
+  static connect(context: ServiceOptions): Promise<AssetService>;
+  static connectService(options: ServiceOptions): AssetService;
   static openCatalog(options: CatalogOptions): Promise<AssetPack>;
   static openSources(roots: AssetRoots): Promise<AssetSources>;
   static build(options: BuildOptions): Promise<CatalogIndex>;

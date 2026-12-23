@@ -3,6 +3,7 @@ import {hash} from "node:crypto";
 import {copyFile, mkdir, readFile, readdir, stat, writeFile} from "node:fs/promises";
 import {dirname, join, resolve} from "node:path";
 import {promisify, isDeepStrictEqual} from "node:util";
+import {factorioBuild} from "@solarcloud7/clusterio-asset-library/offline";
 import {diagnostic, lua, prepareShadows, verifyChanges} from "./shadows.js";
 
 export const graphics = `[other]
@@ -22,7 +23,8 @@ graphics-quality=high
 
 export function checkLog(log, identity) {
   const {game, build, checksums} = identity;
-  if (!log.includes("Factorio " + game + " (build " + build + ",") || !log.includes(", full,")) {
+  const runtime = factorioBuild(log);
+  if (!runtime?.full || runtime.game !== game || runtime.build !== build) {
     throw new Error("Full Factorio client build mismatch");
   }
   const actual = Object.fromEntries(Array.from(log.matchAll(/Checksum (?:for (core)|of (.+?)): (\d+)/g),
@@ -54,7 +56,8 @@ export async function runClient(work, options, definitions, scene, control) {
   await writeFile(config, "[path]\nread-data=" + data + "\nwrite-data=" + user + "\n" + graphics);
   if (settings?.length) await writeFile(join(modDir, "mod-settings.dat"), settings);
 
-  for (const {name, version, sha1} of mods) {
+  if (options.attachMods) await options.attachMods(modDir);
+  else for (const {name, version, sha1} of mods) {
     const root = resolve(roots[name]);
     if (root === join(data, name)) continue;
     if (!root.endsWith(".zip") || !sha1) throw new Error("Expected a pinned archive for " + name);
@@ -78,7 +81,7 @@ export async function runClient(work, options, definitions, scene, control) {
   await writeFile(join(probe, "control.lua"), control);
   await writeFile(join(probe, "scene.lua"), "return " + lua(scene) + "\n");
   await writeFile(join(probe, "drive.lua"), scene.driver || "return function() end\n");
-  const shadows = await prepareShadows(prototypes, scene.entities, roots, probe);
+  const shadows = await prepareShadows(prototypes, scene.entities, roots, probe, options.verified);
   async function run(...args) {
     const params = ["--config", config, "--mod-directory", modDir, "--disable-audio", "--nogamepad", ...args];
     try {

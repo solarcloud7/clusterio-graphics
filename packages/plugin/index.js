@@ -1,28 +1,8 @@
 import {Type} from "@sinclair/typebox";
+import {controllerConfigFields} from "./web/config.js";
 
-export const chunkSize = 192 * 1024;
 const name = "graphics";
-const data = Type.String({maxLength: 4 * chunkSize / 3});
 const response = schema => ({jsonSchema: schema, fromJSON: value => value});
-
-export class GraphicsTransfer {
-  static type = "request";
-  static plugin = name;
-  static src = "controller";
-  static dst = "host";
-  static jsonSchema = Type.Object({
-    job: Type.String({pattern: "^[a-f0-9-]{36}$"}),
-    action: Type.Union(["begin", "build", "read", "batch", "release"].map(s => Type.Literal(s))),
-    file: Type.String({maxLength: 70}),
-    offset: Type.Integer({minimum: 0, maximum: 256 * 1024 ** 2}),
-    data,
-  }, {additionalProperties: false});
-  static Response = response(Type.Object({data, size: Type.Integer({minimum: 0})}));
-  static fromJSON(json) { return new GraphicsTransfer(json); }
-  constructor({job, action, file = "", offset = 0, data = ""}) {
-    Object.assign(this, {job, action, file, offset, data});
-  }
-}
 
 export class GraphicsCommand {
   static type = "request";
@@ -36,43 +16,106 @@ export class GraphicsCommand {
   }, {additionalProperties: false});
   static Response = response(Type.Object({
     packId: Type.Integer(), state: Type.String(), revision: Type.String(),
-    available: Type.Boolean(), detail: Type.String(),
+    available: Type.Boolean(), coverage: Type.String(), detail: Type.String(),
   }));
   static fromJSON({action, packId}) { return new GraphicsCommand(action, packId); }
   constructor(action, packId) { Object.assign(this, {action, packId}); }
 }
 
+const digest = Type.String({pattern: "^[a-f0-9]{64}$"});
+const count = Type.Integer({minimum: 0});
+const dimension = Type.Integer({minimum: 1, maximum: 16384});
+const path = Type.String({minLength: 1, maxLength: 8192});
+const object = fields => Type.Object(fields, {additionalProperties: false});
+const entry = {path, sha256: digest, size: count};
+const nullable = Type.Union([dimension, Type.Null()]);
+
+export class ArtworkRequest {
+  static type = "request";
+  static plugin = name;
+  static src = "control";
+  static dst = "controller";
+  static permission = "graphics.browse";
+  static jsonSchema = Type.Union([
+    object({action: Type.Literal("sources")}),
+    object({action: Type.Literal("list"), id: digest, search: Type.String({maxLength: 256}),
+      offset: count, limit: Type.Integer({minimum: 1, maximum: 200})}),
+    object({action: Type.Literal("open"), id: digest,
+      file: object({...entry, width: dimension, height: dimension})}),
+    object({action: Type.Literal("next"), transfer: Type.String({maxLength: 36}), offset: count}),
+  ]);
+  static Response = response(Type.Union([
+    object({error: Type.String()}),
+    object({sources: Type.Array(object({id: digest, kind: Type.Union([Type.Literal("mod"), Type.Literal("installation")]),
+      name: Type.String(), version: Type.String(), count}))}),
+    object({id: digest, offset: count, total: count,
+      files: Type.Array(object({...entry, width: nullable, height: nullable}))}),
+    object({part: Type.String(), offset: count, transfer: Type.Optional(Type.String()),
+      work: Type.Optional(object({reads: count, definitionRuns: count, decodes: count, transforms: count}))}),
+  ]));
+  static fromJSON(data) { return new ArtworkRequest(data); }
+  constructor(data) { Object.assign(this, data); }
+}
+
+const choice = (...values) => Type.Union(values.map(value => Type.Literal(value)));
+const maybe = schema => Type.Union([schema, Type.Null()]);
+const text = Type.String();
+const build = Type.Union([Type.Integer({minimum: 1}), Type.Literal("unknown")]);
+const component = object({name: text, version: text});
+const coverage = object({
+  state: choice("untested", "checking", "complete", "incomplete"),
+  checked: count, requiredGaps: count, optionalGaps: count,
+});
+const client = object({
+  id: text, manifest: maybe(digest), version: text, build, edition: choice("full", "steam", "headless", "unknown"),
+  platform: text, arch: text, bundled: Type.Array(component),
+  verification: choice("checking", "verified", "missing", "rejected", "changed"),
+  verifiedAt: maybe(text), reason: maybe(text), selections: Type.Array(text),
+});
+const selected = object({
+  selection: text, packId: Type.Integer(), name: text, declaredTarget: text, runtimeVersion: maybe(text),
+  clientId: maybe(text), generation: maybe(text),
+  state: choice("checking", "waiting_for_client", "waiting_for_mods", "resolving", "resolved",
+    "ready", "incomplete", "failed"),
+  reason: maybe(text), missingMods: Type.Array(component), revision: maybe(digest), previousRevision: maybe(digest),
+  coverage, applications: Type.Array(object({name: text, coverage})),
+  resolution: object({finishedAt: maybe(text), outcome: maybe(choice("ran", "reused", "joined", "failed")),
+    runMs: maybe(count), reused: maybe(Type.Boolean())}),
+});
+
+export class LibraryStatusRequest {
+  static type = "request";
+  static plugin = name;
+  static src = "control";
+  static dst = "controller";
+  static permission = "graphics.status";
+  static jsonSchema = object({});
+  static Response = response(Type.Union([
+    object({schema: Type.Literal(1), ok: Type.Literal(false),
+      code: choice("not_configured", "unreachable", "incompatible", "unavailable"), reason: text}),
+    object({schema: Type.Literal(1), ok: Type.Literal(true), observedAt: text, clients: Type.Array(client),
+      missingClients: Type.Array(object({version: text, build, manifest: maybe(digest),
+        selections: Type.Array(text), reason: text})), selected: maybe(selected)}),
+  ]));
+  static fromJSON(data) { return new LibraryStatusRequest(data); }
+  constructor(data) { Object.assign(this, data); }
+}
+
 export const plugin = {
+  webEntrypoint: "./web", routes: ["/asset-library"],
   name, title: "Clusterio Asset Library",
-  description: "Share the controller default mod pack’s artwork across the cluster.",
-  hostEntrypoint: "host.js", controllerEntrypoint: "controller.js", ctlEntrypoint: "ctl.js",
-  controllerConfigFields: {
-    "graphics.host_id": {
-      type: "number", optional: true, title: "Catalog build host ID",
-      description: "Use a host with the matching full client and mods. Clear to disable builds.",
-    },
-    "graphics.game_version": {
-      type: "string", optional: true, title: "Exact Factorio build for partial versions",
-      description: "For a default pack targeting e.g. 2.1, pin the matching full client release, e.g. 2.1.25.",
-    },
-  },
-  hostConfigFields: {
-    "graphics.cache_directory": {
-      type: "string", initialValue: "graphics-cache", title: "Private build cache",
-      description: "Persistent host directory for resolved definitions and reusable artwork.",
-    },
-    "graphics.executable": {
-      type: "string", optional: true, title: "Offline Factorio executable",
-      description: "Optional executable for the matching client. Defaults to the client beside the data directory.",
-    },
-    "graphics.data_directory": {
-      type: "string", optional: true, title: "Client data directory",
-      description: "Full Factorio client data directory on the build host. Leave empty on other hosts.",
-    },
-  },
+  description: "Connect the controller default mod pack to the Factorio Asset Library.",
+  controllerEntrypoint: "controller/index.js", ctlEntrypoint: "ctl.js",
+  controllerConfigFields,
   permissions: [{
     name: "graphics.manage", title: "Manage Clusterio Asset Library",
-    description: "Check catalog status and request rebuilds.", grantByDefault: false,
+    description: "Check coverage and request synchronization.", grantByDefault: false,
+  }, {
+    name: LibraryStatusRequest.permission, title: "View Asset Library status",
+    description: "See registered clients, selected pack and declared application coverage.", grantByDefault: false,
+  }, {
+    name: ArtworkRequest.permission, title: "Browse original artwork",
+    description: "View retained PNGs from every imported installation and mod.", grantByDefault: false,
   }],
-  messages: [GraphicsTransfer, GraphicsCommand],
+  messages: [GraphicsCommand, ArtworkRequest, LibraryStatusRequest],
 };

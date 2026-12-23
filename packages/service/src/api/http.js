@@ -1,0 +1,154 @@
+import {timingSafeEqual} from "node:crypto";
+import {createServer} from "node:http";
+import {once} from "node:events";
+import {check, maxArchive} from "../storage/store.js";
+import {label} from "../packs/selections.js";
+import {measure} from "../work.js";
+
+function fail(status, message) {
+  throw Object.assign(new Error(message), {status});
+}
+
+function authorize({readToken, adminToken, controllerToken, controllerSelection = "clusterio.default",
+  applications = {}}) {
+  const keys = new Map();
+  function add(token, role) {
+    check(typeof token === "string" && /^[!-~]{1,1024}$/.test(token) && !keys.has(token),
+      "Use separate non-empty credentials for each service role");
+    keys.set(token, role);
+  }
+  add(readToken, {});
+  if (adminToken !== undefined) add(adminToken, {admin: true});
+  if (controllerToken !== undefined) add(controllerToken, {selection: label(controllerSelection)});
+  for (const [name, token] of Object.entries(applications)) add(token, {application: label(name)});
+  const credentials = [...keys].map(([token, role]) => [Buffer.from("Bearer " + token), role]);
+  return header => {
+    const supplied = Buffer.from(header ?? "");
+    for (const [key, role] of credentials) {
+      if (key.length === supplied.length && timingSafeEqual(key, supplied)) return role;
+    }
+    fail(401, "Authentication required");
+  };
+}
+
+async function body(request) {
+  if (request.headers["content-type"] !== "application/json") fail(415, "Expected JSON");
+  let size = 0;
+  const parts = [];
+  for await (const chunk of request.iterator({destroyOnReturn: false})) {
+    size += chunk.length;
+    if (size > 6 * 1024 ** 2) fail(413, "Request too large");
+    parts.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(parts)); }
+  catch { fail(400, "Invalid JSON"); }
+}
+
+async function route(service, request, role) {
+  const url = new URL(request.url, "http://localhost");
+  const parts = url.pathname.slice(1).split("/").map(decodeURIComponent);
+  const [version, collection, name, action, id] = parts;
+  const method = request.method;
+  const read = method === "GET", post = method === "POST";
+  if (version !== "v1") fail(404, "Unknown API version");
+  function permit(condition) {
+    if (!role.admin && !condition) fail(403, "Not authorized for this operation");
+  }
+  if (collection === "dashboard" && parts.length === 2 && read) {
+    permit(!!role.selection);
+    return service.dashboard(role.selection);
+  }
+  if (collection === "selections") {
+    if (read && parts.length === 2) return service.list();
+    if (parts.length === 3) {
+      if (read) return service.pointer(name);
+      permit(role.selection === name);
+      if (method === "DELETE") return service.remove(name, url.searchParams.get("expected") ?? undefined);
+      if (post) {
+        const {spec, packId, expected} = await body(request);
+        return service.select(name, spec, {packId, expected});
+      }
+    }
+    if (parts.length === 4 && read && action === "status") return service.status(name);
+    if (parts.length === 4 && post && action === "retry") {
+      permit(role.selection === name);
+      return service.retry(name, (await body(request)).generation);
+    }
+  } else if (collection === "applications" && parts.length === 3) {
+    permit(role.application === name);
+    if (method === "PUT") return service.declare(name, await body(request));
+    if (method === "DELETE") return service.declare(name, null);
+  } else if (collection === "archives" && parts.length === 3 && method === "PUT") {
+    permit(role.selection);
+    if (Number(request.headers["content-length"]) > maxArchive) fail(413, "Archive too large");
+    const pin = {sha1: name, name: url.searchParams.get("name"), version: url.searchParams.get("version")};
+    return service.importMod(pin, request);
+  } else if (collection === "inspect" && post && parts.length === 2) {
+    permit(role.selection);
+    return service.inspect(await body(request));
+  } else if (collection === "sources" && read) {
+    // An unassigned tree may contain artwork no selection has published.
+    permit(role.selection);
+    const query = url.searchParams;
+    if (parts.length === 2) return service.listSources();
+    if (parts.length === 4 && action === "artwork") return service.listArtwork(name, {
+      search: query.get("search") ?? "", offset: Number(query.get("offset") ?? 0), limit: Number(query.get("limit") ?? 100),
+    });
+    if (parts.length === 5 && action === "originals") {
+      return service.sourceOriginal(name, query.get("path"), id, Number(query.get("size")));
+    }
+  } else if (collection === "revisions") {
+    if (post && action === "batch" && parts.length === 4) return service.batch(name, await body(request));
+    if (read && action === "icons" && parts.length === 5) {
+      return service.listIcons(name, id, {capped: url.searchParams.get("capped") === "true"});
+    }
+    if (read && action === "images" && parts.length === 5) {
+      return service.image(name, id, url.searchParams.get("original"));
+    }
+  } else if (collection === "stats" && read && parts.length === 2) {
+    permit(false);
+    return service.stats();
+  }
+  fail(404, "Unknown service request");
+}
+
+// No network operation registers an installation, chooses a local path or
+// invokes an arbitrary executable. Only a trusted local registration can do so.
+export async function listen(service, options) {
+  const {host = "127.0.0.1", port = 0} = options;
+  const authenticate = authorize(options);
+  const stats = {requests: 0, downloads: 0, imageBytes: 0};
+  const server = createServer(async (request, response) => {
+    stats.requests++;
+    response.setHeader("cache-control", "private, no-store");
+    response.setHeader("x-content-type-options", "nosniff");
+    try {
+      const role = authenticate(request.headers.authorization);
+      const {result, counts} = await measure(() => route(service, request, role));
+      response.setHeader("x-asset-work", JSON.stringify(counts));
+      const image = Buffer.isBuffer(result);
+      const bytes = image ? result : Buffer.from(JSON.stringify(result));
+      if (image) {
+        stats.downloads++;
+        stats.imageBytes += bytes.length;
+      }
+      response.writeHead(200, {"content-type": image ? "image/png" : "application/json", "content-length": bytes.length});
+      response.end(bytes);
+    } catch (error) {
+      request.resume();
+      const status = error.status ?? (error.code === "ENOENT" ? 404 : 400);
+      const message = error.code || error instanceof TypeError || error instanceof SyntaxError ?
+        "Invalid request or unavailable data" : error.message;
+      response.writeHead(status, {"content-type": "application/json"});
+      response.end(JSON.stringify({error: message}));
+    }
+  });
+  server.listen({host, port});
+  await once(server, "listening");
+  const address = server.address();
+  return {
+    url: "http://" + (address.family === "IPv6" ? "[" + address.address + "]" : address.address) + ":" + address.port,
+    stats,
+    close: () => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())),
+  };
+}

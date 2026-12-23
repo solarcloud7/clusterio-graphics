@@ -8,18 +8,24 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "pnpm run test:types && node --test test/*.test.js packages/plugin/test/*.test.js",
+    "test": "pnpm run test:types && pnpm run test:standalone && pnpm run test:controller",
+    "test:standalone": "node --import ./test/fixtures/standalone.mjs --test test/*.test.js test/contracts/*.test.js test/end-to-end/*.test.js packages/service/test/*.test.js packages/asset-library/test/*.test.js",
+    "test:controller": "node --test packages/plugin/test/*.test.js",
     "test:types": "tsc --noEmit --strict --target es2024 --module nodenext test/types/consumer.mts",
     "test:package": "pnpm --filter @solarcloud7/clusterio-graphics build && node ci/package.mjs",
     "test:relay": "pnpm run test:package --relay",
     "test:principal": "node packages/plugin/test/real-principal.mjs",
+    "test:artwork": "node --import ./test/fixtures/standalone.mjs test/end-to-end/real-artwork.mjs",
+    "service": "node packages/service/cli/main.js",
     "capture": "node packages/capture/cli.js",
+    "capture:retained": "node capture-retained.mjs",
     "release:prepare": "pnpm test && pnpm run test:package",
     "export-pack": "node cli.js"
   },
   "devDependencies": {
     "@solarcloud7/clusterio-asset-library": "workspace:*",
     "@types/node": "24.19.5",
+    "ajv": "8.20.0",
     "typescript": "5.9.3",
     "pngjs": "7.0.0",
     "yazl": "3.3.1"

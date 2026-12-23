@@ -49,15 +49,15 @@ export function lua(value) {
   throw new Error("Unsupported scene value");
 }
 
-export async function prepareShadows(prototypes, entities, roots, directory) {
+export async function prepareShadows(prototypes, entities, roots, directory, verified) {
   const changes = shadowReferences(prototypes, entities);
-  const originals = await AssetLibrary.openSources(roots);
+  const originals = verified ? undefined : await AssetLibrary.openSources(roots);
   const blanks = new Map(), images = new Map();
   try {
     for (const change of changes) {
       const {source} = change;
       if (!images.has(source)) {
-        const texture = await originals.getTexture(source);
+        const texture = verified ? verified.get(source) : await originals.getTexture(source);
         if (!texture) throw new Error("Missing shadow texture " + source);
         const {width, height} = texture;
         const filename = "blank-" + width + "x" + height + ".png";
@@ -66,13 +66,13 @@ export async function prepareShadows(prototypes, entities, roots, directory) {
           await writeFile(join(directory, filename), png);
           blanks.set(filename, hash("sha256", png));
         }
-        images.set(source, {width, height, sha256: hash("sha256", await texture.toPNG()),
+        images.set(source, {width, height, sha256: texture.sha256 ?? hash("sha256", await texture.toPNG()),
           replacement: "__" + diagnostic + "__/" + filename, replacementSha256: blanks.get(filename)});
       }
       change.replacement = images.get(source).replacement;
     }
   } finally {
-    await originals.close();
+    await originals?.close();
   }
   const rows = changes.map(({path, source, replacement}) => [
     path.map(k => typeof k === "number" ? k + 1 : k), source, replacement,

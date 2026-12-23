@@ -4,17 +4,21 @@ Start with the image your application needs. A gateway button needs one planet i
 
 [What Clusterio already provides](../graphics.md) · [Why a separate plugin?](../graphics.md#why-keep-this-separate-from-clusterio) · [Client data requirements](../graphics.md#do-i-need-a-game-client-instead-of-the-server) · [Add a consumer](integrating.md)
 
+## New service integrations
+
+[Use one service client](service.md) for named icons, native originals and prepared layers. A renderer supplies the scene state. The service selects frames, reports missing layers and shares the pixel work. The examples below describe the existing offline and controller interfaces during migration.
+
 ## Which path fits?
 
 [One package](../../packages/asset-library/README.md) provides both paths. Use a pack to look up an icon by name. Use a source to read the full texture for a renderer. Both give you the same image methods.
 
 ![Choose a named icon from a controller pack or catalog, or a complete texture from the original files. Both expose dimensions, PNG and RGBA.](../images/consumer-choice.svg)
 
-**Who manages the spritesheets?** An offline tool opens a catalog directory and decides when to reload it. The optional controller plugin manages the same files for a running cluster and invalidates old readers when a publication changes. See [how to choose a reader](integrating.md#choose-a-reader).
+**Who manages the spritesheets?** An offline tool opens a catalog directory and decides when to reload it. The controller bridge tracks the service selection and invalidates stale approvals. See [how to choose a reader](integrating.md#choose-a-reader).
 
 The examples measure the encoded PNG returned by `toPNG()`. The same 64 × 64 icon uses 16,384 bytes in RGBA and the 256 × 64 strip uses 65,536. PNG sizes vary with artwork and compression.
 
-- [See which files cross the network](../clusterio.md) when the optional plugin builds a catalog.
+- [See which files cross the network](../clusterio.md) when the controller synchronizes a selection.
 - [Compare four lookups](integrating.md#select-an-image) to see how a category match differs from a concrete prototype lookup.
 
 | Consumer | Where it runs | What it reuses | What stays in the application |
@@ -30,7 +34,7 @@ Chat Relay, Atlas’s inventory branch and Factograph’s native rail runtime us
 
 Suppose a mod moves its iron plate artwork into a different file while preserving its contents.
 
-1. The host follows the filename in the newly resolved prototypes. The same source bytes and layer geometry reuse the cached render.
+1. The service follows the filename in the newly resolved prototypes. The same source bytes and layer geometry reuse the cached render.
 2. A bot and a dashboard still ask for `item/iron-plate`. Neither stores a filename or sheet coordinate.
 3. If the decoded pixels and dimensions match, the visual digest stays the same. Chat Relay can reuse a verified emoji mapping. If the image changed, it can flag the new artwork for review.
 
@@ -44,4 +48,4 @@ Suppose a mod moves its iron plate artwork into a different file while preservin
 | Decode every PNG to detect changes | `getInventory` returns names and visual digests in a batch | Reviewers can inspect changed images without encoding the entire pack. |
 | Handle a changed pack during an async request | The controller revokes stale readers | A consumer can drop late results and keep the localized label. |
 
-For a minimal integration, [read an icon from a generated fixture](integrating.md#try-a-lookup-without-factorio). For a cluster, [configure a single build host](../clusterio.md#setup).
+For a minimal integration, [read an icon from a generated fixture](integrating.md#try-a-lookup-without-factorio). For a cluster, [configure the controller integration](../clusterio.md#setup).

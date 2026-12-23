@@ -1,61 +1,51 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {appendFile} from "node:fs/promises";
+import {createHash} from "node:crypto";
+import {appendFile, readFile} from "node:fs/promises";
+import {setTimeout as delay} from "node:timers/promises";
 import {published, registry, releaseDir, releaseTag, verifyRelease} from "./release.mjs";
 
 const repo = "solarcloud7/clusterio-graphics";
 const env = process.env;
 const git = (...args) => execFileSync("git", args, {encoding: "utf8"}).trim();
 
-export function validateSource(tag, artifact, run, sha, repositoryId) {
+export function checkContext(context, event) {
+  const tag = context.GITHUB_REF_NAME;
   releaseTag(tag);
-  const source = artifact.workflow_run;
-  assert.ok(!artifact.expired && source.repository_id === repositoryId && source.head_repository_id === repositoryId);
-  assert.equal(run.id, source.id);
-  assert.equal(run.path, ".github/workflows/ci.yml");
-  assert.equal(run.event, "push");
-  assert.equal(run.conclusion, "success");
-  assert.equal(run.head_branch, tag);
-  assert.equal(run.head_sha, sha);
-  assert.equal(source.head_sha, sha);
-  assert.equal(artifact.name, `graphics-${tag}-${run.run_attempt}`);
+  assert.equal(context.GITHUB_REPOSITORY, repo);
+  assert.equal(context.GITHUB_EVENT_NAME, "push");
+  assert.equal(context.GITHUB_REF_TYPE, "tag");
+  assert.equal(context.GITHUB_REF, "refs/tags/" + tag);
+  assert.equal(event.ref, context.GITHUB_REF);
+  assert.ok(event.created && !event.deleted && !event.forced, "Expected a new tag");
+  return tag;
 }
 
-async function github(path, options = {}) {
-  const response = await fetch(`https://api.github.com/repos/${repo}/${path}`, {
-    ...options, headers: {Authorization: "Bearer " + env.GH_TOKEN, "Content-Type": "application/json"},
+async function github(path, method = "GET", value) {
+  const upload = Buffer.isBuffer(value);
+  const host = upload ? "uploads.github.com" : "api.github.com";
+  const response = await fetch(`https://${host}/repos/${repo}/${path}`, {
+    method, redirect: "error",
+    headers: {Authorization: "Bearer " + env.GH_TOKEN,
+      "Content-Type": upload ? "application/octet-stream" : "application/json"},
+    body: upload ? value : JSON.stringify(value),
   });
-  if (response.status === 404) return null;
   assert.ok(response.ok, `GitHub ${path} returned ${response.status}`);
-  return response.json();
+  if (response.status !== 204) return response.json();
 }
 
-async function source(tag) {
-  releaseTag(tag);
-  const auto = env.GITHUB_EVENT_NAME !== "workflow_dispatch";
-  if (auto && await github("releases/tags/" + tag)) return;
-  if (auto && !git("tag", "--list", tag)) return;
-  const sha = git("rev-parse", "--verify", `refs/tags/${tag}^{commit}`);
-  git("merge-base", "--is-ancestor", sha, "origin/main");
-  let id = env.ARTIFACT_ID;
-  if (!id) {
-    const runs = await github(`actions/workflows/ci.yml/runs?head_sha=${sha}&event=push&per_page=100`);
-    const run = runs.workflow_runs.find(item => item.head_branch === tag);
-    if (auto && (!run || run.status !== "completed")) return;
-    assert.equal(run?.conclusion, "success", "Expected a successful tag CI run");
-    const result = await github(`actions/runs/${run.id}/artifacts`);
-    id = String(result.artifacts.find(item => item.name === `graphics-${tag}-${run.run_attempt}`)?.id);
-  }
-  assert.match(id, /^[1-9]\d*$/);
-  const artifact = await github("actions/artifacts/" + id);
-  const run = await github("actions/runs/" + artifact.workflow_run.id);
-  validateSource(tag, artifact, run, sha, Number(env.GITHUB_REPOSITORY_ID));
-  const object = git("rev-parse", "--verify", "refs/tags/" + tag);
-  await appendFile(env.GITHUB_OUTPUT, `run_id=${run.id}\nartifact_id=${id}\nsha=${sha}\nobject=${object}\n`);
+export async function checkTag(tag, context, readGit, api) {
+  const ref = "refs/tags/" + tag;
+  assert.equal(readGit("rev-parse", "HEAD"), context.GITHUB_SHA);
+  assert.equal(readGit("rev-parse", "--verify", ref + "^{commit}"), context.GITHUB_SHA);
+  readGit("merge-base", "--is-ancestor", context.GITHUB_SHA, "origin/main");
+  assert.equal(readGit("rev-parse", "--verify", ref), context.TAG_OBJECT);
+  const current = await api("git/ref/tags/" + tag);
+  assert.equal(current.object.sha, context.TAG_OBJECT, "Tag changed after testing");
 }
 
 function newer(candidate, current, channel) {
-  if (!current || current === "0.0.0-stage") return true;
+  if (current === undefined) return true;
   assert.equal(releaseTag("v" + current).channel, channel);
   const numbers = version => version.split(/\.|-(?:alpha|beta|rc)\./).map(BigInt);
   const old = numbers(current);
@@ -68,69 +58,86 @@ export function nextStep(release, metadata) {
   const info = metadata["asset-library"];
   if (published(release, "asset-library", info)) return "finalize";
   assert.ok(newer(version, info["dist-tags"][channel], channel), "Refusing a channel downgrade");
-  return "stage-asset-library";
+  return "publish";
 }
 
-export function authorize(request, next, attempt, confirmed, reserved) {
-  if (request === "status") return "status";
-  if (request !== "auto") assert.equal(request, next, `Only ${next} is available for this version`);
-  if (next === "finalize") return next;
-  if (reserved) return "wait";
-  assert.equal(attempt, "1", "Inspect pending stages before starting a new dispatch");
-  if (request !== "auto") assert.equal(confirmed, "true", "Confirm no pending npm stage for this package and version");
-  return next;
+function submit({channel, packages}) {
+  const {GH_TOKEN, NODE_AUTH_TOKEN, NPM_TOKEN, ...npmEnv} = env;
+  const archive = `./${releaseDir}/${packages["asset-library"].file}`;
+  execFileSync("npm", ["publish", archive, "--ignore-scripts", "--access=public", "--provenance",
+    "--registry=https://registry.npmjs.org/", "--tag", channel], {stdio: "inherit", env: npmEnv});
 }
 
-async function finalize(release, notes) {
+// Only the initial check can authorize a write. Registry propagation retries are read-only.
+export async function publish(release, read, send, wait = delay) {
+  if (nextStep(release, await read(release)) === "finalize") return;
+  await send(release);
+  for (let i = 0; i <= 12; i++) {
+    if (i) await wait(5000);
+    if (nextStep(release, await read(release)) === "finalize") return;
+  }
+  throw new Error("Published version is not visible yet. Re-run failed jobs after registry propagation.");
+}
+
+function notesFor(release) {
+  const {name, integrity, shasum} = release.packages["asset-library"];
+  return `[${name}@${release.version}](https://www.npmjs.com/package/${name}/v/${release.version})\n\n`
+    + `- Integrity \`${integrity}\`\n- SHASUM \`${shasum}\``;
+}
+
+// Listing with write access also finds a draft left by an interrupted upload.
+async function findRelease(tag, api) {
+  for (let page = 1; ; page++) {
+    const results = await api("releases?per_page=100&page=" + page);
+    const matches = results.filter(item => item.tag_name === tag);
+    assert.ok(matches.length <= 1, "Conflicting GitHub releases");
+    if (matches.length || results.length < 100) return matches[0];
+  }
+}
+
+export async function finalize(release, bytes, sha, api) {
   const {tag, channel} = release;
-  const existing = await github("releases/tags/" + tag);
-  if (existing) {
-    assert.ok(!existing.draft && existing.body.trim() === notes.trim(), "Inspect existing GitHub release");
-    console.log("Already finalized");
-    return;
+  const {file, integrity} = release.packages["asset-library"];
+  assert.equal("sha512-" + createHash("sha512").update(bytes).digest("base64"), integrity);
+  const digest = "sha256:" + createHash("sha256").update(bytes).digest("hex");
+  const body = notesFor(release);
+  const prerelease = channel !== "latest";
+  const entry = await findRelease(tag, api) ?? await api("releases", "POST", {
+    tag_name: tag, target_commitish: sha, name: tag, body, prerelease, draft: true,
+  });
+  assert.ok(entry.tag_name === tag && entry.name === tag && entry.prerelease === prerelease
+    && entry.body?.replaceAll("\r\n", "\n").trim() === body, "Inspect conflicting GitHub release");
+  const path = "releases/" + entry.id;
+  let asset = entry.assets.find(item => item.name === file);
+  // GitHub can leave an empty placeholder when its upload server returns 502.
+  if (entry.draft && asset?.state === "starter" && asset.size === 0) {
+    await api("releases/assets/" + asset.id, "DELETE");
+    asset = undefined;
   }
-  // One API call creates the release and notes.
-  const created = await github("releases", {method: "POST", body: JSON.stringify({
-    tag_name: tag, target_commitish: env.TAG_SHA, name: tag, body: notes, prerelease: channel !== "latest",
-  })});
-  assert.ok(created?.html_url);
-  console.log(created.html_url);
-}
-
-async function publish(tag, mode) {
-  const release = await verifyRelease(tag);
-  const next = nextStep(release, await registry(release));
-  const notes = Object.values(release.packages).map(({name, integrity, shasum}) =>
-    `[${name}@${release.version}](https://www.npmjs.com/package/${name}/v/${release.version})\n\n`
-    + `- Integrity \`${integrity}\`\n- SHASUM \`${shasum}\``).join("\n\n");
-  await appendFile(env.GITHUB_STEP_SUMMARY, `${notes}\n\nNext eligible operation based on public versions: ${next}\n`);
-  if (mode === "plan") {
-    const label = `npm-${next}-${tag}`;
-    const reserved = next !== "finalize" && await github("labels/" + label);
-    const operation = authorize(env.OPERATION, next, env.GITHUB_RUN_ATTEMPT, env.NO_PENDING, reserved);
-    await appendFile(env.GITHUB_OUTPUT, `operation=${operation}\nlabel=${label}\n`);
-    if (reserved) await appendFile(env.GITHUB_STEP_SUMMARY, `\n${label} already reserved. Inspect npm before recovery.\n`);
-    return;
+  if (!asset) {
+    assert.ok(entry.draft, "Published release lacks the tested archive");
+    asset = await api(path + "/assets?name=" + file, "POST", bytes);
   }
-  assert.equal(env.PLANNED, next, "Registry changed after preflight");
-  const ref = await github("git/ref/tags/" + tag);
-  assert.equal(ref.object.sha, env.TAG_OBJECT, "Tag changed after preflight");
-  if (mode === "finalize" && next === "finalize") return finalize(release, notes);
-  assert.equal(mode, "stage");
-  assert.equal(env.GITHUB_RUN_ATTEMPT, "1");
-  assert.ok(next.startsWith("stage-"));
-  const pkg = release.packages[next.slice("stage-".length)];
-  const {GH_TOKEN, ...npmEnv} = env;
-  execFileSync("npm", ["stage", "publish", `./${releaseDir}/${pkg.file}`, "--ignore-scripts", "--access=public",
-    "--provenance=false", "--registry=https://registry.npmjs.org/", "--tag", release.channel], {stdio: "inherit", env: npmEnv});
-  await appendFile(env.GITHUB_STEP_SUMMARY, `\nCompare the SHASUM for ${pkg.name} before approving on npm with 2FA.\n`);
+  assert.ok(asset.name === file && asset.state === "uploaded" && asset.size === bytes.length
+    && asset.digest === digest, "GitHub archive mismatch");
+  if (!entry.draft) return entry;
+  const result = await api(path, "PATCH", {draft: false});
+  assert.ok(result.tag_name === tag && !result.draft, "GitHub release is still a draft");
+  return result;
 }
 
 if (import.meta.main) {
-  assert.equal(env.GITHUB_REPOSITORY, repo);
-  assert.equal(env.GITHUB_REF, "refs/heads/main");
-  assert.ok(["workflow_dispatch", "workflow_run", "schedule"].includes(env.GITHUB_EVENT_NAME));
-  if (env.GITHUB_EVENT_NAME === "workflow_dispatch") assert.notEqual(env.OPERATION, "auto");
-  if (process.argv[2] === "source") await source(env.TAG);
-  else await publish(env.TAG, process.argv[2]);
+  const tag = checkContext(env, JSON.parse(await readFile(env.GITHUB_EVENT_PATH, "utf8")));
+  const release = await verifyRelease(tag);
+  await checkTag(tag, env, git, github);
+  if (process.argv[2] === "publish") {
+    await publish(release, registry, submit);
+  } else {
+    assert.equal(process.argv[2], "finalize");
+    assert.equal(nextStep(release, await registry(release)), "finalize", "Verify npm before creating a release");
+    const bytes = await readFile(releaseDir + "/" + release.packages["asset-library"].file);
+    const result = await finalize(release, bytes, env.GITHUB_SHA, github);
+    console.log(result.html_url);
+  }
+  await appendFile(env.GITHUB_STEP_SUMMARY, notesFor(release) + "\n");
 }

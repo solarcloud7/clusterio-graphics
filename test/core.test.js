@@ -3,8 +3,8 @@ import {test} from "node:test";
 import {PNG} from "pngjs";
 import {
   cropIcon, isIconName, pixelDigestV1, uniqueIcons, validSheetHeader,
-} from "../packages/asset-library/core.js";
-import {digest, decode} from "../packages/asset-library/internal.js";
+} from "../packages/asset-library/images/core.js";
+import {digest, decode} from "../packages/asset-library/reader/internal.js";
 
 test("Chat Relay v1 visual digests include dimensions, ignore only hidden RGB and leave bytes intact", () => {
   const data = Buffer.from("12345600fe123401", "hex");

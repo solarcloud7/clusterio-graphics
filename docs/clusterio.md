@@ -1,40 +1,65 @@
-# Set up the Clusterio Asset Library plugin
+# Clusterio controller integration
 
-An administrator selects one default mod pack in Clusterio. The controller publishes a single verified index under `<controller.database_directory>/graphics/principal/`. The host caches definitions and rendered images across pack changes.
+[Service setup](service.md) · [Client examples](consumers/service.md) · [Architecture](architecture/02-service-boundaries.md)
 
-![The controller sends versions and settings. The host verifies sources and returns an index and missing PNGs.](images/build-host.svg)
+The `graphics` plugin follows the controller default. It serializes startup settings with Clusterio's own `ModPack` class and submits enabled mod pins to the independent service. When the service requests a missing archive, the plugin streams that exact pin from the controller's mod store. Applications can continue reading retained artwork while the controller is offline. The last service selection remains available until reconciliation.
+
+The selection's `lastConfirmedAt` records the last selection or reconciliation observed by the service. After a service restart it falls back to the persisted selection time until another check. A successful service read does not establish a live connection to the controller.
 
 ## Setup
 
-1. With Node 24, run `pnpm install --frozen-lockfile` and `pnpm --filter @solarcloud7/clusterio-graphics build`. Use this workspace’s matching plugin and dependency versions on the controller, build host and CLI.
-2. Register the absolute `packages/plugin` path as `graphics` in their plugin lists and restart the affected processes. Grant operators `graphics.manage` to inspect status and request rebuilds.
-3. On one trusted host set `graphics.data_directory` to the full matching client’s `data` folder. Keep the sibling `doc-html/runtime-api.json` and executable available. `graphics.executable` can override the binary path. Other hosts and game servers can remain headless.
-4. Give that host a private writable `graphics.cache_directory` (default `graphics-cache`) and disposable working space. The host uses Clusterio’s mod service to fetch enabled external archives into `host.mods_directory`. Supply trusted mods. Factorio executes their data stage. Use a restricted account and configure network isolation as required by your environment.
-5. Set `graphics.host_id` on the controller to the build host’s numeric ID. For a partial pack version such as `2.1`, also set `graphics.game_version` to an exact matching version such as `2.1.25`. An exact version on the pack already pins the build. Select the controller’s **Default Mod Pack**.
+1. [Register a clean full installation](service.md#first-registration) on the service machine. No Clusterio host needs graphics files or an executable for this integration.
+2. Set the same dedicated `FACTORIO_ASSET_CONTROLLER_TOKEN` in the service and controller environments. Set `FACTORIO_ASSET_SELECTION` on the service if the controller uses a selection other than `clusterio.default`. Keep read and administration credentials separate.
+3. Run `pnpm install --frozen-lockfile` and `pnpm --filter @solarcloud7/clusterio-graphics build`. Install matching workspace builds of the private plugin on the controller and CLI and the updated client in consuming applications. The public package name and plugin ID stay unchanged. Upgrade the plugin, the service and the shared library together. Consumers need library 0.5.0 or newer. An older client only understands the old catalog provider and returns no icons.
+4. Set `graphics.service_url` to the trusted service endpoint. Set `graphics.service_selection` to its assigned name. For a partial mod pack version such as `2.1`, set `graphics.game_version` to the exact registered version such as `2.1.25`. Existing game servers can remain headless.
+5. Choose the controller default. The plugin reconciles on startup, relevant changes, and periodic refresh. Clearing the default withdraws the assignment. Clearing the URL stops synchronization. Neither operation deletes original files.
 
-## What runs
+The plugin has no host entry, private host message, rendering worker or catalog transfer queue. Retire `graphics.host_id`, `graphics.data_directory`, `graphics.executable` and `graphics.cache_directory` when upgrading. Keep any existing offline catalogs until their consumers have migrated. Do not enable two build paths for the same selection.
 
-The controller checks the default on startup, pack and mod updates, configuration changes and host reconnection. It resolves enabled mod versions and archive checksums from the pack and mod store. It serializes startup settings with Clusterio’s mod pack serializer. Runtime settings, disabled mods, titles and per-instance exceptions do not trigger new work.
+## Browse original artwork
 
-On a cache miss the host runs [Factorio offline](definitions.md) in a temporary directory. It records the original prototype dump, resolves icon layers and renders each distinct recipe once. The controller checks the input identity, index and image files before switching the index atomically. Only missing or damaged images cross the connection. The original textures stay with the game files.
+Grant `graphics.browse` only to operators allowed to read PNGs from **every retained installation and mod**, including unassigned sources. This permission is separate from `graphics.manage` and disabled by default. The controller authenticates to the service. The browser receives no service credentials.
 
-Repeated reads use the published catalog. A forced build checks the source files and reuses unchanged [definitions and artwork](reuse.md). Changing the default revokes the prior selection immediately. A different instance assignment gets no catalog. The configured default describes intended inputs. A running instance might still need a restart.
+To test with no default pack, use a separate empty service and [import a single mod](service.md#import-a-mod-without-a-pack). Configure the URL and controller token, build the plugin and open **Asset Library** at `/asset-library`. Listing files reads metadata. Opening a supported PNG or fetching it again requests fresh bytes through the shared client. A successful check should show one original read, zero definition runs, zero decodes and zero transformations. Damage should fail the next read, even if the previous image displayed successfully.
 
-## Check a pack
+Each large PNG travels in bounded messages on the authorized control connection. Unfinished transfers expire after 30 seconds of inactivity and are discarded if the controller changes service or shuts down. The next read rechecks the original.
 
-Replace 42 with the default pack ID.
+## Status and recovery
 
 ```sh
 clusterioctl graphics status 42
 clusterioctl graphics rebuild 42
 ```
 
-`ready` with `available: true` means the catalog is published. An offline host leaves new work waiting. A failed replacement of the same revision can leave the last verified publication available. A changed revision cannot inherit the old one. Missing pins, mismatched files or a failed dump require fixing the reported input. Use rebuild after changing local files without a version change. Clearing `graphics.host_id` disables publication.
+Both commands require `graphics.manage`. The existing `rebuild` command requests reconciliation and reuse of verified work. It never calls Clusterio's exporter. Use `pnpm service status clusterio.default` with the service URL and a reader credential for a detailed gap report.
 
-The controller accepts a descriptor up to 192 KiB and an index up to 32 MiB. A catalog can contain up to 65,536 images, 320 MiB of encoded PNGs and 67,108,864 pixels in total. Use a local filesystem supporting hard links for the controller’s staging directory. Keep old immutable PNGs while readers use them. There is no automatic cache eviction.
+`state` describes synchronization. `coverage` describes the publication that is still available, so a `waiting` controller can report `ready` or `incomplete` coverage. It is empty without a publication.
 
-## Verify independence
+A waiting controller retries after a connection or archive failure. The same rules apply to an ordinary synchronization and to a repair:
 
-Begin with a new default pack, an empty private cache and no instance export. Check the controller status, request an icon, then rebuild. The second build should render zero unchanged recipes and transfer zero new images. Change the default and confirm the earlier snapshot is stale. The [real client test](../packages/plugin/test/real-principal.mjs) automates that sequence.
+| Failure | Publication |
+| --- | --- |
+| Connection failure, timeout, HTTP 408, 429 or 5xx | Kept while the pack inputs are unchanged |
+| Repair archive missing from the controller store | Kept. The other artwork stays usable |
+| Changed or deleted pack, another service or selection | Withdrawn |
+| HTTP 401, 403 or 409, or an answer about another selection, generation, revision or icon | Withdrawn, also when a consumer's own read finds it |
+| Service without icon size limits | Withdrawn. The state is `incompatible` until the service is upgraded |
+| TLS trust failure, another HTTP error, a malformed answer or an unrecognized error while reading the current selection | Withdrawn, for a synchronization and a consumer's new snapshot alike |
 
-Running Clusterio’s own export separately can still render overlapping artwork for Clusterio views. The library never invokes or intercepts that operation.
+New image requests fail during an outage. If the generation and revision still match afterwards, consumers keep the same snapshot identity and open reviews stay valid. Once a snapshot is open, a missing image, an invalid query or an unreadable image does not withdraw the publication. If the service cannot compute an icon's visual digest, the inventory omits that icon and the controller logs a warning with its name. A missing installation requires local service registration. A damaged mod object can be repaired with its exact archive. An invalid pin or settings change cannot authorize the old selection. The plugin ignores late completions, and the service checks assignment generations before updating pointers.
+
+## Dashboard access
+
+Grant `graphics.browse` to open `/asset-library`, browse source files and read original artwork. Add `graphics.status` to view the client inventory and the controller selection on that page. Both permissions default to off. Neither grants `graphics.manage`.
+
+A refresh reads saved observations. It never launches Factorio, rechecks coverage or decodes artwork. `resolved` means definitions are available with no checked needs. `ready` requires checks with no required gaps. Applications appear only when they declare needs for this selection. Two applications can each show one check for the same asset while the overall count stays at one.
+
+The selected pack's declared target must match the configured game version. A pack labelled `2.0` will not select `2.1.25`. For a 2.1 test, use a separate 2.1 pack with the intended built-ins explicitly listed, including Recycler when enabled.
+
+## Consumer access
+
+Prefer `AssetLibrary.connectService({url, token}).forPack("clusterio.default")` for new applications. Use a reader credential. This works without a Clusterio connection. A remote snapshot may finish on its original revision. Its `assertCurrent()` is asynchronous.
+
+For an existing controller consumer, `await AssetLibrary.connect(context)` still provides a principal-only view. The bridge tracks Clusterio assignments and invalidates synchronous `assertCurrent()` on replacement. Explicit instance or pack IDs outside the current default return no artwork. A missing provider yields an empty reader. This compatibility behavior protects workflows such as Discord approval. It does not make the controller a permanent image store.
+
+The [former host design](architecture/a-migration.md) is preserved for comparison. Clusterio core and its standard export operation are unchanged.
