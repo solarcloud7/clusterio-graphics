@@ -69,11 +69,16 @@ function submit({channel, packages}) {
 }
 
 // Only the initial check can authorize a write. Registry propagation retries are read-only.
-export async function publish(release, read, send, wait = delay) {
+export async function publish(release, read, send, wait = delay, now = () => performance.now()) {
   if (nextStep(release, await read(release)) === "finalize") return;
   await send(release);
-  for (let i = 0; i <= 12; i++) {
-    if (i) await wait(5000);
+  const deadline = now() + 8 * 60_000;
+  for (let attempt = 0; attempt <= 48; attempt++) {
+    if (attempt) {
+      const left = deadline - now();
+      if (left <= 0) break;
+      await wait(Math.min(10_000, left));
+    }
     if (nextStep(release, await read(release)) === "finalize") return;
   }
   throw new Error("Published version is not visible yet. Re-run failed jobs after registry propagation.");

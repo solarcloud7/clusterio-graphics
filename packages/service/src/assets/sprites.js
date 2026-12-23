@@ -4,7 +4,7 @@ import {check} from "../storage/store.js";
 const compass = ["north", "north-northeast", "northeast", "east-northeast",
   "east", "east-southeast", "southeast", "south-southeast", "south", "south-southwest",
   "southwest", "west-southwest", "west", "west-northwest", "northwest", "north-northwest"];
-const railway = [["stone_path_background", "stone_path_lower"], ["stone_path", "stone_path"],
+export const railway = [["stone_path_background", "stone_path_lower"], ["stone_path", "stone_path"],
   ["ties", "tie"], ["backplates", "screw"], ["metals", "metal"]];
 const own = (object, key) => object && Object.hasOwn(object, key) ? object[key] : undefined;
 
@@ -35,7 +35,24 @@ function align(table, state, fallback) {
   return row[index(state.alignment, count, "alignment")];
 }
 
-function frame(sprite, state, options) {
+// An empty reverse slot is a Factorio alias only on these two ground types.
+// A concrete modded row always wins, even when it has an unsupported layout.
+export function railPicture(pictures, type, requested) {
+  let bodyDirection = requested;
+  const slot = own(pictures, compass[requested]);
+  if (slot && Object.hasOwn(slot, "alias")) {
+    bodyDirection = compass.indexOf(slot.alias);
+  } else if (slot && Object.keys(slot).length === 0 && requested >= 8 &&
+    (type === "straight-rail" || type === "half-diagonal-rail")) {
+    bodyDirection -= 8;
+  }
+  const row = own(pictures, compass[bodyDirection]);
+  check(bodyDirection >= 0 && bodyDirection % 2 === 0 && row && !Object.hasOwn(row, "alias") &&
+    Object.keys(row).length, "Unsupported rail direction or alias");
+  return {row, bodyDirection};
+}
+
+export function frame(sprite, state, options) {
   check(sprite?.filename && !sprite.stripes && !sprite.filenames && !sprite.apply_runtime_tint,
     "Unsupported sprite definition");
   const width = sprite.width ?? (Array.isArray(sprite.size) ? sprite.size[0] : sprite.size);
@@ -44,7 +61,8 @@ function frame(sprite, state, options) {
   const frames = sprite.frame_count ?? 1;
   const directions = sprite.direction_count ?? 1;
   const variations = sprite.variation_count ?? 1;
-  const variant = variations === 1 ? 0 : index(state.variation, variations, "variation");
+  const variant = options.column1 !== undefined ? index(options.column1 - 1, variations, "rail column")
+    : variations === 1 ? 0 : index(state.variation, variations, "variation");
   let rotation = options.rotation;
   if (rotation === undefined && directions !== 1) {
     const value = direction(state) * directions / 16;
@@ -67,10 +85,29 @@ function frame(sprite, state, options) {
     blend: sprite.blend_mode ?? "normal", renderLayer: options.renderLayer ?? sprite.render_layer};
 }
 
+// Keep usable body layers when a definition also declares parts we cannot draw.
+function attachments(prototype, row, gap) {
+  const missing = new Set();
+  function inspect(source, keys) {
+    for (const key of keys) if (source?.[key]) missing.add(key);
+  }
+  inspect(prototype, ["fence_pictures"]);
+  inspect(prototype.pictures, ["rail_endings", "front_rail_endings", "back_rail_endings",
+    "secondary_render_layers", "fog_mask", "segment_visualisation_endings"]);
+  inspect(row, ["water_reflection", "underwater_structure", "shadow_subtract_mask", "shadow_mask",
+    "segment_visualisation_middle"]);
+  for (const box of [prototype.fluid_box, prototype.input_fluid_box, prototype.output_fluid_box,
+    ...Object.values(prototype.fluid_boxes ?? {})]) {
+    inspect(box, ["pipe_covers", "pipe_covers_frozen", "pipe_picture", "pipe_picture_frozen"]);
+  }
+  for (const role of missing) gap(role, undefined, "Unsupported declared part: " + role);
+}
+
 // Interpret the effective prototype, independent of any map, scene or atlas.
 // A caller may omit an alignment only when it cannot change the selected frame.
-export function spriteLayers(prototype, state, layer, gap) {
-  let count = 0;
+export function spriteLayers(prototype, state, layer, gap, type = prototype.type) {
+  let count = 0, railRow, bodyDirection;
+  if (state.columns1) check(prototype.pictures?.render_layers, "Unsupported rail picture set");
   function add(role, source, options = {}) {
     const layers = source?.layers ? Object.values(source.layers) : [source];
     check(layers.length && (count += layers.length) <= 256, "Invalid sprite layer count");
@@ -104,10 +141,12 @@ export function spriteLayers(prototype, state, layer, gap) {
     });
     railPiece("upper_rail_piece");
   } else if (prototype.pictures?.render_layers) {
-    const row = own(prototype.pictures, compass[direction(state)]);
-    check(row, "Unsupported rail direction");
+    const pictures = prototype.pictures;
+    ({row: railRow, bodyDirection} = railPicture(pictures, type, direction(state)));
     for (const [name, render] of railway) {
-      if (row[name]) add(name, row[name], {renderLayer: prototype.pictures.render_layers[render]});
+      if (railRow[name]) add(name, railRow[name], {renderLayer: pictures.render_layers[render],
+        column1: state.columns1?.[name]});
+      else if (state.columns1) gap(name, undefined, "Missing rail sheet");
     }
   } else {
     let source = prototype.picture ?? prototype.animation ?? prototype.graphics_set?.animation;
@@ -117,7 +156,9 @@ export function spriteLayers(prototype, state, layer, gap) {
     }
     if (source) add("body", source);
   }
+  if (!state.columns1) attachments(prototype, railRow, gap);
   check(count, "Unsupported graphical definition");
+  return bodyDirection;
 }
 
 // A family with no state asks for coverage of the selectable states. Reduce
@@ -148,7 +189,7 @@ export function* coverageStates(prototype) {
     for (const direction of compass) {
       const row = prototype.pictures[direction];
       // Straight and half-diagonal rail sets contain empty direction slots.
-      // They declare no variation to check. Explicit requests still report a gap.
+      // A reverse alias adds no new source regions to check.
       if (!row || Object.keys(row).length === 0) continue;
       const count = Math.max(1, ...railway.flatMap(([key]) =>
         Object.values(row[key]?.layers ?? [row[key]]).map(layer => layer?.variation_count ?? 1)));

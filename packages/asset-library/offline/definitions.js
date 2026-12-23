@@ -126,9 +126,13 @@ function verifyRun(log, inputs, requireFull) {
   if (/Error GlobalModSettings|failed to (?:read|load) mod settings|invalid mod settings/i.test(log)) {
     throw new Error("Factorio rejected mod-settings.dat");
   }
-  const checksums = Object.fromEntries([...log.matchAll(/^\s*[\d.]+ Checksum (?:for|of) (.+?): (\d+)\s*$/gm)]
-    .map(([, name, checksum]) => [name, checksum]));
-  const prototypeChecksum = /^\s*[\d.]+ Prototype list checksum: (\d+)\s*$/m.exec(log)?.[1];
+  const records = [...log.matchAll(/^\s*[\d.]+ Checksum (?:for (?!script __)|of )(.+?): (\d+)\s*$/gm)];
+  const checksums = Object.fromEntries(records.map(([, name, checksum]) => [name, checksum]));
+  const prototypes = [...log.matchAll(/^\s*[\d.]+ Prototype list checksum: (\d+)\s*$/gm)];
+  if (records.length !== Object.keys(checksums).length || prototypes.length !== 1) {
+    throw new Error("Missing or contradictory Factorio checksums");
+  }
+  const prototypeChecksum = prototypes[0][1];
   const expected = ["core", ...inputs.mods.map(m => m.name)];
   if (!prototypeChecksum || Object.keys(checksums).length !== expected.length
     || expected.some(name => !Object.hasOwn(checksums, name))) throw new Error("Factorio loaded a different mod set");
@@ -140,7 +144,8 @@ async function launch(binary, args, options) {
   try {
     await promisify(execFile)(binary, args, {...options, windowsHide: true, maxBuffer: 16 * 1024 ** 2});
   } catch (cause) {
-    throw new Error(cause.killed ? "Factorio dump timed out" : "Factorio --dump-data failed (" + cause.code + ")", {cause});
+    const action = args.includes("--create") ? "--create" : "--dump-data";
+    throw new Error(cause.killed ? "Factorio timed out" : "Factorio " + action + " failed (" + cause.code + ")", {cause});
   }
 }
 
@@ -169,7 +174,13 @@ export async function withArchives(options, build) {
   }
 }
 
-async function dump(request, settings, timeout, run) {
+// Diagnostics and dumps must use the same private inputs and verify the same load log.
+export async function createVerified({request, settings, timeoutMs = 90_000, run = launch}) {
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2 ** 31 - 1) throw new Error("Invalid map timeout");
+  return execute({...request, privateHome: true, requireFull: true}, settings, timeoutMs, run, true);
+}
+
+async function execute(request, settings, timeout, run, create = false) {
   const {manifest, inputs: pins, prepare} = request;
   const work = await mkdtemp(join(tmpdir(), "asset-definitions-"));
   try {
@@ -191,11 +202,14 @@ async function dump(request, settings, timeout, run) {
         }
         options.env = env;
       }
-      await run(binary, ["--config", config, "--mod-directory", dir, "--dump-data"], options);
+      const action = create ? ["--create", join(work, "measurement.zip")] : ["--dump-data"];
+      await run(binary, ["--config", config, "--mod-directory", dir, ...action], options);
     } finally {
       request.measured?.(Math.round(performance.now() - started));
     }
-    const runtime = verifyRun(await readFile(join(work, "factorio-current.log"), "utf8"), pins, request.requireFull);
+    const log = await readFile(join(work, "factorio-current.log"), "utf8");
+    const runtime = verifyRun(log, pins, request.requireFull);
+    if (create) return {runtime, log};
     const file = join(work, "script-output", "data-raw-dump.json");
     if ((await stat(file)).size > maxDumpBytes) throw new Error("Prototype dump exceeds 512 MiB");
     const bytes = await readFile(file);
@@ -274,7 +288,9 @@ async function readOrDump(output, request, settings, timeoutMs, run) {
   } catch (error) {
     if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
   }
-  const {runtime, bytes, prototypes} = await dump(request, settings, timeoutMs, run);
+  // A service queues only a cache miss. Start workspace checks and timing after the wait.
+  const dump = () => execute(request, settings, timeoutMs, run);
+  const {runtime, bytes, prototypes} = await (request.schedule ? request.schedule(dump) : dump());
   const definitionIdentity = {...inputs, inputKey, ...runtime, dumpSha256: sha(bytes)};
   await mkdir(output, {recursive: true});
   await publish(dumpPath, bytes);

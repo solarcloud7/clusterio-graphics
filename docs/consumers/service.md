@@ -2,7 +2,7 @@
 
 [Service setup](../service.md) · [Wire contract](../../contracts/README.md) · [Client types](../../packages/asset-library/client/remote.d.ts)
 
-These examples use the client in this workspace. The compatibility guides describe existing consumers. No application outside this repository is migrated by these examples.
+These examples use the direct service client in `@solarcloud7/clusterio-asset-library` 0.5.0 or newer. The [controller and offline interfaces](integrating.md) use different readers.
 
 ```js
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
@@ -92,4 +92,4 @@ if (metal) {
 }
 ```
 
-Batch the distinct states and place the returned layer images as many times as necessary. The service groups large batches into requests of up to 256. Raw file identity travels with every layer. A blueprint without live signal state can choose an explicit preview state or show the gap. The service never invents a live signal color.
+Batch the distinct states and place the returned layer images as many times as necessary. The client splits large batches into requests of up to 256. Raw file identity travels with every layer. A blueprint without live signal state can choose an explicit preview state or show the gap. The service never invents a live signal color.

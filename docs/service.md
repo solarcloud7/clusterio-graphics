@@ -29,7 +29,7 @@ Use a **clean trusted full installation**. The service copies every regular file
 
 ### Common checks
 
-Registration trusts the local operator's choice of installation. It checks the built-in versions, runtime API and content identities. A matching version string alone cannot authenticate a binary. During resolution the service verifies the executable’s reported version, build, client edition, loaded mods and startup settings. Both `full` and `steam` client editions are supported. Headless and demo editions cannot publish a revision. Use the optional `build` and `installation` fields in the pack to require a particular build number and manifest. Without `installation`, a new selection uses the registration for that version. An already resolved selection stays pinned. Select the replacement manifest explicitly to move it.
+Registration trusts the local operator's choice of installation. It checks the built-in versions, runtime API and content identities. A matching version string alone cannot authenticate a binary. During resolution the service checks the reported version, client edition and loaded mod set, records the build and checks for settings errors. The definition key includes the supplied startup bytes. Both `full` and `steam` client editions are supported. Headless and demo editions cannot publish a revision. Use the optional `build` and `installation` fields in the pack to require a particular build number and manifest. Without `installation`, a new selection requires an unambiguous registration for that version. An already resolved selection stays pinned. Select the replacement manifest explicitly to move it.
 
 The resolver runs on the service host for the registered operating system and architecture. Each run receives private settings, mod list, config, log and output paths. Reusable views share read-only file objects. Only use trusted installations and mods on a worker with restricted filesystem access. The application checks paths and sets file permissions. A hard link is not an isolation boundary against an account able to change those permissions. The worker currently runs under the service account.
 
@@ -87,6 +87,31 @@ For example, save this as `atlas.json` and run `pnpm service declare atlas atlas
 
 Omit `selections` to apply the declaration everywhere. `required` and `optional` accept icon or sprite families, named assets, specific states, and original PNG paths. Membership comes from the effective prototypes. Add `capped: true` to an icon if the application reads it through the controller connection, so coverage checks the [limited size](graphics.md#icon-sizes). An empty required family produces a gap. Coverage can be ready before any transformations. With no declared needs the pack is `resolved` with `untested` coverage. `ready` requires a checked need and no required gaps. Optional gaps remain visible. A disconnect leaves declarations installed. `pnpm service undeclare atlas` explicitly removes one.
 
+## Ground rail evidence
+
+An authenticated `POST /v1/revisions/{revision}/rail-profile` is the explicit
+measurement request behind [snapshot.railProfile()](../packages/asset-library/README.md#ground-rail-bodies).
+No payload is required. Dashboard reads, coverage checks and explicit frame
+queries never run the probe. The first eligible request uses a private
+`--create` workspace with the same client, enabled mods and startup bytes as
+the definition run. Only a control script is added. The service verifies the
+build, edition, mod checksums and prototype checksum before retaining the
+observed entity positions under `rail-ids-v1` in the service directory.
+
+The service runs one Factorio process at a time. Definition dumps and rail
+measurements share a queue. Requests for the same revision share one measurement.
+Cached results remain available while another pack runs.
+
+After a failed measurement, the service returns the same gaps for that revision
+for 60 seconds. The next explicit request can retry. Restarting the service
+clears this cooldown. Verified measurements survive a restart.
+
+A damaged evidence record also gives gaps. Restore a verified
+backup or move the affected revision's record aside with the service stopped
+before requesting a new measurement. The record is independent of the
+disposable prepared images. A layout gap concerns one heading. Keep the
+profile, frame table and art pinned to their revision across default changes.
+
 ## Retention and repair
 
 - `pnpm service remove default` withdraws only the named assignment. The old revision and sources remain available to pinned readers.
@@ -95,4 +120,4 @@ Omit `selections` to apply the declaration everywhere. `required` and `optional`
 - Stop the service before `pnpm service cleanup MANIFEST`. Inspect the preview of protected selections, saved revisions, shared files and exclusive bytes. Only `pnpm service cleanup MANIFEST --apply` removes an unreferenced source. This version conservatively protects every resolved revision, including former defaults. There is no automatic expiry or command for forcibly retiring a pinned revision.
 - `pnpm capture:retained SCENE.json default` uses the selected retained view and definitions for a private diagnostic run. A capable graphical client is still required. Captures never run as a side effect of a read. See [reference capture](shared-capture.md).
 
-See the [implementation and evidence](architecture/implementation.md) for known limits and the difference between generated tests and full-client parity.
+See [graphical coverage](architecture/07-asset-selection.md#graphical-coverage) for supported selectors and [failure and recovery](architecture/11-recovery.md) for what remains usable when a dependency is unavailable.

@@ -1,3 +1,10 @@
+import {groundColumns, profileGap, uniformColumns, type RailProfile} from "@solarcloud7/clusterio-asset-library/rails";
+
+export function savedRail(profile: RailProfile) {
+  return profileGap(profile) ?? groundColumns(profile, {type: "straight-rail", name: "tram",
+    direction: 8, x: -47, y: -47});
+}
+
 import {AssetLibrary, pixelDigestV1, type AssetContext, type AssetPack} from "@solarcloud7/clusterio-asset-library";
 
 async function preview(pack: AssetPack) {
@@ -72,6 +79,15 @@ export async function service(url: string, token: string) {
     await client.declare("map", {required: [{kind: "original", path: "__base__/a.png", capped: true}]});
     const selected = client.forPack("clusterio.default");
     const current = await selected.snapshot();
+    const profile = await current.railProfile();
+    const choice = savedRail(profile);
+    if (!choice || "reason" in choice) throw new Error("Missing measured rail choice");
+    const {columns1} = choice;
+    const rail = {kind: "sprite", type: "straight-rail", name: "tram"} as const;
+    await current.batch([{...rail, state: {direction: 8, columns1}}]);
+    await current.getLayers({...rail, state: {direction: 8, columns1: uniformColumns(1)}});
+    // @ts-expect-error Explicit columns and the legacy scalar cannot be mixed.
+    await current.batch([{...rail, state: {direction: 8, columns1, variation: 1}}]);
     await (await selected.snapshot({capped: true})).getInventory(["technology"]);
     const images = await current.batch([
       {kind: "icon", category: "item", name: "iron-plate"},
@@ -90,4 +106,13 @@ export async function service(url: string, token: string) {
   } finally {
     await client.close();
   }
+}
+
+import {deckPictures, selectDeck, transitionPictures, selectTransition} from "@solarcloud7/clusterio-asset-library/rails/elevated";
+
+export async function elevated(prototype: Record<string, unknown>) {
+  const deck = deckPictures("elevated-straight-rail", 0, prototype, (_, col) => [col]);
+  const ramp = await transitionPictures("rail-ramp", 0, prototype, ({index}) => [[index], []]);
+  return [selectDeck(deck, "elevated-straight-rail", 0, [false, true], () => false),
+    selectTransition(ramp, [true, false])];
 }

@@ -225,7 +225,9 @@ test("a damaged original identifies its source pin and only that archive is acqu
   const before = f.service.stats();
   await f.command({action: "rebuild", packId: 1});
   await f.wait(1, "ready");
-  assert.equal(f.provider.catalog(1), previous);
+  // Consumers may have read a shorter inventory before this controller noticed the damage.
+  assert.deepEqual(f.provider.catalog(1), previous);
+  assert.notEqual(f.provider.catalog(1), previous);
   assert.equal(f.service.stats().storage.stored, before.storage.stored + 1);
   assert.equal(f.service.stats().acquisition.archives, 2);
   assert.equal(f.service.stats().definitions.runs, 1);
@@ -255,23 +257,100 @@ test("unavailable repair input leaves other icons and the partial selection avai
   assert.equal((await copper.toRGBA())[0], 33);
 });
 
+test("a repair under the same revision replaces the publication once so consumers read the restored icons", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  await f.service.declare("chat", {required: [item]});
+  const pack = f.connection.principal();
+  const names = async snapshot => (await snapshot.getInventory(["item"])).map(icon => icon.name).sort();
+  const before = await pack.snapshot();
+  const complete = await names(before);
+  const id = sha(image([77]));
+  const damage = () => rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  const {files} = f.controller.modStore, saved = new Map(files);
+  const changed = t.mock.fn(), published = t.mock.fn();
+  t.after(f.provider.onCatalogChanged(changed));
+  t.after(f.provider.onCatalogPublished(published));
+
+  // The archive is missing from the controller store and comes back later.
+  await damage();
+  files.clear();
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1, "incomplete");
+  const partial = await pack.snapshot();
+  const {revision, fingerprint} = f.provider.catalog(1);
+  assert.ok((await names(partial)).length < complete.length);
+  // New damage and a repeated failure keep the snapshot. Nothing came back.
+  await f.command({action: "rebuild", packId: 1});
+  await t.waitFor(() => assert.equal(f.warnings.filter(text => /unavailable/.test(text)).length, 2));
+  assert.equal(partial.identity, before.identity);
+  assert.equal(changed.mock.callCount(), 0);
+  for (const [name, mod] of saved) files.set(name, mod);
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1, "ready");
+  assert.equal(f.provider.catalog(1).revision, revision);
+  assert.equal(f.provider.catalog(1).fingerprint, fingerprint);
+  assert.throws(partial.assertCurrent, /Stale/);
+  const repaired = await pack.snapshot();
+  assert.notEqual(repaired.identity, partial.identity);
+  assert.deepEqual(await names(repaired), complete);
+  assert.equal(changed.mock.callCount(), 1);
+  assert.equal(published.mock.callCount(), 1);
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1, "ready");
+  repaired.assertCurrent();
+  assert.equal(changed.mock.callCount(), 1);
+
+  // A consumer reads the inventory while a slow upload is still repairing it.
+  await damage();
+  const {fetch} = globalThis, gate = Promise.withResolvers();
+  const slow = t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (options?.method === "PUT") await gate.promise;
+    return fetch(url, options);
+  });
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1, "incomplete");
+  const during = await pack.snapshot();
+  assert.ok((await names(during)).length < complete.length);
+  gate.resolve();
+  await f.wait(1, "ready");
+  slow.mock.restore();
+  assert.throws(during.assertCurrent, /Stale/);
+  assert.deepEqual(await names(await pack.snapshot()), complete);
+  assert.equal(changed.mock.callCount(), 2);
+});
+
 test("a late completion cannot undo a newer controller default or publish stale pixels", async t => {
   const started = Promise.withResolvers(), release = Promise.withResolvers();
-  let first = true;
+  let runs = 0;
   const {service, packs, choose, wait, provider} = await environment(t, async (...args) => {
-    if (first) { first = false; started.resolve(); await release.promise; }
+    if (++runs === 2) { started.resolve(); await release.promise; }
     await simulateFactorio(...args);
   });
-  await started.promise;
+  // Return to a cached pack while the other pack still holds the only Factorio slot.
+  await wait(1);
+  const original = provider.catalog(1);
+  const {fetch} = globalThis;
+  const replies = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const response = await fetch(url, options);
+    if (options.method === "POST") replies.push(response.status);
+    return response;
+  });
   try {
     packs.get(2).settings.startup.set("option", {value: true});
     await choose(2);
-    await wait(2);
+    await started.promise;
+    await choose(1);
+    await wait(1);
   } finally { release.resolve(); }
-  await t.waitFor(() => assert.equal(service.stats().definitions.runs, 2));
-  assert.equal(service.pointer("clusterio.default").packId, 2);
-  assert.equal(provider.catalog(1), undefined);
-  assert.equal(provider.catalog(2).revision, service.pointer("clusterio.default").revision);
+  await t.waitFor(() => assert.deepEqual(replies, [200, 409]));
+  assert.equal(service.stats().definitions.runs, 2);
+  assert.equal(service.pointer("clusterio.default").packId, 1);
+  assert.equal(provider.catalog(2), undefined);
+  assert.equal(provider.catalog(1).revision, original.revision);
+  assert.equal(provider.catalog(1).revision, service.pointer("clusterio.default").revision);
+  assert.notEqual(provider.catalog(1).fingerprint, original.fingerprint);
 });
 
 test("an archive changed in the controller store fails its pin and can be supplied after repair", async t => {

@@ -46,7 +46,7 @@ A waiting controller retries after a connection or archive failure. The same rul
 | Service without icon size limits | Withdrawn. The state is `incompatible` until the service is upgraded |
 | TLS trust failure, another HTTP error, a malformed answer or an unrecognized error while reading the current selection | Withdrawn, for a synchronization and a consumer's new snapshot alike |
 
-New image requests fail during an outage. If the generation and revision still match afterwards, consumers keep the same snapshot identity and open reviews stay valid. Once a snapshot is open, a missing image, an invalid query or an unreadable image does not withdraw the publication. If the service cannot compute an icon's visual digest, the inventory omits that icon and the controller logs a warning with its name. A missing installation requires local service registration. A damaged mod object can be repaired with its exact archive. An invalid pin or settings change cannot authorize the old selection. The plugin ignores late completions, and the service checks assignment generations before updating pointers.
+New image requests fail during an outage. If the generation and revision still match afterwards, consumers keep the same snapshot identity and open reviews stay valid. When a repair restores missing files, consumers get a new snapshot identity under the same revision. They must read the inventory again and reopen any review. Once a snapshot is open, a missing image, an invalid query or an unreadable image does not withdraw the publication. If the service cannot compute an icon's visual digest, the inventory omits that icon and the controller logs a warning with its name. A missing installation requires local service registration. A damaged mod object can be repaired with its exact archive. An invalid pin or settings change cannot authorize the old selection. The plugin ignores late completions, and the service checks assignment generations before updating pointers.
 
 ## Dashboard access
 
@@ -54,7 +54,7 @@ Grant `graphics.browse` to open `/asset-library`, browse source files and read o
 
 A refresh reads saved observations. It never launches Factorio, rechecks coverage or decodes artwork. `resolved` means definitions are available with no checked needs. `ready` requires checks with no required gaps. Applications appear only when they declare needs for this selection. Two applications can each show one check for the same asset while the overall count stays at one.
 
-The selected pack's declared target must match the configured game version. A pack labelled `2.0` will not select `2.1.25`. For a 2.1 test, use a separate 2.1 pack with the intended built-ins explicitly listed, including Recycler when enabled.
+A partial target must match the configured version. A pack labelled `2.0` cannot select `2.1.25`. An exact target supplies its own version. List the intended built-ins explicitly, including Recycler when enabled.
 
 ## Consumer access
 
@@ -62,4 +62,4 @@ Prefer `AssetLibrary.connectService({url, token}).forPack("clusterio.default")` 
 
 For an existing controller consumer, `await AssetLibrary.connect(context)` still provides a principal-only view. The bridge tracks Clusterio assignments and invalidates synchronous `assertCurrent()` on replacement. Explicit instance or pack IDs outside the current default return no artwork. A missing provider yields an empty reader. This compatibility behavior protects workflows such as Discord approval. It does not make the controller a permanent image store.
 
-The [former host design](architecture/a-migration.md) is preserved for comparison. Clusterio core and its standard export operation are unchanged.
+The [controller and direct reader paths](architecture/02-service-boundaries.md#two-ways-to-reach-the-service) both use the independent service. Clusterio core and its standard export operation are unchanged.

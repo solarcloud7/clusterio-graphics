@@ -1,6 +1,8 @@
 export {listen} from "./api/http.js";
 import {claim} from "./storage/lease.js";
 import {sources} from "./acquisition/sources.js";
+import {railMeasurements} from "./definitions/rail-ids.js";
+import {railProfile} from "./assets/rail-profile.js";
 import {definitions} from "./definitions/resolve.js";
 import {assets} from "./assets/library.js";
 import {processor} from "./processing/images.js";
@@ -38,6 +40,7 @@ async function initialize(store, options) {
   const original = sources(store, options);
   await original.registry.discover();
   const resolver = definitions(store, original, options);
+  const measure = railMeasurements(store, resolver, options);
   const images = processor(store, options);
   const library = assets(store, images);
   const assignments = await selections(store, original, resolver, library);
@@ -55,6 +58,7 @@ async function initialize(store, options) {
       return {installation: game?.id, mods: mods.map(({id, name, version}) => ({id, name, version})), missing};
     },
     ...assignments,
+    async railProfile(revision) { return railProfile(await resolver.open(revision), measure); },
     async batch(revision, requests) {
       const originals = Array.isArray(requests) && requests.every(query => query?.kind === "original");
       return library.batch(await resolver.open(revision, originals ? "originals" : "definitions"), requests);

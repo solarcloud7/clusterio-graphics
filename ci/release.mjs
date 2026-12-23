@@ -26,6 +26,10 @@ const files = [
   "offline/textures.js",
   "package.json",
   "provider.js",
+  "rails/elevated.d.ts",
+  "rails/elevated.js",
+  "rails/index.d.ts",
+  "rails/index.js",
   "reader/catalog.js",
   "reader/internal.js",
   "reader/selection.js",
@@ -52,7 +56,9 @@ export function validateLibrary(key, pkg, paths, version) {
   assert.ok(!pkg.private && !pkg.scripts, "Expected a public library without lifecycle scripts");
   assert.deepEqual(pkg.publishConfig, {access: "public", registry: "https://registry.npmjs.org/"});
   assert.deepEqual(paths.toSorted(), files, `Unexpected contents of ${key}`);
-  assert.deepEqual(pkg.exports, {".": "./index.js", "./provider": "./provider.js", "./offline": "./offline/index.js"});
+  assert.deepEqual(pkg.exports, {".": "./index.js", "./provider": "./provider.js",
+    "./offline": "./offline/index.js", "./rails": "./rails/index.js",
+  "./rails/elevated": "./rails/elevated.js"});
   assert.deepEqual(pkg.dependencies, {pngjs: "7.0.0", yauzl: "3.4.0"});
   assert.deepEqual(pkg.optionalDependencies, {sharp: "0.35.6"});
 }
@@ -100,7 +106,7 @@ export async function registry(release, keys = libraries) {
   for (const key of keys) {
     const {name} = release.packages[key];
     const response = await fetch("https://registry.npmjs.org/" + name.replace("/", "%2f"), {redirect: "error",
-      headers: {"Cache-Control": "no-cache"}});
+      signal: AbortSignal.timeout(15_000), headers: {"Cache-Control": "no-cache"}});
     assert.ok(response.ok, `${name} returned HTTP ${response.status}. Check public registry access.`);
     result[key] = await response.json();
   }

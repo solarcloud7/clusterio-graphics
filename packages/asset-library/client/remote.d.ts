@@ -1,3 +1,4 @@
+import type {Columns1, Dir16, RailProfile} from "../rails/index.js";
 import type {AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, Signal} from "../index.js";
 import type {Readable} from "node:stream";
 
@@ -22,14 +23,15 @@ export interface PackSpec {
   build?: number;
 }
 
-export interface SpriteState {
+export type SpriteState = {direction: Dir16; columns1: Columns1; variation?: never} | {
+  columns1?: never;
   direction?: string | number;
   elevation?: "ground" | "elevated";
   color?: string;
   alignment?: number;
   frame?: number;
   variation?: number;
-}
+};
 
 type Selector = {category: string; type?: never} | {type: string; category?: never};
 export type SpriteQuery = Selector & {name: string; state?: SpriteState};
@@ -79,6 +81,8 @@ export interface AssetResult {
   type?: string;
   size?: number;
   state?: SpriteState;
+  /** Resolved source picture. The requested heading remains in state.direction. */
+  bodyDirection?: Dir16;
   image?: ServiceImage;
   layers: readonly AssetLayer[];
   gaps: readonly AssetGap[];
@@ -138,6 +142,8 @@ export interface ServiceSnapshot extends ServiceReader {
   readonly revision: string;
   readonly packId?: number;
   readonly definitionIdentity: DefinitionIdentity;
+  /** Explicitly request ground rail data. The first request may run a private measurement. */
+  railProfile(): Promise<RailProfile & {definitionIdentity: DefinitionIdentity}>;
   /** Both checks contact the service. A failed connection rejects. */
   isCurrent(): Promise<boolean>;
   assertCurrent(): Promise<void>;

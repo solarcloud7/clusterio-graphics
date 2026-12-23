@@ -2,13 +2,15 @@
 
 [Architecture](README.md) · [Diagrams](diagrams.md)
 
-**Applications describe what they know. The library supplies what Factorio's graphics mean.** A message knows an item name. A live map knows the signal state. A blueprint may know the direction and track layout but have no live signal state. One client should serve all three without forcing them to recreate the game's graphics rules.
+A direct reader opens a named service selection and pins a snapshot. A controller consumer can follow the current default through the plugin. The [client guides](../consumers/README.md) cover these APIs and local file access.
+
+## Shared client access
 
 ```mermaid
 flowchart LR
-    CR[Chat Relay] --> C1[Shared Client]
-    AT[Atlas] --> C2[Shared Client]
-    FG[Factograph] --> C3[Shared Client]
+    CR[Chat Relay example] --> C1[Shared Client]
+    AT[Atlas example] --> C2[Shared Client]
+    FG[Factograph example] --> C3[Shared Client]
 
     C1 --> L[Factorio Asset Library]
     C2 --> L
@@ -20,21 +22,20 @@ flowchart LR
     style P fill:#805c23,color:#fff
 ```
 
+These are examples of how applications can share a service. Direct readers can access retained revisions while Clusterio is disconnected. The service cannot confirm controller changes it has not received.
+
 ## Shared behavior
-
-An application connects to the service, declares required and optional families or individual assets, and selects the appropriate pack for its task. The client pins a revision for related work. It supports discovery, status and gaps, requests for one or many assets, and notification of changes.
-
-The service supplies finished Factorio icons, original files at their original fidelity, or individually prepared layers with placement metadata. The caller should be able to relate a result to its revision and source. A client can reuse verified bytes locally once it knows which result the current request means. See the [client transfer diagram](../service-architecture.md#avoiding-repeat-transfers).
 
 ```mermaid
 flowchart TD
-    A[Atlas requests elevated rail]
+    A[Renderer pins a revision]
     P[Pack definitions]
     M[Source manifest]
-    O[Original file object]
+    O[Verified original]
     Q{Requested representation}
 
-    A --> P
+    A -->|Layer request| P
+    A -->|Original path| M
     P --> M
     M --> O
     O --> Q
@@ -46,7 +47,7 @@ flowchart TD
     C -->|No| W[Process requested layer]
     W --> K[Store prepared result]
 
-    R --> APP[Atlas]
+    R --> APP[Renderer]
     U --> APP
     K --> APP
 
@@ -55,17 +56,53 @@ flowchart TD
     style W fill:#245b91,color:#fff
 ```
 
-The original object in this diagram can be identified through its manifest. A cached layer should not require rereading and hashing the entire source sheet. The service owns integrity checks and repair.
+Use `getOriginal(path)` for a complete PNG, `getLayers(query)` for a sprite and `getIcon(query)` for a finished icon. The Node client splits a [batch](../consumers/service.md) into requests of at most 256 queries and preserves input order. Check the gaps on each result.
 
-## Chat Relay · A legendary iron plate
+## Avoiding repeat transfers
 
-Chat Relay chooses the relevant pack and asks for an iron plate item icon and a legendary quality icon from the same revision. The library supplies each image. Chat Relay decides where to place the badge, generates a Discord preview, manages permissions and approved emoji IDs, and checks freshness immediately before an upload. If an icon is missing or ambiguous, it can relay localized text.
+```mermaid
+flowchart TD
+    A[Application requests asset] --> B[Shared Asset Library Client]
+    B --> E[Resolve metadata for pinned revision]
+    E --> C[Application calls toPNG or toRGBA]
+    C --> D{Verified bytes cached?}
+    D -->|Yes| F[Return local artwork]
+    D -->|No| G[Join or start download]
+    G --> H[Verify bytes and cache if they fit]
+    H --> F
 
-**Why inventory needs care.** The [current inventory](../chat-relay.md) supplies a digest of visible pixels for each icon. Requiring those digests on the first listing would force preparation of every icon. One proposal is to list names, coverage, and changes in resolved inputs first. Changed inputs prompt a check. They do not prove the pixels differ. Obtain visual digests on demand and verify the actual final composition separately. The [inventory policy remains open](b-open-decisions.md).
+    style F fill:#176b4a,color:#fff
+    style G fill:#245b91,color:#fff
+```
 
-## Atlas · A train on elevated rails
+Resolving metadata still contacts the service. The [transport](../../packages/asset-library/client/transport.js) downloads image bytes on access, verifies size, SHA-256 and dimensions, and shares successful downloads by digest. Each connection has a bounded in-memory cache, 32 MiB by default. A failed download from an older publication cannot invalidate a newly opened snapshot. The dashboard's source browser requests fresh verification separately.
 
-Atlas determines connectivity, direction, elevation, animation state, and where the train belongs in the world. It asks for the necessary variations together. The library selects frames, applies graphical transformations, and provides the roles and relative placement of the layers.
+## Service and offline readers
+
+```mermaid
+flowchart TD
+    C[Clusterio default mod pack] --> P[Controller plugin]
+    P --> D[Service selection]
+    S[Registered installation and imported mods] --> D
+    D --> R[Service reader]
+    D --> K[Controller publication]
+    K --> CR[Default pack icon reader]
+    F[Local game files and mod ZIPs] --> T[Original texture reader]
+    F --> E[Explicit offline export]
+    E --> O[File catalog reader]
+    R --> A[Application presentation]
+    CR --> A
+    T --> A
+    O --> A
+```
+
+The offline APIs use local files. `openSources` exposes textures and `openCatalog` reads an existing publication. An explicit [offline export](../../README.md#export-an-entire-mod-pack) builds its own catalog. Neither reader selects a live service revision.
+
+## Chat Relay and approvals
+
+A bot can call `getInventory` to compare visual digests, then request an exact type and name for a preview. A quality overlay changes the final image. The bot owns the overlay, permissions and approval record. It checks [freshness](10-revisions.md#before-an-external-action) before writing to Discord. See the [Chat Relay contract](../chat-relay.md).
+
+## Atlas and drawing order
 
 ```mermaid
 flowchart BT
@@ -81,21 +118,8 @@ flowchart BT
     style D fill:#214e78,color:#fff
 ```
 
-Read the diagram from terrain upwards. Atlas needs to put a vehicle between the deck and foreground details. Flattening the entire rail into one picture would make that impossible. Atlas keeps control of scene order, anchors, padding, and any map sheets it builds. An offline build can request its inputs as a batch without imposing that layout on the service.
+This example shows application drawing order. The service does not guarantee all of these layers. Atlas knows the visible terrain, train positions and topology. It can reuse prepared assets or read [complete textures](../consumers/atlas.md) where the selector lacks coverage.
 
-## Factograph · A blueprint with 500 rail segments
+## Factograph and blueprint state
 
-Factograph interprets the blueprint and its connections. It can submit the distinct states together and reuse the returned images for 500 placements. It owns the final layout and any cover slots. The library owns selecting the rectangles for the rail variations.
-
-Two proposed refinements address real differences between consumers.
-
-- A blueprint lacking live state could request an explicit static preview. Return the chosen state or say which information is missing. Do not quietly invent a live state.
-- A [native rail record](../consumers/blueprints.md#factograph-native-rails) needs the identity of the complete original PNG. Returning it with the layer would avoid a full-sheet transfer merely to compute that identity. The original itself remains available.
-
-These examples describe the intended division of work. The [migration appendix](a-migration.md) explains how it differs from today's integrations.
-
----
-
-Discussion records 07, 09–10, 12, 21–23, 28–29. See the [source note](README.md#how-to-read-these-chapters).
-
-[← On-demand processing and reuse](08-processing.md) · [Architecture](README.md) · [Revision changes and active work →](10-revisions.md)
+A blueprint can supply entity names and directions without live signal colors. The renderer chooses a preview convention or leaves the state unresolved. It can group equal requests and place returned pixels many times. The [blueprint guide](../consumers/blueprints.md) separates cover icons from scene rendering.

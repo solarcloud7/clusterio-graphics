@@ -16,14 +16,14 @@ Set the library version in the reviewed PR. From a clean release checkout use No
 ```sh
 pnpm install --frozen-lockfile
 pnpm run release:prepare
-node ci/release.mjs v0.5.0
+node ci/release.mjs v0.6.0
 ```
 
 The package job standardizes the gzip OS byte before testing the packed workspace. The tested archive and manifest are `dist/asset-library/asset-library.tgz` and `dist/asset-library/release.json`. Compare the SHA-512 integrity and npm SHASUM with the PR package job. Stop on any mismatch. For paired consumer verification, use [the Chat Relay checks](chat-relay.md) with a compatible trusted checkout.
 
 ## Authorize a release
 
-After merge, confirm the exact reviewed commit on `origin/main` and check that the version is unused. Release one version at a time. Create a new tag such as `v0.5.0` on that commit and push only that tag. Stable releases use `latest`. Versions such as `v0.6.0-beta.1` use their own `alpha`, `beta` or `rc` channel. A tag must match the packed library version.
+After merge, confirm the exact reviewed commit on `origin/main` and check that the version is unused. Release one version at a time. Create a new tag such as `v0.6.0` on that commit and push only that tag. Stable releases use `latest`. Versions such as `v0.7.0-beta.1` use their own `alpha`, `beta` or `rc` channel. A tag must match the packed library version.
 
 1. [Publish Clusterio Asset Library](../.github/workflows/publish.yml) accepts newly created version tags in the upstream repository. It calls [CI](../.github/workflows/ci.yml) with read access for the same syntax, types, standalone, controller and package checks as a PR. A PR, branch push or manual CI run has no publishing job.
 2. CI checks ancestry and uploads one tested archive and its manifest for 30 days. Both release jobs download that artifact by ID. Each verifies the tag object and commit, membership in `main` history, package name, version, exact files, dependencies and checksums. Neither rebuilds the library.
@@ -32,6 +32,8 @@ After merge, confirm the exact reviewed commit on `origin/main` and check that t
 
 ## Recover an interrupted run
 
-Open the original tag run and choose **Re-run failed jobs**. An existing npm version with matching hashes and channel skips publication. A conflicting version or changed tag stops the run. If npm accepted the package but the job lost the response, wait for the public metadata to appear before retrying. To compare it with a locally verified candidate, run `node ci/release.mjs v0.5.0 --check-public`.
+npm can take a few minutes to show an accepted version. After upload, the job checks public registry metadata every ten seconds for up to eight minutes. These retries only read metadata. They never submit the archive again.
+
+Open the original tag run and choose **Re-run failed jobs**. An existing npm version with matching hashes and channel skips publication. A conflicting version or changed tag stops the run. If npm accepted the package but the job lost the response, wait for the public metadata to appear before retrying. To compare it with a locally verified candidate, run `node ci/release.mjs v0.6.0 --check-public`.
 
 If only the GitHub job failed, retry that job. It resumes a matching draft and reuses an already verified attachment. It can replace an empty upload placeholder. A conflicting release or asset requires inspection. If the artifact has expired, re-run all jobs on the original tag and compare the checksums again. Never move a tag or replace a published version with different bytes.

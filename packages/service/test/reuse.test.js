@@ -4,6 +4,9 @@ import {join} from "node:path";
 import test from "node:test";
 import {PNG} from "pngjs";
 import {emitDump, image, installation} from "../../../test/fixtures/installation.mjs";
+import {uniformColumns} from "@solarcloud7/clusterio-asset-library/rails";
+import {settings} from "../../../test/fixtures/lifecycle.mjs";
+import {track, tracks} from "../../../test/fixtures/rails.mjs";
 import {openService} from "../src/index.js";
 
 async function checkFrames(t, pixelCacheBytes, perBatch) {
@@ -98,4 +101,33 @@ test("514 icon results share three originals and warm reads require zero new pix
   assert.equal(warm.storage.sourceReads, before.storage.sourceReads);
   assert.equal(warm.processing.preparedReads, 0);
   t.diagnostic(JSON.stringify({cold: before.processing, warm: warm.processing}));
+});
+
+test("concurrent explicit bodies across revisions reuse crops while preserving their own anchors", async t => {
+  const f = await tracks(t);
+  const service = await openService(f.options);
+  t.after(() => service.close());
+  await service.importInstallation(f.registration);
+  await service.importMod(f.paint, [f.bytes]);
+  const select = id => service.select("default", {...f.spec, settings: settings(id)});
+  const a = await select(34), b = await select(46);
+  const read = pack => service.batch(pack.revision, [1, 2].map(i => ({...track,
+    state: {direction: 8, columns1: uniformColumns(i)}})));
+  const [first, second] = await Promise.all([read(a), read(b)]);
+  assert.equal(first[0].bodyDirection, 0);
+  assert.equal(second[0].bodyDirection, 8);
+  assert.deepEqual(first[0].layers[2].shift, [0.5, 1]);
+  assert.deepEqual(second[0].layers[2].shift, [1, 2]);
+  for (const [i, result] of first.entries()) {
+    assert.equal(result.layers.length, 5);
+    for (const layer of second[i].layers) {
+      assert.equal(layer.image.sha256, result.layers[0].image.sha256);
+      const bytes = await service.image(b.revision, layer.image.sha256);
+      assert.equal(PNG.sync.read(bytes).data[0], [80, 120][i]);
+    }
+  }
+  assert.deepEqual(await read(a), first);
+  assert.equal(service.stats().processing.decodes, 1);
+  assert.equal(service.stats().processing.crops, 2);
+  assert.deepEqual(f.runs, []);
 });

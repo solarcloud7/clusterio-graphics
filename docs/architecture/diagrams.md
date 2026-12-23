@@ -1,179 +1,135 @@
-# Diagram guide and earlier designs
+# Diagram guide
 
-[Architecture](README.md)
+[Architecture](README.md) · [Service setup](../service.md) · [Controller setup](../clusterio.md)
 
-The [interactive lifecycle](../asset-library-lifecycle.html) has six selectable cases. The [service overview](../service-architecture.md#where-the-clusterio-plugin-fits) shows the independent service and controller-only plugin. Start with those two diagrams for the agreed direction.
+Start with [where the plugin fits](02-service-boundaries.md#where-the-clusterio-plugin-fits). To trace an individual image, follow [selection](07-asset-selection.md#resolve-a-request), [processing](08-processing.md#two-callers-one-preparation) and [transfer](09-shared-client.md#avoiding-repeat-transfers).
 
-This guide locates the 39 Mermaid diagrams from the discussion. Each original appears once across the architecture chapters and the service overview. The [revision timeline](10-revisions.md#the-green-signal-changes-sides) adds a worked example of two overlapping jobs.
+## Architecture diagrams
 
-## Where to find the diagrams
-
-| Discussion | Figures and context |
+| Subject | Figures |
 |---|---|
-| 05–09 | [From pack to application](01-asset-lifetime.md) · [Early readiness model](#readiness-before-first-use) · [Train between rail layers](09-shared-client.md#atlas--a-train-on-elevated-rails) |
-| 18 | [Audited delivery paths](a-migration.md) · [Replaced ZIP](04-source-acquisition.md#the-failure-this-rules-out) · [Proposed division of work](03-readiness.md) |
-| 19 | [Verified inventory](11-recovery.md) · [A, B, and C sharing sources](01-asset-lifetime.md#follow-the-cost-across-three-packs) |
-| 20–21 | [Storage behind the controller](#when-the-controller-was-in-the-read-path) · [Shared images](#from-original-images-to-complete-sources) · [First-use workers](#moving-image-work-off-the-import-host) · [Two simultaneous requests](12-acceptance.md#exercise-the-six-lifecycle-scenarios) |
-| 22 | [Earlier in-process client](../service-architecture.md#original-shared-client-diagram) · [Client-side reuse](../service-architecture.md#avoiding-repeat-transfers) |
-| 23 | [Full service and plugin diagram](02-service-boundaries.md) · [Archive request sequence](02-service-boundaries.md#what-the-plugin-does-on-a-change) · [All three clients](09-shared-client.md) |
-| 24 | [Two import paths](04-source-acquisition.md#two-ways-to-introduce-the-same-pack) · [Definitions and originals](07-asset-selection.md) |
-| 25 | [Archive-backed inventory and duplication](#why-the-archive-is-an-import-format) · [Shared mod manifests](05-storage.md#why-file-level-storage) · [Shared installation content](#sharing-files-across-builds-and-mods) |
-| 26 | [Paths and file objects](05-storage.md) · [Build changes and the combined store](#sharing-files-across-builds-and-mods) · [ZIP import](05-storage.md#installations-and-mods-share-one-store) · [Resolver environment](#what-needs-to-be-temporary) · [Original or prepared](09-shared-client.md#shared-behavior) |
-| 27 | [Shared installation paths and three isolated workspaces](06-definition-resolution.md#what-a-worker-sees-on-a-miss) |
-| 28 | [Signal selection](07-asset-selection.md#resolve-a-request) · [Tint branches](08-processing.md#what-counts-as-the-same-work) · [Signals A, B, and C](08-processing.md#follow-a-change-one-layer-at-a-time) · [Iron and copper](07-asset-selection.md#the-iron-plate-test) · [Concurrent packs](08-processing.md#two-callers-one-preparation) · [Four responsibilities](README.md) |
+| Architecture overview | [Four responsibilities](README.md) |
+| Asset lifetime | [From pack to application](01-asset-lifetime.md#from-pack-to-application) · [Follow the cost across three packs](01-asset-lifetime.md#follow-the-cost-across-three-packs) |
+| Service boundaries | [Where the Clusterio plugin fits](02-service-boundaries.md#where-the-clusterio-plugin-fits) · [Who owns each step](02-service-boundaries.md#who-owns-each-step) · [What the plugin does on a change](02-service-boundaries.md#what-the-plugin-does-on-a-change) · [Two ways to reach the service](02-service-boundaries.md#two-ways-to-reach-the-service) |
+| Readiness | [Acquisition, coverage and preparation](03-readiness.md#acquisition-coverage-and-preparation) |
+| Source acquisition | [Two ways to introduce the same pack](04-source-acquisition.md#two-ways-to-introduce-the-same-pack) · [Why a replacement ZIP cannot change a saved revision](04-source-acquisition.md#why-a-replacement-zip-cannot-change-a-saved-revision) |
+| Storage | [What has an identity?](05-storage.md#what-has-an-identity) · [How a ZIP becomes a source](05-storage.md#how-a-zip-becomes-a-source) · [Why file-level storage](05-storage.md#why-file-level-storage) |
+| Resolution | [Shared files across installations](06-definition-resolution.md#shared-files-across-installations) · [What a worker sees on a miss](06-definition-resolution.md#what-a-worker-sees-on-a-miss) |
+| Asset selection | [From definitions to files](07-asset-selection.md#from-definitions-to-files) · [Resolve a request](07-asset-selection.md#resolve-a-request) · [An icon override](07-asset-selection.md#an-icon-override) |
+| Processing | [What counts as the same work?](08-processing.md#what-counts-as-the-same-work) · [Pack A prepares three layers](08-processing.md#pack-a-prepares-three-layers) · [Pack B changes the light](08-processing.md#pack-b-changes-the-light) · [Pack C replaces the body](08-processing.md#pack-c-replaces-the-body) · [Two callers, one preparation](08-processing.md#two-callers-one-preparation) · [Same frame in different revisions](08-processing.md#same-frame-in-different-revisions) |
+| Client | [Shared client access](09-shared-client.md#shared-client-access) · [Shared behavior](09-shared-client.md#shared-behavior) · [Avoiding repeat transfers](09-shared-client.md#avoiding-repeat-transfers) · [Service and offline readers](09-shared-client.md#service-and-offline-readers) · [Atlas and drawing order](09-shared-client.md#atlas-and-drawing-order) |
+| Revision changes | [The green signal changes sides](10-revisions.md#the-green-signal-changes-sides) |
+| Recovery | [Know what remains usable](11-recovery.md#know-what-remains-usable) |
 
-## Why the drawings changed
+## Application diagrams
 
-The following sketches preserve the reasoning behind the direction. The notes identify where the discussion moved on. Expand a drawing to compare it with the linked chapter.
+| Subject | Figures |
+|---|---|
+| Readers | [Consumer choices](../images/consumer-choice.svg) · [Icon lookup and ambiguity](../images/icon-selection.svg) |
+| Maps and blueprints | [Atlas marker and texture paths](../consumers/atlas.md#one-texture-reader-two-kinds-of-output) · [Blueprint cover and scene](../images/blueprint-rendering.svg) |
+| Controller consumers | [Chat Relay approval](../consumers/chat-relay.md#when-does-a-preview-become-an-upload) · [Surface Export destination](../consumers/surface-export.md#a-gateway-to-nauvis) |
+| Icon sizes | [Export comparison](../images/export-comparison.svg) shows the capped catalog sizes. [Direct service reads](../graphics.md#icon-sizes) can return larger icons. |
+| Pack lifecycle | [Interactive walkthrough of six scenarios](../asset-library-lifecycle.html) · [Controller and service exchange](../images/build-host.svg) |
+
+The reader and blueprint drawings show the local catalog and texture APIs. Controller icons come from the service on demand. See [service examples](../consumers/service.md) for direct requests.
+
+## Service and storage diagrams
+
+- [Readiness before first use](#readiness-before-first-use)
+- [Two routes to the service](#two-routes-to-the-service)
+- [First-use processing](#first-use-processing)
+- [Shared images](#shared-images)
+- [From a mod ZIP to retained files](#from-a-mod-zip-to-retained-files)
+- [Duplicate files in two archives](#duplicate-files-in-two-archives)
+- [Three builds sharing artwork](#three-builds-sharing-artwork)
+- [Different executables and scripts](#different-executables-and-scripts)
+- [Installation and mod manifests](#installation-and-mod-manifests)
+- [Resolving a pack](#resolving-a-pack)
 
 ### Readiness before first use
 
-**Earlier assumption.** The initial sketch put “Prepare missing artwork” before “Pack ready”. That would force a first render for every required image. [Chapter 3](03-readiness.md) separates verifying coverage from preparing pixels. A fresh, fully covered pack can be ready with an empty image cache.
-
-<details>
-<summary>Combining requirements in the first readiness sketch</summary>
+A selection can have a revision while its image cache is empty. [Coverage](03-readiness.md) checks the artwork that applications have declared for that selection.
 
 ```mermaid
 flowchart TD
-    A["Chat Relay requirements"] --> D
-    B["Atlas requirements"] --> D
-    C["Factograph requirements"] --> D
+    R["Resolved pack revision"] --> C
+    A["Each app’s required<br/>and optional needs"] --> C
+    C["Check files, definitions,<br/>regions and known failures"] --> Q{"Any required gaps?"}
+    Q -->|Yes| I["Incomplete<br/>Report the gaps"]
+    Q -->|No| N{"Outputs checked?"}
+    N -->|No| U["Resolved<br/>Coverage untested"]
+    N -->|Yes| V["Ready<br/>Optional gaps allowed"]
 
-    D["Asset Library combines requirements"]
-    E["Clusterio default mod pack"] --> F
-    D --> F["Discover matching assets"]
-    F --> G["Identify existing reusable artwork"]
-    G --> H["Prepare missing artwork"]
-    H --> I["Verify availability"]
-    I --> J["Pack ready"]
+    I --> S["Serve verified assets<br/>on request"]
+    U --> S
+    V --> S
 
-    style D fill:#205c47,color:#fff
-    style F fill:#205c47,color:#fff
-    style G fill:#205c47,color:#fff
-    style H fill:#205c47,color:#fff
-    style I fill:#205c47,color:#fff
-    style J fill:#214e78,color:#fff
+    style U fill:#245b91,color:#fff
+    style I fill:#805c23,color:#fff
+    style V fill:#176b4a,color:#fff
 ```
 
-</details>
+An empty required family counts as a gap even when there is nothing to check. A status request rechecks coverage. The [dashboard](../clusterio.md#dashboard-access) reads the saved result. Neither operation prepares images.
 
-### When the controller was in the read path
+### Two routes to the service
 
-**Superseded deployment.** This design kept permanent storage centrally available, but callers still depended on a running controller. The [original client sketch](../service-architecture.md#original-shared-client-diagram) also assumed local, in-process calls for plugins. The [independent service](02-service-boundaries.md) keeps the useful central ownership while allowing clients to read known revisions through a controller outage.
-
-<details>
-<summary>The plugin as the route to storage</summary>
+The [controller plugin](02-service-boundaries.md#where-the-clusterio-plugin-fits) follows Clusterio’s default pack. A standalone application can open a named selection directly.
 
 ```mermaid
 flowchart TD
-    subgraph H[Build Host]
-        F[Factorio Installation]
-        D[Definition Resolution]
-        V[Source Acquisition]
-        F --> D
-        F --> V
+    subgraph C["Clusterio controller"]
+        D["Default pack<br/>and mod store"] --> P
+        I["Controller consumer"] <-->|Icon snapshot| P["Asset Library plugin"]
     end
-
-    subgraph C[Clusterio Controller]
-        M[Existing Mod Management]
-        P[Asset Library Plugin]
-        M --> P
+    P <-->|Pack sync and capped icons| S
+    A["Direct client<br/>Service URL and token"] <-->|Pinned reads| S
+    subgraph L["Asset Library service"]
+        S["Service API"] --> R["Resolve selections<br/>and serve artwork"]
+        R --> V[("Sources, definitions<br/>and prepared images")]
     end
+    F["Registered full<br/>Factorio client"] --> R
 
-    subgraph L[Persistent Asset Library Storage]
-        O[Original Artwork]
-        I[Source Inventory]
-        R[Mod Pack Definitions]
-        K[Prepared Artwork Cache]
-    end
+    style P fill:#805c23,color:#fff
+    style S fill:#245b91,color:#fff
+    style V fill:#176b4a,color:#fff
+```
 
-    V -->|New original artwork| O
-    V --> I
-    D --> R
-    M -->|Verified mod sources| V
+The plugin sends the versions, startup settings and any missing mod ZIPs. It checks that the publication still matches the default. A [direct reader](../consumers/service.md) can continue using its retained revision during a controller outage while the service and its sources remain accessible.
 
-    P <--> L
+### First-use processing
 
-    P --> CR[Chat Relay]
-    P --> AT[Atlas]
-    P --> FG[Factograph]
+The service selects the source for each request from the pinned revision. An original PNG or a whole, untinted sprite needs no transform. For a layer that needs a transform, the service shares each [operation](08-processing.md) by its inputs and parameters.
+
+```mermaid
+flowchart TD
+    Q["Pinned snapshot"] -->|Original path| O["Verify the original PNG"]
+    Q -->|Sprite layer| L["Select the frame<br/>and verify its source"]
+    L --> K["Key each crop or tint by<br/>input digest and options"]
+    K --> P{"Already running?"}
+    P -->|Yes| J["Join the work"]
+    P -->|No| C{"Valid cached result?"}
+    C -->|Yes| H["Reuse PNG"]
+    C -->|No| W["Process once<br/>and save PNG"]
+    J --> R["Return layer reference<br/>and placement"]
+    W --> R
+    H --> R
+    R --> B["Client reads bytes<br/>by digest as needed"]
+    O --> B
 
     style O fill:#176b4a,color:#fff
-    style I fill:#176b4a,color:#fff
-    style R fill:#176b4a,color:#fff
-    style K fill:#805c23,color:#fff
+    style J fill:#245b91,color:#fff
+    style H fill:#176b4a,color:#fff
+    style W fill:#805c23,color:#fff
 ```
 
-</details>
+The same pixels can have different offsets in two revisions. The service reuses the pixels and returns each revision’s placement separately. The client can [reuse verified bytes](09-shared-client.md#avoiding-repeat-transfers) it already has.
 
-### Moving image work off the import host
+### Shared images
 
-**Retained decision.** A build host can disconnect before the first request for a particular signal. Readiness therefore requires originals and definitions to be usable by the service's image workers without that host. The earlier drawing shows the handoff. [Chapter 6](06-definition-resolution.md) now explains how the service can also resolve new combinations from retained sources.
-
-<details>
-<summary>Originals and definitions feed service-side workers</summary>
-
-```mermaid
-flowchart TD
-    subgraph H[Build Host]
-        F[Factorio Client]
-        E[Source Acquisition]
-        D[Definition Resolution]
-        F --> E
-        F --> D
-    end
-
-    subgraph L[Asset Library]
-        subgraph S[Persistent Storage]
-            O[Original Artwork]
-            M[Graphical Definitions]
-            K[Prepared Artwork Cache]
-        end
-
-        R[Asset Request]
-        I[Interpret Graphical Definition]
-        C{Already prepared?}
-        W[Image Processing Workers]
-        A[Return Asset]
-
-        R --> I
-        M --> I
-        I --> C
-        C -->|Yes| K
-        C -->|No| W
-        O --> W
-        W --> K
-        K --> A
-        O -->|Original requested| A
-    end
-
-    E --> O
-    D --> M
-
-    subgraph Applications
-        CR[Chat Relay]
-        AT[Atlas]
-        FG[Factograph]
-    end
-
-    A --> CR
-    A --> AT
-    A --> FG
-
-    style O fill:#176b4a,color:#fff
-    style M fill:#176b4a,color:#fff
-    style W fill:#245b91,color:#fff
-    style K fill:#805c23,color:#fff
-```
-
-</details>
-
-### From original images to complete sources
-
-**Expanded scope.** Identical images can be shared across releases. Only keeping images, however, would leave us unable to evaluate a previously unseen combination of scripts and settings after the original installation disappears.
+Identical artwork can appear under several paths. A [source manifest](05-storage.md) also includes scripts and other files required by the resolver.
 
 <details>
-<summary>Several source versions refer to one image</summary>
+<summary>Shared images</summary>
 
 ```mermaid
 flowchart LR
@@ -193,60 +149,36 @@ flowchart LR
 
 </details>
 
-### Why the archive is an import format
+### From a mod ZIP to retained files
 
-**Earlier alternative.** Keeping ZIPs intact would preserve installation inputs. It would also store the same 988 unchanged images twice in this illustrative update. The [manifest alternative](05-storage.md#why-file-level-storage) preserves the required files and directory structure without requiring byte-for-byte recreation of a ZIP.
-
-<details>
-<summary>How the inventory originally pointed into archives</summary>
+A pack pins the archive by name, version and SHA-1. During [import](05-storage.md#how-a-zip-becomes-a-source), the service also checks SHA-256 against any supplied or previously recorded value.
 
 ```mermaid
 flowchart TD
-    subgraph S[Permanent Verified Sources]
-        F[Factorio 2.1.25]
-        SA[Space Age 2.1.25]
-        M[Maraxsis Archive]
-        X[Additional Mod Archive]
-    end
+    Z["Stage the incoming ZIP"] --> P{"Checksums match?"}
+    P -->|Yes| M{"Valid tree, entries<br/>and mod metadata?"}
+    M -->|No| X["Reject import<br/>Keep prior sources intact"]
+    P -->|No| X
+    M -->|Yes| O["Store distinct files<br/>by SHA-256"]
+    O --> T["Save paths and file digests<br/>in the mod manifest"]
+    T --> A["Record the archive identity<br/>and its manifest reference"]
+    A --> D["Discard the staged ZIP"]
+    X --> D
+    A --> R["Resolve packs and<br/>read retained files"]
 
-    subgraph I[Asset Inventory]
-        A[Iron Plate]
-        B[Elevated Rail]
-        C[Maraxsis Machine]
-        D[Modded Item]
-    end
-
-    A --> F
-    B --> SA
-    C --> M
-    D --> X
-
-    subgraph P[Mod Pack Definitions]
-        PA[Pack A]
-        PB[Pack B]
-        PC[Pack C]
-    end
-
-    PA --> A
-    PA --> B
-    PB --> A
-    PB --> B
-    PB --> C
-    PC --> A
-    PC --> B
-    PC --> C
-    PC --> D
-
-    style F fill:#176b4a,color:#fff
-    style SA fill:#176b4a,color:#fff
-    style M fill:#176b4a,color:#fff
-    style X fill:#176b4a,color:#fff
+    style X fill:#805c23,color:#fff
+    style T fill:#176b4a,color:#fff
+    style R fill:#245b91,color:#fff
 ```
 
-</details>
+Validation covers the root directory, paths, entry types, sizes, CRCs and the name and version in `info.json`. A [replacement ZIP](04-source-acquisition.md#why-a-replacement-zip-cannot-change-a-saved-revision) cannot change the files a saved revision uses.
+
+### Duplicate files in two archives
+
+This example shows why the service stores individual files. The matching images in the two input archives share objects [after import](05-storage.md#why-file-level-storage).
 
 <details>
-<summary>Why archive-level storage repeats unchanged images</summary>
+<summary>Duplicate files in two archives</summary>
 
 ```mermaid
 flowchart TD
@@ -261,12 +193,12 @@ flowchart TD
 
 </details>
 
-### Sharing files across builds and mods
+### Three builds sharing artwork
 
-**Retained design.** These three views show progressively more detail. A new build can replace an executable while sharing textures and sounds. The two kinds of source manifest can reference the same file objects.
+For stored copies, version-specific files and identical images can coexist in the same store. The version numbers illustrate the relationships.
 
 <details>
-<summary>Three game releases with unchanged artwork</summary>
+<summary>Three builds sharing artwork</summary>
 
 ```mermaid
 flowchart TD
@@ -287,8 +219,12 @@ flowchart TD
 
 </details>
 
+### Different executables and scripts
+
+An unchanged texture or sound can keep its identity when code changes. An administrator-managed mount keeps files in its own directory.
+
 <details>
-<summary>Two game installations with changed executables and scripts</summary>
+<summary>Different executables and scripts</summary>
 
 ```mermaid
 flowchart TD
@@ -325,8 +261,12 @@ flowchart TD
 
 </details>
 
+### Installation and mod manifests
+
+The same stored file can supply different paths in different source trees.
+
 <details>
-<summary>One object store shared by installations and mods</summary>
+<summary>Installation and mod manifests</summary>
 
 ```mermaid
 flowchart TD
@@ -372,41 +312,29 @@ flowchart TD
 
 </details>
 
-### What needs to be temporary
+### Resolving a pack
 
-**Refinement.** An early drawing put the entire reconstructed installation in a temporary environment. [The later design](06-definition-resolution.md) reuses read-only directory trees across resolutions. The job's configuration, selection, logs, and output remain private. A definition cache hit can bypass this whole environment.
-
-<details>
-<summary>The original temporary resolution environment</summary>
+The [resolver](06-definition-resolution.md) looks up the exact game, source manifests, enabled mods and settings. Simultaneous requests for the same inputs share a job.
 
 ```mermaid
 flowchart TD
-    O[Immutable Object Store]
-    F[Factorio Installation Manifest]
-    M[Mod Manifests]
-    P[Mod Pack Configuration]
-
-    O --> W
-    F --> W
+    Q{"Verified definitions<br/>for these inputs?"}
+    Q -->|Yes| H["Reuse the result<br/>No launch"]
+    Q -->|No| C{"Private workspace<br/>Which installation?"}
+    C -->|Mounted| M["Verify the mount<br/>for in-place use"]
+    C -->|Stored| V["Open the stored<br/>installation view"]
     M --> W
-    P --> W
+    V --> W
+    W["Link verified mod trees<br/>Set mod list and settings"]
+    W --> F["Run the full client<br/>with --dump-data"]
+    F --> K["Check the log and dump<br/>Remove the workspace"]
+    K -->|Valid| S["Save definitions<br/>and revision"]
+    K -->|Failed| E["Report the failure"]
 
-    subgraph W[Temporary Resolution Environment]
-        G[Reconstructed Factorio Installation]
-        D[Reconstructed Mod Directories]
-        S[Startup Settings]
-        L[Enabled Mod List]
-    end
-
-    W --> R[Run Factorio offline]
-    R --> E[Resolved Prototype Definitions]
-    E --> V[Validate and retain definitions]
-    V --> X[Release temporary environment]
-
-    style O fill:#176b4a,color:#fff
-    style V fill:#176b4a,color:#fff
+    style H fill:#176b4a,color:#fff
+    style F fill:#245b91,color:#fff
+    style S fill:#176b4a,color:#fff
+    style E fill:#805c23,color:#fff
 ```
 
-</details>
-
-[Return to the architecture guide](README.md)
+The [dump runner](../../packages/asset-library/offline/definitions.js) removes the private workspace on success or failure. It reads the dump into memory before cleanup so the service can save the verified result. The service checks the reported game version, edition, loaded mods, checksums and settings errors. A requested build must match before the selection can use the result. The shared files stay in place. Running games keep their own mod lists and settings.

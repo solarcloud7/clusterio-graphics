@@ -2,9 +2,9 @@
 
 [Architecture](README.md) · [Diagrams](diagrams.md)
 
-**First establish which pixels mean “green” in this revision.** Only then ask whether those pixels are already prepared. Looking up a cached image by prototype name alone can return a perfectly valid image of the wrong state.
+A name describes what the caller wants. The effective prototype in the pinned revision determines which path, rectangle and layers supply it. A different mod can change that choice without touching a PNG.
 
-A pack revision binds effective definitions to its verified sources. Definitions can reference several originals, and many definitions can point to one file. A “source” in an asset response is the verified file supplying the pixels. A different mod may have written the rule that selected it.
+## From definitions to files
 
 ```mermaid
 flowchart LR
@@ -14,7 +14,7 @@ flowchart LR
         M[Maraxsis Machine]
     end
 
-    subgraph Originals[Permanent Original Artwork]
+    subgraph Originals[Verified original artwork]
         P1[Iron Plate PNG]
         P2[Signal Texture]
         P3[Signal Shadow]
@@ -35,14 +35,9 @@ flowchart LR
     style P5 fill:#176b4a,color:#fff
 ```
 
+An icon query uses a concrete type and name or an unambiguous category and name. For a reference such as `__base__/graphics/icons/iron-plate.png`, the selector looks up the base root of the pinned installation, then the relative path. A mod path resolves against its own enabled tree. A missing file or a frame outside the recorded PNG dimensions produces a gap.
+
 ## Resolve a request
-
-Suppose Atlas asks for an elevated rail signal facing east and showing green. Atlas knows the state of the world. The service knows how this revision draws that state.
-
-1. Pin the revision. Resolve the requested representation and the prototype in its category or exact type. A rail signal item icon and a placed rail signal have different meanings. If a name matches several prototypes, report the ambiguity.
-2. Use that revision's effective definition. Interpret direction, elevation, animation or variation, and any other supplied context. If a state is missing, explain what is needed. An application should never have to calculate a spritesheet coordinate to resolve an ambiguity.
-3. Resolve each referenced path through its source manifest. Select the correct frames and separate pixel operations from placement instructions. An image reference can cross module boundaries.
-4. Ask the [shared processing service](08-processing.md) for the requested representations. For exact originals, return verified file bytes. For a layered result, include layer roles, dimensions, offsets, scale, order, and relevant drawing instructions alongside each available image. Identify missing parts individually.
 
 ```mermaid
 flowchart TD
@@ -67,7 +62,7 @@ flowchart TD
     L --> M[("Shared artwork cache")]
     M --> K
 
-    K --> N["Return individual layers<br/>with placement and drawing instructions"]
+    K --> N["Return individual layers<br/>with order and placement metadata"]
     N --> O["Atlas draws its scene"]
 
     style A fill:#245b91,color:#fff
@@ -76,21 +71,23 @@ flowchart TD
     style O fill:#245b91,color:#fff
 ```
 
-## A worked selection
+For a rail signal, the caller supplies the state it knows. The [sprite selector](../../packages/service/src/assets/sprites.js) chooses the ground or elevated picture set, maps the signal color to a structure frame and uses the direction and alignment table for rotation. If the possible alignment entries disagree, the caller must supply an alignment index.
 
-The following numbers illustrate the decision. They are not coordinates applications should hard-code.
+In the illustration the picture set contains separate shadow, body and light layers. Their source regions and drawing roles come from that definition. A renderer receives the layers in order with their source identities, regions, shifts, scale, tint, blend and available render-layer names. It positions them in the scene.
 
-| Layer | What the library selects | What travels with the result |
-|---|---|---|
-| Shadow | The shadow frame for this direction | Offset of 12, 8 and its place behind the body |
-| Body | A 64 × 64 region starting at 128, 64 | Its anchor and scale |
-| Light | A 32 × 32 region starting at 32, 0 with the effective tint | Relative placement above the body |
+## Graphical coverage
 
-If a mod moves the light four pixels, return a new offset. If it changes which region represents green, return the frame from the new region. If it only changes a script unrelated to these assets, the new definition run can lead to exactly the same prepared layers. No comparison of one pack's mod list against its predecessor can reliably make these decisions.
+| Request | What the service can return |
+|---|---|
+| Original | The verified PNG, including its full strip and original bit depth. |
+| Icon | A named or layered square icon. Space locations prefer usable starmap art. Direct reads use the first layer's native geometry up to 2,048 px. The controller and offline catalog apply [category limits](../graphics.md#icon-sizes). |
+| Sprite | Supported single-file pictures, directional sets, animation frames and layers. Frame and variation indices are zero-based. |
+| Rail signal | Structure and supported static track pieces from the selected picture set. |
+| Rail body | Pieces in a concrete picture row with one variation for the request. An empty reverse direction can be unsupported. |
 
-## The iron plate test
+Striped and multi-file animations and runtime tints are unsupported. The selector does not reconstruct a whole entity. It can omit attachments such as fences, rail endings, reflections or pipe covers without adding a gap. A successful body or family check therefore cannot certify these parts. The application owns connections, scene ordering and any preview convention.
 
-A startup setting can make the iron plate item use the copper plate icon. The iron plate name is still correct. The source of the requested artwork has changed.
+## An icon override
 
 ```mermaid
 flowchart LR
@@ -103,12 +100,4 @@ flowchart LR
     style C fill:#176b4a,color:#fff
 ```
 
-Resolve the icon from the current revision each time a selection is established. When the copper artwork and transformations already match, the service can return the same result under both names. A mod that only moves or renames an identical file can likewise leave the pixel work unchanged.
-
-If an unchanged name produces the old pixels after a frame remapping, revision selection has failed. If the right pixels arrive only after changing Atlas or Factograph's crop logic, the library still leaves its work to applications.
-
----
-
-Discussion records 09–10, 13, 19, 24, 28–29. See the [source note](README.md#how-to-read-these-chapters).
-
-[← Materialization and definition resolution](06-definition-resolution.md) · [Architecture](README.md) · [On-demand processing and reuse →](08-processing.md)
+Pack B redefines iron plate to use copper plate artwork. A lookup by name alone would return the wrong asset. The [selector](../../packages/service/src/assets/selection.js) follows B's definition and the [processor](08-processing.md) can reuse the existing copper pixels if the operations match.

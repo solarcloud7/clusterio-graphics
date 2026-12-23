@@ -270,3 +270,23 @@ test("discovery, coverage and delivery agree on the requested size without decod
   const results = await service.batch(revision, queries);
   assert.deepEqual(results.map(row => row.image?.width), [64, undefined, undefined, 256]);
 });
+
+test("declared rail endings block required coverage and remain visible in optional coverage", async t => {
+  const f = await scenario(t);
+  const service = await openService({...f.options, run: (binary, args, {cwd}) =>
+    emitDump(cwd, {item: {}, recipe: {}, "straight-rail": {rail: {pictures: {render_layers: {}, rail_endings: [{filename: strip}],
+      north: {metals: {filename: strip, width: 1, height: 1}}}}}})});
+  t.after(() => service.close());
+  await service.importInstallation(f.registration);
+  await service.select("default", {...f.spec, mods: f.spec.mods.filter(m => m.name !== "paint")});
+  const family = {kind: "sprite", type: rail.type};
+  const original = {kind: "original", path: strip};
+  for (const required of [true, false]) {
+    await service.declare("atlas", required ? {required: [family]} : {required: [original], optional: [family]});
+    const status = await service.status("default");
+    assert.equal(status.ready, !required);
+    assert.equal(status.gaps[0].required, required);
+    assert.equal(status.gaps[0].missing[0].role, "rail_endings");
+    assert.equal(service.stats().processing.decodes, 0);
+  }
+});
