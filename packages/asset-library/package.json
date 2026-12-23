@@ -38,6 +38,8 @@
     "rails/elevated.js",
     "rails/index.d.ts",
     "rails/index.js",
+    "rails/signals.d.ts",
+    "rails/signals.js",
     "reader/catalog.js",
     "reader/internal.js",
     "reader/selection.js"
@@ -47,7 +49,8 @@
     "./provider": "./provider.js",
     "./offline": "./offline/index.js",
     "./rails": "./rails/index.js",
-    "./rails/elevated": "./rails/elevated.js"
+    "./rails/elevated": "./rails/elevated.js",
+    "./rails/signals": "./rails/signals.js"
   },
   "dependencies": {
     "pngjs": "7.0.0",

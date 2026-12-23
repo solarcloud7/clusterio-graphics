@@ -116,3 +116,17 @@ export async function elevated(prototype: Record<string, unknown>) {
   return [selectDeck(deck, "elevated-straight-rail", 0, [false, true], () => false),
     selectTransition(ramp, [true, false])];
 }
+
+import {signalSites, signalAlignment, signalPictures, selectSignal} from "@solarcloud7/clusterio-asset-library/rails/signals";
+
+export async function signal(prototype: Record<string, unknown>) {
+  const sites = signalSites([[0, -1, 0, 1], [0, 1, 8, 1]]);
+  const table = await signalPictures("rail-chain-signal", prototype, 1, async ({index}) => index);
+  if (!sites) return;
+  const {x, y, direction, turn} = sites[0];
+  const placement = {x: 1 + x, y: 1 + y, direction, turns: [turn]};
+  const alignment = signalAlignment(placement);
+  if (!alignment) return;
+  return [alignment.alignmentOffset0, alignment.alignmentIndex0,
+    selectSignal(table, {...placement, color: "blue"})?.["elevated-rail-screw"]];
+}

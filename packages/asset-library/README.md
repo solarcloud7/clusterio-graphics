@@ -117,3 +117,39 @@ and supports after them, upper between deck structure and plates, back before
 metal, high between fence and foreground, and near after elevated trains.
 The application owns topology, moving objects, resolution and final drawing.
 This offline export does not change service attachment coverage.
+
+## Rail and chain signals offline
+
+`@solarcloud7/clusterio-asset-library/rails/signals` is a standalone ES module
+for daylight drawing. Build one table per pack revision, prototype name and
+rail layer (0 ground, 1 elevated). Use the prototype's type, including for
+renamed signals.
+
+```js
+import {signalPictures, signalSites, selectSignal} from "@solarcloud7/clusterio-asset-library/rails/signals";
+
+const table = await signalPictures(prototype.type, prototype, layer, render);
+const candidates = signalSites(ends);
+// Match candidates from nearby rails to the signal before selecting a frame.
+const passes = selectSignal(table, {x, y, direction, layer, turns, color});
+```
+
+`render({layers, index, columns, offset, role, renderLayer})` returns a
+non-null JSON handle for each distinct draw. Use the zero-based frame index
+and each sprite's own `line_length ?? columns` and shift. Add the tile offset
+once, including its elevation. Save the table with the matching artwork.
+Unsupported layouts throw `RangeError`. Shadow, light and glow layers are
+excluded.
+
+Supply two physical rail ends as `[dx, dy, heading, layer]` relative to the
+rail centre in tiles. Translate the four candidate sites to world coordinates
+and match position, direction (0–15) and layer. Pass one turn per linked rail.
+Use `[]` for a confirmed detached signal, which draws only the housing.
+Omit `turns` for unknown links and `color` for stale or missing observations.
+Regular signals support red, yellow and green. Chain signals also support blue.
+Missing evidence returns `undefined` so the application can fall back. The
+application places the returned handle lists in their named render passes.
+
+For scene records, `signalAlignment({x, y, direction, turns})` returns
+`alignmentOffset0` (0–11 within the heading) and `alignmentIndex0` (0–191 in
+the full table). Service sprite requests use the offset as `state.alignment`.

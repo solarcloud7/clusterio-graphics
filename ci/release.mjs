@@ -30,6 +30,8 @@ const files = [
   "rails/elevated.js",
   "rails/index.d.ts",
   "rails/index.js",
+  "rails/signals.d.ts",
+  "rails/signals.js",
   "reader/catalog.js",
   "reader/internal.js",
   "reader/selection.js",
@@ -58,7 +60,7 @@ export function validateLibrary(key, pkg, paths, version) {
   assert.deepEqual(paths.toSorted(), files, `Unexpected contents of ${key}`);
   assert.deepEqual(pkg.exports, {".": "./index.js", "./provider": "./provider.js",
     "./offline": "./offline/index.js", "./rails": "./rails/index.js",
-  "./rails/elevated": "./rails/elevated.js"});
+    "./rails/elevated": "./rails/elevated.js", "./rails/signals": "./rails/signals.js"});
   assert.deepEqual(pkg.dependencies, {pngjs: "7.0.0", yauzl: "3.4.0"});
   assert.deepEqual(pkg.optionalDependencies, {sharp: "0.35.6"});
 }
