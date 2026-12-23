@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="720" viewBox="0 0 1080 720" role="img" aria-labelledby="title desc" font-family="Segoe UI,Arial,sans-serif" text-anchor="middle" fill="#f3f6fb">
-  <title id="title">How an enhanced catalog reaches the controller</title>
-  <desc id="desc">The controller sends the selected versions and settings to a designated build host. That host reads matching original art locally and returns the catalog index and missing PNG files. The controller verifies them before making the enhanced icons available.</desc>
+  <title id="title">How the controller gets an icon for the default pack</title>
+  <desc id="desc">The controller plugin sends the default pack and supplies missing mod archives. The service resolves the pack using a registered full client. The plugin checks the returned revision and opens a snapshot for the current default. On request the service prepares or reuses a capped icon. The client downloads and verifies the PNG when needed. Direct applications can use the service without Clusterio.</desc>
   <defs>
-    <marker id="right" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4 0 8Z" fill="#90caff"/></marker>
-    <marker id="left" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4 0 8Z" fill="#73e5c4"/></marker>
+    <marker id="request" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4 0 8Z" fill="#90caff"/></marker>
+    <marker id="response" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4 0 8Z" fill="#73e5c4"/></marker>
   </defs>
   <rect width="1080" height="720" rx="18" fill="#10151d"/>
-  <text x="540" y="49" font-size="29" font-weight="700">Where does the original artwork go?</text>
-  <text x="540" y="85" font-size="21" fill="#bfccda">One catalog for the controller’s default mod pack</text>
+  <text x="540" y="49" font-size="29" font-weight="700">How does a controller plugin get an icon?</text>
+  <text x="540" y="85" font-size="21" fill="#bfccda">The default pack selects a revision. A request triggers image work.</text>
   <g fill="#19212d" stroke="#3a4859">
     <rect x="20" y="116" width="355" height="461" rx="15"/>
     <rect x="705" y="116" width="355" height="461" rx="15"/>
@@ -15,39 +15,47 @@
   <path d="M21 182V132Q21 117 36 117H359Q374 117 374 132V182Z" fill="#20344c"/>
   <path d="M706 182V132Q706 117 721 117H1044Q1059 117 1059 132V182Z" fill="#193a36"/>
   <g font-size="25" font-weight="700">
-    <text x="198" y="158" fill="#90caff">Controller</text>
-    <text x="882" y="158" fill="#73e5c4">Designated build host</text>
+    <text x="198" y="158" fill="#90caff">Clusterio controller</text>
+    <text x="882" y="158" fill="#73e5c4">Asset Library service</text>
   </g>
-  <g stroke="#3a4859" fill="none"><path d="M39 367H356M724 367H1041"/></g>
+  <path d="M39 377H356M724 377H1041" stroke="#3a4859" fill="none"/>
   <g font-size="22" font-weight="700">
-    <text x="198" y="234">Select the pack</text>
-    <text x="882" y="234">Verify local files</text>
-    <text x="198" y="423">Validate the result</text>
-    <text x="882" y="423">Render the icons</text>
+    <text x="198" y="228">Sync the default pack</text>
+    <text x="882" y="228">Resolve the pack</text>
+    <text x="198" y="425">Open a snapshot</text>
+    <text x="882" y="425">Serve the icon</text>
   </g>
   <g font-size="20" fill="#bfccda">
-    <text x="198" y="276">Pin the game version,</text>
-    <text x="198" y="305">mods and startup settings</text>
-    <text x="198" y="334">for this build.</text>
-    <text x="882" y="276">Match client data and enabled</text>
-    <text x="882" y="305">mods to the pack. Check ZIP</text>
-    <text x="882" y="334">checksums and resolve data.</text>
-    <text x="198" y="464">Check the layout and hashes.</text>
-    <text x="198" y="493">Switch the index only if the</text>
-    <text x="198" y="522">pack revision is still current.</text>
-    <text x="882" y="464">Reuse unchanged icons.</text>
-    <text x="882" y="493">Render new recipes once,</text>
-    <text x="882" y="522">keeping every name.</text>
+    <text x="198" y="268">Send versions and settings.</text>
+    <text x="198" y="297">Supply missing mod ZIPs</text>
+    <text x="198" y="326">from the controller’s store.</text>
+    <text x="882" y="268">Verify sources. Reuse saved</text>
+    <text x="882" y="297">definitions or run the registered</text>
+    <text x="882" y="326">full Factorio client.</text>
+    <text x="198" y="465">Check the current revision.</text>
+    <text x="198" y="494">Request the icon and verify</text>
+    <text x="198" y="523">the bytes on download.</text>
+    <text x="882" y="465">Select the layers and apply</text>
+    <text x="882" y="494">the category size limit.</text>
+    <text x="882" y="523">Reuse matching results.</text>
   </g>
-  <g font-size="20" font-weight="600">
-    <text x="540" y="232" fill="#90caff">1  ·  Pack details</text>
-    <text x="540" y="264">versions + settings</text>
-    <path d="M386 293H692" stroke="#90caff" stroke-width="3" marker-end="url(#right)"/>
-    <text x="540" y="421" fill="#73e5c4">2  ·  Enhanced catalog</text>
-    <text x="540" y="453">catalog.json + new PNGs</text>
-    <path d="M694 482H388" stroke="#73e5c4" stroke-width="3" marker-end="url(#left)"/>
+  <g font-size="19" font-weight="600">
+    <g fill="#90caff">
+      <text x="540" y="241">Pack inputs and missing ZIPs</text>
+      <text x="540" y="438">Icon name and category</text>
+    </g>
+    <g fill="#73e5c4">
+      <text x="540" y="314">Revision and coverage</text>
+      <text x="540" y="511">Icon reference, PNG on demand</text>
+    </g>
+  </g>
+  <g stroke-width="3">
+    <path d="M388 259H692" stroke="#90caff" marker-end="url(#request)"/>
+    <path d="M388 456H692" stroke="#90caff" marker-end="url(#request)"/>
+    <path d="M692 332H388" stroke="#73e5c4" marker-end="url(#response)"/>
+    <path d="M692 529H388" stroke="#73e5c4" marker-end="url(#response)"/>
   </g>
   <rect x="20" y="598" width="1040" height="102" rx="15" fill="#1d2a36" stroke="#3a4859"/>
-  <text x="540" y="639" font-size="23" font-weight="700">The original textures and mod ZIPs stay on the build host.</text>
-  <text x="540" y="674" font-size="20" fill="#bfccda">Plugins read the published catalog. Game servers can stay headless.</text>
+  <text x="540" y="639" font-size="23" font-weight="700">Direct clients can read a named selection without Clusterio.</text>
+  <text x="540" y="674" font-size="20" fill="#bfccda">They pin a revision through the service API. Game servers can stay headless.</text>
 </svg>

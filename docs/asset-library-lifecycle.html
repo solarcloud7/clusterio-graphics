@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>From mod pack to application · Agreed business logic</title>
+<title>From mod pack to application · Factorio Asset Library</title>
 <style>
-:root{color-scheme:light dark;--background:Canvas;--foreground:CanvasText;--font-size-base:14px;--green:light-dark(#128649,#6bd29d);--red:light-dark(#ca3737,#f78383);--orange:light-dark(#c75713,#ffa465);--viz-series-1:light-dark(#258cec,#83c3ff);--viz-series-2:light-dark(#d66b1f,#ffac66)}
+:root{color-scheme:light dark;--background:Canvas;--foreground:CanvasText;--font-size-base:14px;--green:light-dark(#128649,#6bd29d);--orange:light-dark(#c75713,#ffa465);--viz-series-1:light-dark(#258cec,#83c3ff);--viz-series-2:light-dark(#d66b1f,#ffac66)}
 *{box-sizing:border-box}
 body{font:400 14px/1.35 system-ui,sans-serif;background:var(--background);color:var(--foreground);margin:0 auto;max-width:838px;padding:12px 8px}
 h2,h3{margin:0}
@@ -13,6 +13,8 @@ h2,h3{margin:0}
 .btn{font:500 13px/1.25 system-ui,sans-serif;background:var(--background);color:var(--foreground);padding:9px 13px;border-radius:32px;border:1px solid color-mix(in srgb,var(--foreground) 19%,var(--background));cursor:pointer}
 .btn:hover{background:var(--side)}
 .btn[aria-pressed=true]{background:var(--bluewash);color:var(--ink);border-color:var(--lib);box-shadow:inset 0 0 0 .6px var(--lib)}
+@media (max-width:595px){.viz-controls{display:grid;grid-template-columns:repeat(3,1fr)}}
+@media (max-width:390px){.viz-controls{grid-template-columns:repeat(2,1fr)}}
 @media (pointer:coarse){.btn{min-height:44px}}
 </style>
 </head>
@@ -61,35 +63,42 @@ h2,h3{margin:0}
 #al-flow .plane {fill:var(--bluewash);stroke:var(--lib);stroke-width:1.1}
 #al-flow .shaft {width:100%;height:104px;stroke:var(--wire);stroke-width:1.55;fill:none;overflow:visible}
 #al-flow .down {display:none}
-#al-flow .condition {font-weight:500;display:flex;align-items:center;justify-content:center;gap:9px;font-size:.96em;text-align:center}
-#al-flow .condition::before {content:"";display:block;width:10px;height:10px;border:1.45px solid var(--lib);transform:rotate(45deg);background:var(--bluewash);flex:none}
-#al-flow .fork {position:relative;display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px 0}
-#al-flow .outcome {position:relative;border:1px dashed var(--rule);border-radius:10px;min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:8px;background:var(--paper);color:var(--sub);--path:var(--rule)}
+#al-flow .condition {font-weight:500;font-size:.96em;text-align:center}
+#al-flow .fork {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:14px 0}
+#al-flow .outcome {--tone:var(--lib);--path:var(--rule);position:relative;border:1px dashed var(--rule);border-radius:10px;display:grid;align-content:center;text-align:center;padding:8px;background:var(--paper);color:var(--sub)}
+#al-flow .outcome[data-status=ready] {--tone:var(--ok)}
+#al-flow .outcome[data-status=incomplete] {--tone:var(--warn)}
 #al-flow .outcome .label {font-size:.96em}
 #al-flow .outcome .caption {font-size:.88em;margin-top:3px}
-#al-flow .outcome.active {border:1.3px solid var(--tone);--path:var(--tone);color:var(--ink);background:color-mix(in srgb,var(--tone) 6%,var(--paper))}
-#al-flow .outcome::before,#al-flow .outcome::after {content:"";position:absolute;width:calc(50% + 8px);height:9px;border-color:var(--path);border-style:solid;border-width:0}
-#al-flow .outcome::before {bottom:100%;border-top-width:1.4px}
-#al-flow .outcome::after {top:100%;border-bottom-width:1.4px}
-#al-flow .yes {--tone:var(--ok)}
-#al-flow .no {--tone:var(--warn)}
-#al-flow .yes::before,#al-flow .yes::after {left:50%;border-left-width:1.4px}
-#al-flow .no::before,#al-flow .no::after {right:50%;border-right-width:1.4px}
-#al-flow .yes::before {border-top-left-radius:5px}
-#al-flow .yes::after {border-bottom-left-radius:5px}
-#al-flow .no::before {border-top-right-radius:5px}
-#al-flow .no::after {border-bottom-right-radius:5px}
-#al-flow .outcome.active .label::before {content:"";width:8px;height:8px;border-radius:50%;background:var(--tone);flex:none}
+#al-flow .outcome[aria-current=true] {border:1px solid var(--tone);--path:var(--tone);color:var(--ink);background:color-mix(in srgb,var(--tone) 8%,var(--paper))}
+#al-flow .outcome[aria-current=true] .label::before {content:"";width:8px;height:8px;border-radius:50%;background:var(--tone);flex:none}
+@container (min-width:431px){
+  #al-flow .outcome::before,#al-flow .outcome::after {content:"";position:absolute;left:50%;width:0;height:10px;border-left:1px solid var(--path)}
+  #al-flow .outcome::before {bottom:100%}
+  #al-flow .outcome::after {top:100%}
+  #al-flow .outcome:first-child::before,#al-flow .outcome:last-child::before {border-top:1px solid var(--path);border-top-left-radius:5px;width:calc(100% + 12px)}
+  #al-flow .outcome:first-child::after,#al-flow .outcome:last-child::after {border-bottom:1px solid var(--path);border-bottom-left-radius:5px;width:calc(100% + 12px)}
+  #al-flow .outcome:last-child::before,#al-flow .outcome:last-child::after {left:auto;right:50%;transform:scaleX(-1)}
+}
+@container (max-width:430px){
+  #al-flow .fork {grid-template-columns:1fr;gap:4px;padding:8px 0}
+  #al-flow .outcome {grid-template-columns:38% 1fr;text-align:left;align-items:center;gap:6px;padding:6px}
+  #al-flow .outcome .label {justify-content:start;gap:4px}
+  #al-flow .outcome .caption {margin:0;font-size:12px}
+}
 #al-flow .handoff {text-align:center;font-weight:600;text-wrap:balance;color:var(--ink);font-size:.98em}
 #al-flow .handoff .caption {font-weight:400}
 #al-flow .only-error, #al-flow .only-switch, #al-flow .only-gap, #al-flow .only-shared {display:none}
 #al-flow[data-scene=zip] .only-error, #al-flow[data-scene=switch] .only-switch, #al-flow[data-scene=layer] .only-gap, #al-flow[data-scene=share] .only-shared {display:inline}
-#al-flow[data-scene=zip] .verified, #al-flow[data-scene=switch] .first-frame, #al-flow[data-scene=layer] .solid-shadow {display:none}
+#al-flow[data-scene=layer] .verified, #al-flow[data-scene=zip] .verified, #al-flow[data-scene=switch] .first-frame, #al-flow[data-scene=layer] .solid-shadow {display:none}
 #al-flow .proof.face {stroke:var(--lib);stroke-width:1.5}
-#al-flow[data-scene=zip] .proof {fill:color-mix(in srgb,var(--warn) 10%,var(--paper));stroke:var(--warn)}
+#al-flow[data-scene=layer] .proof, #al-flow[data-scene=zip] .proof {fill:color-mix(in srgb,var(--warn) 10%,var(--paper));stroke:var(--warn)}
 #al-flow[data-scene=app] .arm {stroke-dasharray:4 3;stroke:var(--warn)}
-#al-flow[data-scene=switch] .pixel {fill:var(--red)}
-#al-flow[data-scene=zip] .pixel {fill:var(--warn)}
+#al-flow:is([data-scene=pack],[data-scene=app]) :is(.first-frame,.pixel,.layers ellipse) {display:none}
+#al-flow:is([data-scene=pack],[data-scene=app]) .layers path {stroke-dasharray:3 3;fill:none}
+#al-flow .only-absent, #al-flow[data-scene=app] .strip {display:none}
+#al-flow[data-scene=app] .only-absent {display:inline}
+#al-flow[data-scene=switch] .pixel {transform:translate(-6px,-2px)}
 #al-flow .scene-note {font-size:.92em;line-height:1.4;text-wrap:balance;text-align:center;margin:13px auto 0;color:var(--sub)}
 @container (max-width:570px){
   #al-flow .boundary {padding:12px}
@@ -102,10 +111,6 @@ h2,h3{margin:0}
   #al-flow .across {display:none}
   #al-flow .node {padding:0 4px}
   #al-flow .outputs .label,#al-flow .inputs .label {flex-direction:column;gap:4px}
-  #al-flow .fork {gap:8px}
-  #al-flow .outcome {padding:7px 4px}
-  #al-flow .outcome::before,#al-flow .outcome::after {width:calc(50% + 6px)}
-  #al-flow .outcome .label {gap:4px}
   #al-flow .join {height:32px}
   #al-flow .caption {text-wrap:pretty;overflow-wrap:anywhere}
   #al-flow .outputs .caption {font-size:clamp(12px,.88em,14px)}
@@ -115,8 +120,6 @@ h2,h3{margin:0}
 @container (max-width:390px){
   #al-flow .flow {font-size:13px}
   #al-flow .boundary {padding:10px 8px}
-  #al-flow .condition {gap:6px}
-  #al-flow .condition::before {width:8px;height:8px}
   #al-flow .outcome .label {font-size:12px}
 }
 </style>
@@ -132,12 +135,12 @@ h2,h3{margin:0}
  </div>
  <div class="inputs">
   <div class="node">
-   <div class="label"><svg class="symbol packmark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 22 7 12 12 2 7Z M2 7v10l10 5 10-5V7 M12 12v10 M7 4.5l10 5v4"/></svg>Clusterio</div>
-   <span class="caption" data-field="cluster">Select Pack A, its game version, mods and settings</span>
+   <div class="label"><svg class="symbol packmark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 22 7 12 12 2 7Z M2 7v10l10 5 10-5V7 M12 12v10 M7 4.5l10 5v4"/></svg>Controller plugin</div>
+   <span class="caption" data-field="cluster">Send Pack A’s versions, settings and missing mod ZIPs</span>
   </div>
   <div class="node">
    <div class="label"><svg class="symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="m2 6 2 2 4-5 M11 6h10 M2 15l2 2 4-5 M11 15h10 M11 20h6"/></svg>Applications</div>
-   <span class="caption" data-field="apps">Declare families, required names and optional names</span>
+   <span class="caption" data-field="apps">No requirements declared for Pack A yet</span>
   </div>
  </div>
  <svg class="join" aria-hidden="true">
@@ -146,7 +149,7 @@ h2,h3{margin:0}
   <line x1="25%" x2="75%" y1="48%" y2="48%"/><line x1="50%" x2="50%" y1="48%" y2="96%" marker-end="url(#al-flow-tip)"/>
  </svg>
  <section class="boundary" aria-label="Asset Library responsibilities">
-  <div class="band"><h3 class="owner">Asset Library</h3></div>
+  <div class="band"><h3 class="owner">Asset Library service</h3></div>
   <div class="rail">
    <div class="stage">
     <svg class="art" viewBox="0 0 160 105" aria-hidden="true">
@@ -162,10 +165,11 @@ h2,h3{margin:0}
       <path class="ink" d="m74 62 10-5m-10 10 7-3"/>
       <path class="proof face" d="m113 41 19 7v14q0 13-19 24-19-11-19-24V48Z"/>
       <path class="verified" d="m104 61 6 6 12-14" fill="none" stroke="var(--ok)" stroke-width="2.7"/>
+      <path class="only-gap" d="M113 51v12m0 7v1" stroke="var(--warn)" stroke-width="3"/>
       <path class="only-error" d="m106 55 14 14m-14 0 14-14" stroke="var(--warn)" stroke-width="2.7"/>
      </g>
     </svg>
-    <div><div class="label" data-field="one">Verify the originals</div><span class="caption" data-field="a">Match files to the exact pack revision</span></div>
+    <div><div class="label" data-field="one">Verify the sources</div><span class="caption" data-field="a">Check the registered full client and retain the mod files</span></div>
    </div>
    <svg class="shaft" aria-hidden="true"><line class="across" x1="0" y1="50%" x2="100%" y2="50%" marker-end="url(#al-flow-tip)"/><line class="down" x1="50%" x2="50%" y1="0" y2="100%" marker-end="url(#al-flow-tip)"/></svg>
    <div class="stage">
@@ -181,20 +185,26 @@ h2,h3{margin:0}
       <path class="flank" d="M0 76h120V0l3 3v76H3Z"/>
       <rect class="face" width="120" height="76"/>
       <path class="ink" d="M60 0v76 M0 38h120M30 0v76M90 0v76" stroke-dasharray="2 4"/>
-      <rect class="first-frame plane" x="4" y="4" width="52" height="68" rx="2"/>
-      <rect class="only-switch plane" x="64" y="4" width="52" height="68" rx="2"/>
-      <use href="#al-signal" x="30" y="36"/><use href="#al-signal" x="90" y="36"/>
-      <circle cx="30" cy="41" r="5.2" fill="var(--green)"/><circle cx="90" cy="24" r="5.2" fill="var(--red)"/>
-      <path class="bold first-frame" d="M0 14V0h14m32 0h14v14m0 48v14H46m-32 0H0V62" style="stroke-width:2.2"/>
-      <path class="bold only-switch" d="M60 14V0h14m32 0h14v14m0 48v14h-14m-32 0H60V62" style="stroke-width:2.2"/>
+      <g class="only-absent" stroke="var(--warn)" fill="none">
+       <rect x="33" y="5" width="54" height="66" rx="4" stroke-dasharray="4 3" stroke-width="1.5"/>
+       <path d="M50 29c0-13 20-13 20 0 0 9-10 7-10 17m0 9v1" stroke-width="3"/>
+      </g>
+      <g class="strip">
+ <rect class="first-frame plane" x="4" y="4" width="52" height="68" rx="2"/>
+ <rect class="only-switch plane" x="64" y="4" width="52" height="68" rx="2"/>
+ <use href="#al-signal" x="30" y="36"/><use href="#al-signal" x="90" y="36"/>
+ <circle cx="30" cy="41" r="5.2" fill="var(--green)"/><circle cx="90" cy="24" r="5.2" fill="var(--green)"/>
+ <path class="bold first-frame" d="M0 14V0h14m32 0h14v14m0 48v14H46m-32 0H0V62" style="stroke-width:2.2"/>
+ <path class="bold only-switch" d="M60 14V0h14m32 0h14v14m0 48v14h-14m-32 0H60V62" style="stroke-width:2.2"/>
+      </g>
      </g>
     </svg>
-    <div><div class="label" data-field="two">Interpret definitions</div><span class="caption" data-field="b">Map each state to frames, tints and offsets</span></div>
+    <div><div class="label" data-field="two">Resolve Pack A</div><span class="caption" data-field="b">Run Factorio with private settings on a cache miss</span></div>
    </div>
    <svg class="shaft" aria-hidden="true"><line class="across" x1="0" y1="50%" x2="100%" y2="50%" marker-end="url(#al-flow-tip)"/><line class="down" x1="50%" x2="50%" y1="0" y2="100%" marker-end="url(#al-flow-tip)"/></svg>
    <div class="stage">
     <svg class="art" viewBox="0 0 160 105" aria-hidden="true">
-     <g transform="translate(10 -1)">
+     <g class="layers" transform="translate(10 -1)">
       <path class="solid-shadow flank" d="m12 73 43-19 75 16-44 24Z"/>
       <path class="solid-shadow face" d="m12 69 43-20 75 17-44 24Z"/>
       <ellipse class="solid-shadow" cx="72" cy="69" rx="26" ry="6" fill="var(--rule)" transform="rotate(12 72 69)"/>
@@ -208,22 +218,19 @@ h2,h3{margin:0}
       <path class="face" d="m12 30 43-20 75 17-44 24Z"/>
       <path class="plane" d="m45 30 21-10 31 8-20 11Z"/>
       <circle class="pixel" cx="72" cy="29" r="4.6" fill="var(--green)"/>
-      <g class="only-error" stroke="var(--warn)" stroke-width="2.25">
-       <circle cx="117" cy="68" r="14" fill="var(--paper)"/>
-       <path d="m107 78 20-20"/>
-      </g>
       <path class="only-shared bold" d="M86 91v7h-23m23 0h23M67 94l-5 4 5 4m38-8 5 4-5 4"/>
      </g>
     </svg>
-    <div><div class="label" data-field="three">Share across the cluster</div><span class="caption" data-field="c">Crop and tint each distinct layer once, on demand</span></div>
+    <div><div class="label" data-field="three">Save the revision</div><span class="caption" data-field="c">Keep the definitions and source references. No image work yet.</span></div>
    </div>
   </div>
-  <div class="condition">All required artwork available?</div>
-  <div class="fork" aria-live="polite" aria-atomic="true">
-   <div class="outcome yes active"><div class="label">Yes · Ready</div><span class="caption" data-field="yes">First use works with the build host offline</span></div>
-   <div class="outcome no"><div class="label">No · Not ready</div><span class="caption" data-field="no">Report missing, pending or damaged artwork</span></div>
+  <div class="condition" data-field="coverage">Pack A · Coverage</div>
+  <div class="fork">
+   <div class="outcome" data-status="resolved" aria-current="true"><div class="label">Resolved</div><span class="caption">Coverage untested</span></div>
+   <div class="outcome" data-status="ready"><div class="label">Ready</div><span class="caption">Checks complete, no required gaps</span></div>
+   <div class="outcome" data-status="incomplete"><div class="label">Incomplete</div><span class="caption">Required artwork has gaps</span></div>
   </div>
-  <div class="handoff">Deliver every verified asset and identify gaps<span class="caption" data-field="give">Original files, icons and individual layers with placement</span></div>
+  <div class="handoff" aria-live="polite" aria-atomic="true"><span data-field="result">Resolved · Readers can pin Pack A</span><span class="caption" data-field="give">Request originals, icons or layers as needed.</span></div>
  </section>
  <svg class="join" aria-hidden="true">
   <line x1="50%" y1="0" x2="50%" y2="84%" marker-end="url(#al-flow-tip)"/>
@@ -231,12 +238,12 @@ h2,h3{margin:0}
   <line x1="16.667%" x2="16.667%" y1="35%" y2="84%" marker-end="url(#al-flow-tip)"/>
   <line class="arm" x1="83.333%" x2="83.333%" y1="35%" y2="84%" marker-end="url(#al-flow-tip)"/>
  </svg>
- <div class="outputs">
+ <div class="outputs" role="group" aria-label="Example application responsibilities">
   <div class="node"><div class="label"><svg class="symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H10l-6 4v-4H3Z M7 9h10 M7 13h6"/></svg>Chat Relay</div><span class="caption" data-field="chat">Compose emoji and manage Discord uploads</span></div>
   <div class="node"><div class="label"><svg class="symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="m2 5 7-3 6 3 7-3v17l-7 3-6-3-7 3Z M9 2v17M15 5v17M5 12l4-2 6 3 4-2"/></svg>Atlas</div><span class="caption" data-field="map">Place objects and draw the map in order</span></div>
   <div class="node"><div class="label"><svg class="symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v18H3Z M7 15V7h6v5h4v5h-5 M7 18v-1M16 7h1"/></svg>Factograph</div><span class="caption" data-field="plan">Connect rails and draw the blueprint</span></div>
  </div>
- <div class="scene-note" aria-live="polite" data-field="note">The standard Clusterio graphics export is independent of this flow.</div>
+ <div class="scene-note" aria-live="polite" data-field="note">A pack can resolve before any app declares a need. Clusterio’s standard graphics export runs independently.</div>
 </div>
 <script>
 (() => {
@@ -245,63 +252,66 @@ h2,h3{margin:0}
   const fields = Array.from(root.querySelectorAll('[data-field]'));
   const baseline = Object.fromEntries(fields.map(el => [el.dataset.field,el.textContent]));
   const cases = {
-    pack:{ready:true},
+    pack:{status:'resolved'},
     share:{
-      ready:true,
-      cluster:'Pack A is ready. The build host disconnects.',
-      apps:'Atlas and Factograph both request a green elevated signal',
-      one:'Use verified inputs',a:'Original strip and definitions still available',
-      two:'Select the frame',b:'Green · eastbound · elevated',
-      three:'Prepare once',c:'One crop and tint for two simultaneous requests',
-      yes:'The connected cluster can prepare an unseen frame',
-      give:'Both renderers receive the same layer and its offsets',
-      chat:'Keep using verified icons',map:'Place the signal beside the track',plan:'Draw the signal on the blueprint',
-      note:'A repeat request reuses the prepared layer. Each application draws its own scene.'
+      status:'ready',
+      cluster:'Pack A is ready. No one has requested its signal yet.',
+      apps:'Atlas and Factograph request the same signal at once',
+      one:'Find the original',a:'Read the verified strip from the retained mod files',
+      two:'Select the frame',b:'Use Pack A’s green signal frame and placement',
+      three:'Share the crop',c:'One request starts the work. The other joins it.',
+      result:'Ready · Both readers get the same layer',
+      give:'The service saves the prepared PNG for later requests.',
+      chat:'Keep using item icons',map:'Place the signal on the map',plan:'Draw the signal on the blueprint',
+      note:'A repeat request can reuse the crop. Each application still draws its own scene.'
     },
     app:{
-      ready:false,
-      cluster:'Pack A remains selected. The build host is offline.',
-      apps:'A new renderer requires rails and signals',
-      one:'Reuse verified art',a:'Rail textures already available',
-      two:'Find missing art',b:'Signal definitions found, source image pending',
-      three:'Share available art',c:'Supply rails now and collect signals on reconnection',
-      no:'Required signals are still pending',give:'Verified rails available immediately · Signals pending',
-      chat:'Keep using item icons',map:'Continue drawing verified rails',plan:'Preview tracks while signals wait',
-      note:'A missing optional name would leave the pack ready. A required signal must be available.'
+      status:'incomplete',
+      cluster:'Pack A stays selected with the same sources and settings',
+      apps:'Factograph declares rails and a required modded signal',
+      one:'Reuse Pack A',a:'Keep the saved revision and its verified files',
+      two:'Check the new needs',b:'The rails exist. This pack lacks the named signal.',
+      three:'Report the gap',c:'Identify the missing name without preparing any images',
+      result:'Incomplete · Verified artwork stays available',
+      give:'Factograph can request the rails and see which signal is missing.',
+      chat:'Keep using item icons',map:'Draw the available rails',plan:'Flag the missing signal',
+      note:'Registering the new requirements triggers the check. An optional gap alone would leave Pack A ready.'
     },
     layer:{
-      ready:false,
-      cluster:'Pack A includes a modded rail signal',
-      apps:'A renderer requires the signal and its shadow',
-      one:'Check each source',a:'The body is intact. The shadow file is damaged.',
-      two:'Trace the impact',b:'Identify the affected signal and the missing shadow',
-      three:'Keep valid layers',c:'Return the body and mark the signal incomplete',
-      no:'A required layer failed verification',give:'Signal body available · Shadow damaged · Other icons unaffected',
-      chat:'Display an iron plate icon',map:'Show a preview without the shadow',plan:'Wait for the shadow before final output',
-      note:'Each application decides whether it can use the incomplete signal.'
+      status:'incomplete',
+      cluster:'Pack A’s mod defines a signal with a separate shadow file',
+      apps:'A renderer needs the complete signal, including its shadow',
+      one:'Verify the files',a:'The body is intact. The retained shadow file is damaged.',
+      two:'Check each layer',b:'Keep the body frame and identify the affected shadow',
+      three:'Return valid layers',c:'Include the shadow path and failure reason with the body',
+      result:'Incomplete · The body is usable without the shadow',
+      give:'Each renderer decides whether to show a partial result.',
+      chat:'Show an unaffected icon',map:'Preview the body alone',plan:'Wait for the full signal',
+      note:'Reimport the exact mod to repair its damaged file. A fresh coverage check can then confirm recovery.'
     },
     zip:{
-      ready:false,
-      cluster:'Pack A still specifies the original mod archive',
-      apps:'Request a signal after the archive was replaced',
-      one:'Reject the new ZIP',a:'Same name and version, different bytes',
-      two:'Check the mapping',b:'A’s definitions refer to the original archive',
-      three:'Withhold the signal',c:'No verified copy of its artwork remains',
-      no:'The library cannot verify a required source',give:'Flag the affected signal · Share independently verified art',
-      chat:'Keep verified base icons',map:'Mark the missing signal',plan:'Wait for the exact source',
-      note:'The library cannot attribute replacement pixels to the original archive.'
+      status:'ready',
+      cluster:'Pack A still specifies the original mod checksum',
+      apps:'A reader requests Pack A’s signal during a replacement import',
+      one:'Reject the new ZIP',a:'Same name and version, wrong checksum for Pack A',
+      two:'Keep the revision',b:'The saved definitions still select the original frame',
+      three:'Serve the original art',c:'Read the verified files retained at the first import',
+      result:'Ready · The rejected ZIP leaves Pack A intact',
+      give:'The signal still comes from the original mod files.',
+      chat:'Keep verified icons',map:'Use the original signal',plan:'Keep the original layers',
+      note:'On a first import there would be no saved files to use. The pack would still need the matching ZIP.'
     },
     switch:{
-      ready:true,
+      status:'ready',coverage:'Pack B · Coverage',
       cluster:'Change the default from Pack A to Pack B',
-      apps:'Atlas is rendering A. Factograph starts a new render.',
-      one:'Match the sources',a:'Same signal strip, both frames already prepared',
-      two:'Resolve Pack B',b:'Green now selects the right frame instead of the left',
-      three:'Reuse both layers',c:'No new crops or tints for the same pixels',
-      yes:'B covers all requirements. A stays valid for the active job.',
-      give:'Preserve A for the active render · Use B for new default requests',
-      chat:'Refresh current icons for B',map:'Finish with A’s left frame',plan:'Use B’s right frame',
-      note:'A change in meaning can require new definitions while the artwork stays reusable.'
+      apps:'Atlas has pinned A directly. Factograph opens B after it resolves.',
+      one:'Match the sources',a:'Both revisions use the same strip. Both frames are cached.',
+      two:'Apply B’s definitions',b:'Green selects the right frame in B and the left frame in A',
+      three:'Reuse both crops',c:'Return the placement for each revision without recropping',
+      result:'Ready · Pack B passed its own coverage check',
+      give:'New default reads use B. The direct snapshot of A still works.',
+      chat:'Recheck B before upload',map:'Finish with A’s left frame',plan:'Use B’s right frame',
+      note:'While B is resolving, the new default may have no revision. The service never substitutes A for B.'
     }
   };
   function show(key) {
@@ -311,9 +321,7 @@ h2,h3{margin:0}
     controls.forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.case===key)));
     fields.forEach(el=>{const f=el.dataset.field;el.textContent=scene[f]??baseline[f]});
     for(const el of root.querySelectorAll('.outcome')){
-      const active=el.classList.contains('yes')===scene.ready;
-      el.classList.toggle('active',active);
-      el.setAttribute('aria-current',String(active));
+      el.setAttribute('aria-current',String(el.dataset.status===scene.status));
     }
   }
   controls.forEach(el=>el.addEventListener('click',()=>{

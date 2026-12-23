@@ -29,163 +29,100 @@ Start with [where the plugin fits](02-service-boundaries.md#where-the-clusterio-
 | Maps and blueprints | [Atlas marker and texture paths](../consumers/atlas.md#one-texture-reader-two-kinds-of-output) · [Blueprint cover and scene](../images/blueprint-rendering.svg) |
 | Controller consumers | [Chat Relay approval](../consumers/chat-relay.md#when-does-a-preview-become-an-upload) · [Surface Export destination](../consumers/surface-export.md#a-gateway-to-nauvis) |
 | Icon sizes | [Export comparison](../images/export-comparison.svg) shows the capped catalog sizes. [Direct service reads](../graphics.md#icon-sizes) can return larger icons. |
+| Pack lifecycle | [Interactive walkthrough of six scenarios](../asset-library-lifecycle.html) · [Controller and service exchange](../images/build-host.svg) |
 
-The [interactive lifecycle](../asset-library-lifecycle.html) illustrates six cases. Its build host and pending acquisition steps reflect an earlier model. The [build-host drawing](../images/build-host.svg) shows the former catalog transfer. The controller now synchronizes with a service and opens snapshots on demand. The reader and blueprint illustrations show the local catalog and texture APIs. Controller icons come from the service and need no published sheet. See [service examples](../consumers/service.md) for direct requests.
+The reader and blueprint drawings show the local catalog and texture APIs. Controller icons come from the service on demand. See [service examples](../consumers/service.md) for direct requests.
 
-## Storage examples and earlier models
+## Service and storage diagrams
 
-- [Readiness before first use](#readiness-before-first-use) · earlier model
-- [Controller as the storage gateway](#controller-as-the-storage-gateway) · earlier model
-- [First-use processing](#first-use-processing) · earlier model
+- [Readiness before first use](#readiness-before-first-use)
+- [Two routes to the service](#two-routes-to-the-service)
+- [First-use processing](#first-use-processing)
 - [Shared images](#shared-images)
-- [Inventory backed by archives](#inventory-backed-by-archives) · earlier model
+- [From a mod ZIP to retained files](#from-a-mod-zip-to-retained-files)
 - [Duplicate files in two archives](#duplicate-files-in-two-archives)
 - [Three builds sharing artwork](#three-builds-sharing-artwork)
 - [Different executables and scripts](#different-executables-and-scripts)
 - [Installation and mod manifests](#installation-and-mod-manifests)
-- [Temporary resolution environment](#temporary-resolution-environment) · earlier model
+- [Resolving a pack](#resolving-a-pack)
 
 ### Readiness before first use
 
-Earlier model. This drawing puts preparation before readiness. [Coverage](03-readiness.md) checks declared needs without rendering. An empty set of needs leaves coverage untested.
-
-<details>
-<summary>Readiness before first use</summary>
+A selection can have a revision while its image cache is empty. [Coverage](03-readiness.md) checks the artwork that applications have declared for that selection.
 
 ```mermaid
 flowchart TD
-    A["Chat Relay requirements"] --> D
-    B["Atlas requirements"] --> D
-    C["Factograph requirements"] --> D
+    R["Resolved pack revision"] --> C
+    A["Each app’s required<br/>and optional needs"] --> C
+    C["Check files, definitions,<br/>regions and known failures"] --> Q{"Any required gaps?"}
+    Q -->|Yes| I["Incomplete<br/>Report the gaps"]
+    Q -->|No| N{"Outputs checked?"}
+    N -->|No| U["Resolved<br/>Coverage untested"]
+    N -->|Yes| V["Ready<br/>Optional gaps allowed"]
 
-    D["Asset Library combines requirements"]
-    E["Clusterio default mod pack"] --> F
-    D --> F["Discover matching assets"]
-    F --> G["Identify existing reusable artwork"]
-    G --> H["Prepare missing artwork"]
-    H --> I["Verify availability"]
-    I --> J["Pack ready"]
+    I --> S["Serve verified assets<br/>on request"]
+    U --> S
+    V --> S
 
-    style D fill:#205c47,color:#fff
-    style F fill:#205c47,color:#fff
-    style G fill:#205c47,color:#fff
-    style H fill:#205c47,color:#fff
-    style I fill:#205c47,color:#fff
-    style J fill:#214e78,color:#fff
+    style U fill:#245b91,color:#fff
+    style I fill:#805c23,color:#fff
+    style V fill:#176b4a,color:#fff
 ```
 
-</details>
+An empty required family counts as a gap even when there is nothing to check. A status request rechecks coverage. The [dashboard](../clusterio.md#dashboard-access) reads the saved result. Neither operation prepares images.
 
-### Controller as the storage gateway
+### Two routes to the service
 
-Earlier model. The plugin synchronizes the default selection. [Direct readers](02-service-boundaries.md#two-ways-to-reach-the-service) use the service without routing image requests through the controller.
-
-<details>
-<summary>Controller as the storage gateway</summary>
+The [controller plugin](02-service-boundaries.md#where-the-clusterio-plugin-fits) follows Clusterio’s default pack. A standalone application can open a named selection directly.
 
 ```mermaid
 flowchart TD
-    subgraph H[Build Host]
-        F[Factorio Installation]
-        D[Definition Resolution]
-        V[Source Acquisition]
-        F --> D
-        F --> V
+    subgraph C["Clusterio controller"]
+        D["Default pack<br/>and mod store"] --> P
+        I["Controller consumer"] <-->|Icon snapshot| P["Asset Library plugin"]
     end
-
-    subgraph C[Clusterio Controller]
-        M[Existing Mod Management]
-        P[Asset Library Plugin]
-        M --> P
+    P <-->|Pack sync and capped icons| S
+    A["Direct client<br/>Service URL and token"] <-->|Pinned reads| S
+    subgraph L["Asset Library service"]
+        S["Service API"] --> R["Resolve selections<br/>and serve artwork"]
+        R --> V[("Sources, definitions<br/>and prepared images")]
     end
+    F["Registered full<br/>Factorio client"] --> R
 
-    subgraph L[Persistent Asset Library Storage]
-        O[Original Artwork]
-        I[Source Inventory]
-        R[Mod Pack Definitions]
-        K[Prepared Artwork Cache]
-    end
-
-    V -->|New original artwork| O
-    V --> I
-    D --> R
-    M -->|Verified mod sources| V
-
-    P <--> L
-
-    P --> CR[Chat Relay]
-    P --> AT[Atlas]
-    P --> FG[Factograph]
-
-    style O fill:#176b4a,color:#fff
-    style I fill:#176b4a,color:#fff
-    style R fill:#176b4a,color:#fff
-    style K fill:#805c23,color:#fff
+    style P fill:#805c23,color:#fff
+    style S fill:#245b91,color:#fff
+    style V fill:#176b4a,color:#fff
 ```
 
-</details>
+The plugin sends the versions, startup settings and any missing mod ZIPs. It checks that the publication still matches the default. A [direct reader](../consumers/service.md) can continue using its retained revision during a controller outage while the service and its sources remain accessible.
 
 ### First-use processing
 
-Earlier deployment. The service owns both [definition resolution](06-definition-resolution.md) and [image processing](08-processing.md). The separate build host shown here is absent.
-
-<details>
-<summary>First-use processing</summary>
+The service selects the source for each request from the pinned revision. An original PNG or a whole, untinted sprite needs no transform. For a layer that needs a transform, the service shares each [operation](08-processing.md) by its inputs and parameters.
 
 ```mermaid
 flowchart TD
-    subgraph H[Build Host]
-        F[Factorio Client]
-        E[Source Acquisition]
-        D[Definition Resolution]
-        F --> E
-        F --> D
-    end
-
-    subgraph L[Asset Library]
-        subgraph S[Persistent Storage]
-            O[Original Artwork]
-            M[Graphical Definitions]
-            K[Prepared Artwork Cache]
-        end
-
-        R[Asset Request]
-        I[Interpret Graphical Definition]
-        C{Already prepared?}
-        W[Image Processing Workers]
-        A[Return Asset]
-
-        R --> I
-        M --> I
-        I --> C
-        C -->|Yes| K
-        C -->|No| W
-        O --> W
-        W --> K
-        K --> A
-        O -->|Original requested| A
-    end
-
-    E --> O
-    D --> M
-
-    subgraph Applications
-        CR[Chat Relay]
-        AT[Atlas]
-        FG[Factograph]
-    end
-
-    A --> CR
-    A --> AT
-    A --> FG
+    Q["Pinned snapshot"] -->|Original path| O["Verify the original PNG"]
+    Q -->|Sprite layer| L["Select the frame<br/>and verify its source"]
+    L --> K["Key each crop or tint by<br/>input digest and options"]
+    K --> P{"Already running?"}
+    P -->|Yes| J["Join the work"]
+    P -->|No| C{"Valid cached result?"}
+    C -->|Yes| H["Reuse PNG"]
+    C -->|No| W["Process once<br/>and save PNG"]
+    J --> R["Return layer reference<br/>and placement"]
+    W --> R
+    H --> R
+    R --> B["Client reads bytes<br/>by digest as needed"]
+    O --> B
 
     style O fill:#176b4a,color:#fff
-    style M fill:#176b4a,color:#fff
-    style W fill:#245b91,color:#fff
-    style K fill:#805c23,color:#fff
+    style J fill:#245b91,color:#fff
+    style H fill:#176b4a,color:#fff
+    style W fill:#805c23,color:#fff
 ```
 
-</details>
+The same pixels can have different offsets in two revisions. The service reuses the pixels and returns each revision’s placement separately. The client can [reuse verified bytes](09-shared-client.md#avoiding-repeat-transfers) it already has.
 
 ### Shared images
 
@@ -212,57 +149,29 @@ flowchart LR
 
 </details>
 
-### Inventory backed by archives
+### From a mod ZIP to retained files
 
-Earlier model. The service retains the extracted files and records the archive identity. A lookup does not reopen the original ZIP.
-
-<details>
-<summary>Inventory backed by archives</summary>
+A pack pins the archive by name, version and SHA-1. During [import](05-storage.md#how-a-zip-becomes-a-source), the service also checks SHA-256 against any supplied or previously recorded value.
 
 ```mermaid
 flowchart TD
-    subgraph S[Permanent Verified Sources]
-        F[Factorio 2.1.25]
-        SA[Space Age 2.1.25]
-        M[Maraxsis Archive]
-        X[Additional Mod Archive]
-    end
+    Z["Stage the incoming ZIP"] --> P{"Checksums match?"}
+    P -->|Yes| M{"Valid tree, entries<br/>and mod metadata?"}
+    M -->|No| X["Reject import<br/>Keep prior sources intact"]
+    P -->|No| X
+    M -->|Yes| O["Store distinct files<br/>by SHA-256"]
+    O --> T["Save paths and file digests<br/>in the mod manifest"]
+    T --> A["Record the archive identity<br/>and its manifest reference"]
+    A --> D["Discard the staged ZIP"]
+    X --> D
+    A --> R["Resolve packs and<br/>read retained files"]
 
-    subgraph I[Asset Inventory]
-        A[Iron Plate]
-        B[Elevated Rail]
-        C[Maraxsis Machine]
-        D[Modded Item]
-    end
-
-    A --> F
-    B --> SA
-    C --> M
-    D --> X
-
-    subgraph P[Mod Pack Definitions]
-        PA[Pack A]
-        PB[Pack B]
-        PC[Pack C]
-    end
-
-    PA --> A
-    PA --> B
-    PB --> A
-    PB --> B
-    PB --> C
-    PC --> A
-    PC --> B
-    PC --> C
-    PC --> D
-
-    style F fill:#176b4a,color:#fff
-    style SA fill:#176b4a,color:#fff
-    style M fill:#176b4a,color:#fff
-    style X fill:#176b4a,color:#fff
+    style X fill:#805c23,color:#fff
+    style T fill:#176b4a,color:#fff
+    style R fill:#245b91,color:#fff
 ```
 
-</details>
+Validation covers the root directory, paths, entry types, sizes, CRCs and the name and version in `info.json`. A [replacement ZIP](04-source-acquisition.md#why-a-replacement-zip-cannot-change-a-saved-revision) cannot change the files a saved revision uses.
 
 ### Duplicate files in two archives
 
@@ -403,39 +312,29 @@ flowchart TD
 
 </details>
 
-### Temporary resolution environment
+### Resolving a pack
 
-Earlier model. [Stored views](06-definition-resolution.md#what-a-worker-sees-on-a-miss) are reusable and mounted clients run in place. Only the job-specific configuration, mod links, settings, logs and output are temporary.
-
-<details>
-<summary>Temporary resolution environment</summary>
+The [resolver](06-definition-resolution.md) looks up the exact game, source manifests, enabled mods and settings. Simultaneous requests for the same inputs share a job.
 
 ```mermaid
 flowchart TD
-    O[Immutable Object Store]
-    F[Factorio Installation Manifest]
-    M[Mod Manifests]
-    P[Mod Pack Configuration]
-
-    O --> W
-    F --> W
+    Q{"Verified definitions<br/>for these inputs?"}
+    Q -->|Yes| H["Reuse the result<br/>No launch"]
+    Q -->|No| C{"Private workspace<br/>Which installation?"}
+    C -->|Mounted| M["Verify the mount<br/>for in-place use"]
+    C -->|Stored| V["Open the stored<br/>installation view"]
     M --> W
-    P --> W
+    V --> W
+    W["Link verified mod trees<br/>Set mod list and settings"]
+    W --> F["Run the full client<br/>with --dump-data"]
+    F --> K["Check the log and dump<br/>Remove the workspace"]
+    K -->|Valid| S["Save definitions<br/>and revision"]
+    K -->|Failed| E["Report the failure"]
 
-    subgraph W[Temporary Resolution Environment]
-        G[Reconstructed Factorio Installation]
-        D[Reconstructed Mod Directories]
-        S[Startup Settings]
-        L[Enabled Mod List]
-    end
-
-    W --> R[Run Factorio offline]
-    R --> E[Resolved Prototype Definitions]
-    E --> V[Validate and retain definitions]
-    V --> X[Release temporary environment]
-
-    style O fill:#176b4a,color:#fff
-    style V fill:#176b4a,color:#fff
+    style H fill:#176b4a,color:#fff
+    style F fill:#245b91,color:#fff
+    style S fill:#176b4a,color:#fff
+    style E fill:#805c23,color:#fff
 ```
 
-</details>
+The [dump runner](../../packages/asset-library/offline/definitions.js) removes the private workspace on success or failure. It reads the dump into memory before cleanup so the service can save the verified result. The service checks the reported game version, edition, loaded mods, checksums and settings errors. A requested build must match before the selection can use the result. The shared files stay in place. Running games keep their own mod lists and settings.

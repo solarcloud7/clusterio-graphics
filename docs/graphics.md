@@ -2,7 +2,7 @@
 
 [Consumer guides](consumers/README.md) · [Configure the controller](clusterio.md) · [Build offline](../README.md#export-an-entire-mod-pack)
 
-The [service and client diagrams](architecture/02-service-boundaries.md#where-the-clusterio-plugin-fits) show how the plugin supplies the default selection. The [interactive lifecycle](asset-library-lifecycle.html) illustrates six scenarios using an older build-host model.
+The [controller and service diagram](images/build-host.svg) shows how the plugin synchronizes the default pack. Follow the [interactive lifecycle](asset-library-lifecycle.html) through six scenarios, or compare the [two ways to reach the service](architecture/02-service-boundaries.md#two-ways-to-reach-the-service).
 
 ## Doesn't Clusterio already export icons?
 
