@@ -2,7 +2,7 @@
 
 [Consumer guides](README.md) · [Atlas adapter](https://github.com/solarcloud7/clusterio-atlas/blob/4fad942433c06a5b0d5754c35ba3f797e349268b/tools/sprites/graphics.mjs) · [Atlas contract](https://github.com/solarcloud7/clusterio-atlas/blob/4fad942433c06a5b0d5754c35ba3f797e349268b/docs/graphics-contract.md)
 
-Atlas uses the Asset Library in its **offline sprite build**. The browser and mounted plugin read the generated Atlas sheets and placement data. They load neither the library nor the client files. The [inventory branch integration](https://github.com/solarcloud7/clusterio-atlas/pull/66) pins the published package as a build dependency.
+The linked Atlas adapter uses the Asset Library during the **offline sprite build**. It generates sheets and placement data so the viewer can draw without a Factorio installation. The service also offers a [direct reader](service.md#atlas).
 
 ## One texture reader, two kinds of output
 
@@ -39,7 +39,7 @@ The shared resolver also supports versioned mod ZIPs. The native sprite build us
 | [Mover build](https://github.com/solarcloud7/clusterio-atlas/blob/4fad942433c06a5b0d5754c35ba3f797e349268b/tools/sprites/build-movers-sheet.mjs) | The adapter reads original bytes and optionally checks a catalog tile. | The existing mover key, guard pixels and centered anchor must remain stable. |
 | [Frame geometry](https://github.com/solarcloud7/clusterio-atlas/blob/4fad942433c06a5b0d5754c35ba3f797e349268b/tools/sprites/native/sprite-frame.mjs) | A complete texture retains every frame. | Frame offsets and row lengths come from the prototype. A square icon crop cannot replace them. |
 
-**Rollback.** Omit the optional catalog binding to use the local Spidertron crop. If original texture access fails, keep serving the last accepted sheets and placement metadata together. Rebuild with the [pre-integration Atlas tree](https://github.com/solarcloud7/clusterio-atlas/tree/fbd8d45244b330291f02f09ab225a5e131432790) and its lockfile against the same pack before switching back.
+Omit the optional catalog binding to use the local Spidertron crop. If original texture access fails, keep serving the last accepted sheets and placement metadata together.
 
 ## Why keep the local crop?
 
@@ -63,14 +63,3 @@ node --test tools/contracts/graphics/*.test.mjs
 ```
 
 Compare original textures byte for byte. Compare decoded marker pixels, padding and anchor separately, since PNG encoders can produce different files for identical pixels. Test a stale publication and a missing key as well as the successful path.
-
-### Local verification with the unified package
-
-| Check | Result |
-| --- | --- |
-| Stock Factorio 2.1.25 textures | 2,115 of 2,115 identical PNG files |
-| PNGs from five mod archives | 353 of 353 identical files |
-| Spidertron marker | Exact local mip pixels, placement and padded PNG compared with the previous adapter |
-| Consumer contracts | 15 passed on 0.3.0, including a verified ZIP, a 4096 × 8192 rail texture and stale catalog fallback |
-
-The older shipped Spidertron marker differs from the local reference by one RGB level on 73 pixels. Alpha is identical. Both adapters produced the same result from the same inputs. These checks cover the handoff to Atlas. Scene layout and drawing order still need Atlas’s own tests.

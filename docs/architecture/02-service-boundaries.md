@@ -2,9 +2,41 @@
 
 [Architecture](README.md) · [Diagrams](diagrams.md)
 
-**The Factorio Asset Library is an independent service.** Clusterio integrates through a controller-only plugin. A controller restart should not take already acquired graphics away from Atlas or Factograph. A standalone user should be able to supply the same inputs without installing Clusterio.
+The standalone service owns its storage and runs Factorio. The controller plugin follows the default pack and supplies missing archives. A direct client can keep reading a retained revision during a controller outage while the service and its sources remain accessible.
 
-The reason for having a shared dependency is that every application otherwise has to learn how Factorio packages, overrides, and draws the same graphics. Moving file reads into a common package solves only the first of those problems.
+## Where the Clusterio plugin fits
+
+```mermaid
+flowchart TB
+    subgraph Clusterio[Clusterio]
+        C[Default pack and settings] --> P[Asset Library plugin]
+        M[Mod store] -->|Requested archives| P
+    end
+
+    F[Full Factorio client]
+
+    subgraph Library[Asset Library service]
+        S[Verify installation and import mods] --> O[Original artwork]
+        S --> D[Resolve pack definitions]
+        O --> R[Resolve asset requests]
+        D --> R
+        R -->|New transformation| W[Image processing]
+        W --> K[Prepared artwork cache]
+        K -->|Reuse| R
+    end
+
+    P <-->|Pack sync and status| S
+    F -->|Verified installation| S
+
+    R <-->|Requests and artwork| Client[Shared client interface]
+    Client --- CR[Chat Relay example]
+    Client --- A[Atlas example]
+    Client --- FG[Factograph example]
+
+    style P fill:#805c23,color:#fff
+    style R fill:#176b4a,color:#fff
+    style Client fill:#245b91,color:#fff
+```
 
 ## Who owns each step
 
@@ -27,12 +59,13 @@ flowchart TD
         DR[Definition Resolution]
         OS[Original Artwork Storage]
         DS[Pack Definitions]
-        PW[Processing Workers]
+        PW[Image processing]
         PC[Prepared Artwork Cache]
 
         API --> AC
         AC --> OS
         AC --> DR
+        OS --> DR
         DR --> DS
         API --> DS
         API --> PW
@@ -45,7 +78,7 @@ flowchart TD
     PL <-->|Pack synchronization| API
     FC[Factorio Client Installation] --> AC
 
-    subgraph A[Consuming Applications]
+    subgraph A[Example direct readers]
         CR[Chat Relay]
         AT[Atlas]
         FG[Factograph]
@@ -64,19 +97,15 @@ flowchart TD
     style CL fill:#245b91,color:#fff
 ```
 
-The [short service overview](../service-architecture.md) shows the same boundary. The boxes inside the service describe responsibilities. Their process layout is [open](b-open-decisions.md).
-
-| Owner | Responsibilities | Boundary |
-|---|---|---|
-| Clusterio | Manage its mod store, configured packs, defaults, and assignments | Core and its standard exporter stay untouched |
-| Controller plugin | Report selection and configuration, serialize startup settings, provide access to missing archives, reconcile changes, and surface status | The plugin can disappear after acquisition without taking the originals with it |
-| Asset Library service | Verify and retain sources, resolve definitions, interpret state, calculate coverage, coordinate image work, and serve results | Own the association between every answer and its revision |
-| Shared client | Give every application the same way to declare requirements, select a revision, request assets, and receive changes | Hide transport and repeat transfers where verified local bytes suffice |
-| Applications | Supply message, world, or blueprint context and decide how to present available results | Keep authorization for external actions, layout, and final scene composition here |
+| Owner | Responsibility |
+|---|---|
+| Administrator | Supply a trusted full client, protect the service directory and grant access to readers. |
+| Clusterio | Manage pack configuration, assignments and its mod store. Game servers can stay headless. |
+| Controller plugin | Serialize startup settings, send version and archive pins, supply requested archives, expose a default-pack reader and relay authorized dashboard requests. |
+| Service | Verify and retain sources, run the resolver, track selections, check declarations, select layers and prepare images. |
+| Client and application | Pin a snapshot, retrieve verified bytes and handle partial results. The application controls layout and external actions. |
 
 ## What the plugin does on a change
-
-On controller startup or reconnection, reconcile the effective selection with the service. On a change to game build, enabled mods, or startup settings, submit the updated description. A selection change can point to an already known revision. Removing a pack withdraws the Clusterio association. Source deletion requires a separate administrative action.
 
 ```mermaid
 sequenceDiagram
@@ -85,27 +114,59 @@ sequenceDiagram
     participant L as Asset Library
 
     C->>P: Default mod pack changed
-    P->>L: Submit pack description
+    P->>L: Read current selection and submit pack with expected generation
     L->>L: Check verified source inventory
     L-->>P: Maraxsis archive required
     P->>C: Obtain existing mod archive
     C-->>P: Archive
     P->>L: Supply missing archive
-    L->>L: Verify and acquire original artwork
-    L->>L: Resolve graphical definitions
+    L->>L: Verify and retain the mod tree
+    P->>L: Retry the same generation
+    L->>L: Reuse or resolve definitions and check declared needs
     L-->>P: Pack availability and readiness
 ```
 
-Here the service lacks one archive. If it already owns the verified contents for that archive, the middle transfer disappears. If the controller cannot supply it, the library identifies what is missing. The controller can display that answer without reimplementing readiness.
+The [plugin](../../packages/plugin/controller/index.js) checks that the requested archive belongs to its own selection before opening it. Only a local administrator can supply a missing Factorio installation. The plugin reconciles on startup, on relevant changes and periodically. If the inputs change during synchronization, the old job cannot publish over the new one.
 
-## Why the service talks directly to applications
+## Two ways to reach the service
 
-Chat Relay runs inside the controller but has the same art needs as an external consumer. Routing all reads through a plugin would make the controller a delivery dependency again. Applications use the shared client directly. There is no requirement for an application to mount a mod store, run Factorio, know the worker location, or invoke a Clusterio export.
+```mermaid
+flowchart TD
+    subgraph External[Example direct clients]
+        A[Atlas]
+        F[Factograph]
+        T[Third-party Application]
+    end
 
-Operators can still run Clusterio's own export for its own purposes. It can process overlapping art independently. The acceptance check is that selecting a fresh pack for the library never triggers or consumes that export, including indirectly to acquire definitions.
+    subgraph Clusterio[Clusterio Controller]
+        CR[Chat Relay]
+        P[Other controller plugins]
+    end
 
----
+    A --> C1[Asset Library Client]
+    F --> C1
+    T --> C1
 
-Discussion records 03–04, 18, 21–24. See the [source note](README.md#how-to-read-these-chapters).
+    CR --> C2[Asset Library Client]
+    P --> C2
 
-[← The lifetime of an asset](01-asset-lifetime.md) · [Architecture](README.md) · [Requirements, readiness, and partial availability →](03-readiness.md)
+    C1 -->|Authenticated HTTP| API
+    C2 -->|In process| Bridge[Default pack provider]
+    Bridge -->|Authenticated HTTP| API
+
+    subgraph Library[Asset Library]
+        API[Shared Asset Interface]
+        API --> R[Asset Resolution]
+        R --> W[Image processing]
+        R --> O[Original Artwork]
+        R --> D[Graphical Definitions]
+        W --> K[Prepared Artwork Cache]
+        R --> K
+    end
+
+    style API fill:#176b4a,color:#fff
+    style C1 fill:#245b91,color:#fff
+    style C2 fill:#245b91,color:#fff
+```
+
+`AssetLibrary.connectService` uses a URL and credential. A remote deployment can terminate TLS at a reverse proxy. `AssetLibrary.connect(context)` reaches the controller's provider in process. The provider uses a service connection and restricts reads to the current default. The two paths have different [freshness checks](10-revisions.md).

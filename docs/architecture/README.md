@@ -1,21 +1,17 @@
 # Factorio Asset Library architecture
 
-Clusterio's 32 px icons had already lost detail that the applications needed. The first design still depended on that export. A damaged standard sheet could block valid high-resolution artwork. Removing the sheet reader fixed that symptom, yet getting definitions through the same export still caused a second render.
-
-That history explains why we trace a fresh pack **from selection to final use**. If we start measuring at the catalog, we can miss a full render upstream. If we stop at the texture reader, we can miss Atlas and Factograph each selecting and cropping the same frame downstream.
-
-**Acquire each original once. Resolve what it means for each pack revision. Share each distinct image operation across the connected applications.** An application still decides how to use the result.
+The service resolves a pack directly from the original game and mod files. A 32 px icon from Clusterio cannot recover detail from the source image, and a standard export can render the same art a second time. The Asset Library runs independently of that export. It can return a full PNG, select a frame or compose an icon.
 
 ```mermaid
 flowchart TB
-    A["Original artwork<br/>What files do we own?"]
+    A["Original artwork<br/>Which files are verified?"]
     B["Resolved definitions<br/>What does this pack mean?"]
     C["Prepared artwork<br/>What work have we already performed?"]
     D["Shared client interface<br/>What does the application need?"]
 
     D --> B
     B --> A
-    B --> C
+    B -->|Select layers| C
     A --> C
     C --> D
 
@@ -25,46 +21,23 @@ flowchart TB
     style D fill:#245b91,color:#fff
 ```
 
-See the [implementation report](implementation.md) for the current code, the local checks and what still needs external evidence. Start operating the service with the [standalone setup](../service.md) or [controller guide](../clusterio.md).
+## What runs where
+
+One Node service owns a private storage directory. The [controller plugin](../../packages/plugin/controller/index.js) and the [standalone importer](../../packages/service/cli/main.js) submit pack selections. Applications use the [shared client](../../packages/asset-library/client/remote.js) over the [service API](../../contracts/README.md). Only the controller integration needs Clusterio.
+
+1. [Acquisition](../../packages/service/src/acquisition/sources.js) verifies complete source trees. An administrator registers a full Factorio client locally, either in place or as a stored copy. The service unpacks pinned mod archives into shared file objects.
+2. [Resolution](../../packages/service/src/definitions/resolve.js) checks for matching definitions. On a miss the full client runs `--dump-data` against the selected files with private settings and output.
+3. [Assignments](../../packages/service/src/packs/selections.js) connect a named selection to an immutable revision. A generation check prevents an older job from replacing a newer selection. Coverage checks declared needs without preparing pixels.
+4. [Selection](../../packages/service/src/assets/selection.js) interprets the effective prototype. [Image processing](../../packages/service/src/processing/images.js) shares crops, resizes, tints and composites across requests to that service.
+5. The [transport](../../packages/asset-library/client/transport.js) fetches image bytes on use, verifies them and maintains a bounded cache. Applications control scene layout, reviews and presentation.
+
+Start with [service setup](../service.md), [Clusterio setup](../clusterio.md), the [consumer guides](../consumers/README.md) or the [diagram guide](diagrams.md).
 
 ## Reading order
 
-### Part I · What the library promises
-
-- **[01 · The lifetime of an asset](01-asset-lifetime.md)** — What changes when another pack or application arrives?
-- **[02 · Ownership and service boundaries](02-service-boundaries.md)** — What belongs to the service, the plugin, and the applications?
-- **[03 · Requirements, readiness, and partial availability](03-readiness.md)** — How can a pack be ready before the first crop?
-
-### Part II · How a mod pack becomes usable
-
-- **[04 · Source acquisition and verification](04-source-acquisition.md)** — How do we know the art came from the files Factorio used?
-- **[05 · Content-addressed storage and retention](05-storage.md)** — What can two versions share, and what must we preserve?
-- **[06 · Materialization and definition resolution](06-definition-resolution.md)** — Can we resolve a new combination without the original host or controller?
-
-### Part III · How applications get artwork
-
-- **[07 · Asset selection and mod overrides](07-asset-selection.md)** — Which pixels represent this state in this revision?
-- **[08 · On-demand processing and reuse](08-processing.md)** — Have we already done the work to produce those pixels?
-- **[09 · The shared client and its consumers](09-shared-client.md)** — What do Chat Relay, Atlas, and Factograph need to know?
-
-### Part IV · What happens when things change or fail
-
-- **[10 · Revision changes and active work](10-revisions.md)** — Can an old job finish after the default changes?
-- **[11 · Failure, recovery, and administration](11-recovery.md)** — What remains usable, and who can remove originals?
-- **[12 · Acceptance criteria and evidence](12-acceptance.md)** — Which observations would disprove the design?
-
-### Reference
-
-- **Appendix A · [Pre-service audit and migration gaps](a-migration.md).** What the earlier implementation did, what the audit observed, and what needs proof before moving consumers.
-- **Appendix B · [Open design decisions](b-open-decisions.md).** Choices that still need evidence or a decision.
-- **[Diagram guide and earlier designs](diagrams.md).** Find the original diagrams and see where later decisions changed an earlier sketch.
-
-For a quick tour, open the [six interactive scenarios](../asset-library-lifecycle.html) in a browser and the [service overview](../service-architecture.md). Chapter 1 also walks through the scenarios in plain text.
-
-## How to read these chapters
-
-The chapters describe the agreed direction. Each opens with a decision and the reason for it. Examples illustrate the behavior. Proposals and unresolved details are called out explicitly. The [current catalog guide](../graphics.md) and [consumer guides](../consumers/README.md) describe the existing software. A design diagram alone provides no evidence that the software already works that way.
-
-The numbered discussion records at the foot of each chapter refer to the original architecture conversation. Records 01–04 establish the motivation, 05–17 cover the lifecycle, 18 is the audit, 19–29 work through the design, and 30 sets the reading order. The transcript stays local. The reasoning, diagrams, and checks here can be read without access to it.
-
-When a decision changes, record the problem it solves and the observation that would show it failed. Keep the [two independent audit questions](12-acceptance.md#two-questions-with-different-evidence) visible throughout migration.
+| Subject | Chapters |
+|---|---|
+| Responsibilities | [01 · Asset lifetime](01-asset-lifetime.md) · [02 · Service boundaries](02-service-boundaries.md) · [03 · Readiness](03-readiness.md) |
+| Pack inputs | [04 · Acquisition](04-source-acquisition.md) · [05 · Storage](05-storage.md) · [06 · Definition resolution](06-definition-resolution.md) |
+| Artwork requests | [07 · Asset selection](07-asset-selection.md) · [08 · Processing and reuse](08-processing.md) · [09 · Shared client](09-shared-client.md) |
+| Changes and failures | [10 · Revision changes](10-revisions.md) · [11 · Recovery](11-recovery.md) |

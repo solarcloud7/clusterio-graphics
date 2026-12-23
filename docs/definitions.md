@@ -4,7 +4,7 @@ The resolver reads the full client's `doc-html/runtime-api.json` to group concre
 
 ## Service inputs
 
-[Register the complete installation](service.md) once. The service presents retained files in shared views and attaches the selected mod folders to a private workspace on a cache miss. The definition key includes the immutable installation manifest, enabled mod trees, settings and resolver version. The service validates the reported full-client build and records the exact dump. A [test with concurrent jobs](../packages/service/test/definitions.test.js) checks that private inputs stay separate.
+[Register the complete installation](service.md) once. On a cache miss the service uses a registered mount directly or creates a reusable view of a stored installation. It attaches the selected mod folders to a private workspace. The [definition key](architecture/06-definition-resolution.md#look-for-the-answer-before-building-a-workspace) covers the game and mod versions, verified trees, executable, runtime API and settings bytes. The service records the reported full-client build and the exact dump.
 
 ## Offline compatibility inputs
 

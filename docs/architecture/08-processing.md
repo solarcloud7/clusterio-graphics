@@ -2,21 +2,9 @@
 
 [Architecture](README.md) · [Diagrams](diagrams.md)
 
-**Share a piece of work at the smallest useful boundary.** Five hundred distinct icons can have the same background. A cache of five hundred finished icons can still process that background five hundred times. This was a measurable problem in the [audit](a-migration.md#where-work-repeated).
+Two names can share a crop even when the final pictures differ. Conversely, the same name can select different pixels in two packs. The service resolves each request against its revision before looking for reusable image work.
 
 ## What counts as the same work?
-
-An operation is reusable when its verified inputs and everything that can affect its output agree. Normalize equivalent instructions before comparing them. Include processing behavior where a change of algorithm can alter pixels. A pack name, application name, prototype label, or path alone cannot alter the output after [selection](07-asset-selection.md).
-
-| Request | What determines the result | What can be shared |
-|---|---|---|
-| Exact original | Verified file identity | Return the original bytes without a decode and re-encode |
-| Extract a frame | Source identity, region, and applicable processing behavior | Reuse the frame across layers and tints |
-| Tint or resample | Input frame, color treatment or target dimensions, and algorithm | Apply only missing transformations |
-| Place a prepared layer | The application needs a new offset, scale instruction, or order | Reuse pixels and return the new metadata |
-| Flatten an icon | Ordered input layers, geometry, placement, blending, and output treatment | Reuse the layers, then compose only if the requested composite is new |
-
-Offsets can affect a flattened image while leaving its constituent layer unchanged. A display scale carried as metadata differs from actually resampling pixels. If an original already satisfies the request, skip the transformation.
 
 ```mermaid
 flowchart TD
@@ -42,24 +30,20 @@ flowchart TD
     style K fill:#245b91,color:#fff
 ```
 
-The first green request can require a crop and a tint. A red request can reuse the crop. The other branches illustrate available choices. They incur no processing until requested.
+The drawing illustrates a definition with a shared frame and different tints. A signal definition can also choose different frames instead. The [processor](../../packages/service/src/processing/images.js) keys each operation by its implementation and inputs.
+
+| Operation | What determines reuse |
+|---|---|
+| Original | Verified source identity. The service can return the PNG without a decode. |
+| Crop | Source digest and rectangle. Placement and pack labels stay outside the crop key. |
+| Resize | Source digest, source rectangle and target side. A resize can read directly from the original. |
+| Tint | Frame digest, tint and how it is applied. Sprite channels are rounded independently. Icon compositing accounts for alpha. |
+| Composite | Canvas size and ordered inputs with their offsets and tints. |
+| Visual digest | Finished image identity and the visible-pixel digest version. Dimensions count. RGB hidden by zero alpha does not. |
 
 ## Follow a change one layer at a time
 
-This is a hypothetical signal series, independent of the mod names in chapter 1. Assume the first request needs all three layers, then each row builds on the last.
-
-| Revision | Body | Light | Shadow | New work |
-|---|---|---|---|---|
-| A · Initial request | New | Green | New | Prepare the three layers |
-| B · Change the tint to blue | Reuse | New tint | Reuse | Tint the existing light frame |
-| C · Replace body | New | Reuse blue | Reuse | Prepare the replacement body |
-| D · Move light | Reuse | Reuse | Reuse | Change placement only |
-| E · Select another frame | Reuse | Look up that frame | Reuse | Only missing operations for the selected frame |
-
-<details>
-<summary>Compare the body, light, and shadow for A, B, and C</summary>
-
-**A · Initial preparation**
+### Pack A prepares three layers
 
 ```mermaid
 flowchart LR
@@ -76,7 +60,7 @@ flowchart LR
     style G fill:#176b4a,color:#fff
 ```
 
-**B · Only the light tint changes**
+### Pack B changes the light
 
 ```mermaid
 flowchart LR
@@ -93,7 +77,9 @@ flowchart LR
     style G fill:#176b4a,color:#fff
 ```
 
-**C · Only the body changes**
+The body and shadow keep their existing pixels. A change to the body's shift alone also reuses those pixels, with different placement metadata.
+
+### Pack C replaces the body
 
 ```mermaid
 flowchart LR
@@ -110,9 +96,7 @@ flowchart LR
     style G fill:#176b4a,color:#fff
 ```
 
-</details>
-
-These decisions depend on the actual resolved operations. Pack C can arrive first. The library never needs A or B to reconstruct C.
+Pack C reuses B's light and the common shadow. Each layer is independently reusable even when a new composite is necessary.
 
 ## Two callers, one preparation
 
@@ -120,8 +104,30 @@ These decisions depend on the actual resolved operations. Pack C can arrive firs
 sequenceDiagram
     participant A as Atlas
     participant L as Asset Library
+    participant W as Image processor
+    participant F as Factograph
+
+    A->>L: Request green signal
+    L->>L: Check prepared artwork
+    L->>W: Prepare missing layer
+    F->>L: Request same green signal
+    L->>L: Existing preparation in progress
+    W-->>L: Prepared layer
+    L->>L: Store result once
+    L-->>A: Return layers
+    L-->>F: Return layers
+```
+
+Simultaneous requests in one service join the same pending operation. A failure reaches the waiting callers and a later request can retry. Successful operation records and encoded PNGs survive a service restart.
+
+## Same frame in different revisions
+
+```mermaid
+sequenceDiagram
+    participant A as Atlas
+    participant L as Asset Library
     participant C as Shared Cache
-    participant W as Image Worker
+    participant W as Image processor
     participant F as Factograph
 
     A->>L: Request signal from Pack A
@@ -139,14 +145,12 @@ sequenceDiagram
     L-->>F: Frame and Pack B placement
 ```
 
-Check the shared result and any work already underway across workers. Concurrent requests for an identical operation join it. Publish a verified result before allowing later callers to reuse it. Each caller keeps its own revision and placement. A failed attempt must release waiting callers with an explicit failure and permit a retry.
+The service can share the frame while returning each revision's placement. A warm hit checks the cached result and avoids repeating the transform. A missing or damaged prepared entry can be rebuilt from verified sources.
 
-The operation identity lets the library skip processing **before** it starts. An output digest lets it share equal results **after** processing. Identical output bytes alone cannot prove the operation ran once.
+## Where work can repeat
 
-Reusing the same valid result costs no second preparation. Eviction, damage, or a changed processing algorithm may require rebuilding it. Record that cause. A cache read, another client's first download, and an application drawing a thumbnail are separate costs.
+- The service groups different regions of one sheet within a batch. Its decoded-pixel cache defaults to 64 MiB. An oversized or evicted sheet can be decoded again for another batch of uncached frames. Resizing a 16-bit source reads and decodes the encoded file for each distinct resize.
+- An application asking for the whole digest inventory can trigger preparation of every eligible icon in those categories. `listIcons` performs discovery without that work.
+- A separate service store, an offline catalog export and Clusterio's own exporter do not share this operation cache. Presentation work such as thumbnails, map composition and Discord overlays belongs to the application.
 
----
-
-Discussion records 04, 11–12, 18, 21–22, 26, 28. See the [source note](README.md#how-to-read-these-chapters).
-
-[← Asset selection and mod overrides](07-asset-selection.md) · [Architecture](README.md) · [The shared client and its consumers →](09-shared-client.md)
+See [client-side transfer reuse](09-shared-client.md#avoiding-repeat-transfers) for what happens after preparation.

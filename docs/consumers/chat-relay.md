@@ -2,7 +2,7 @@
 
 [Consumer guides](README.md) · [API and contract tests](../chat-relay.md)
 
-Chat Relay connects once through `AssetLibrary.connect(context)`. It resolves the effective pack ID and calls `connection.forPack(id)`. The [Graphics plugin](../clusterio.md) publishes only the controller default pack. A different instance assignment receives no art. The controller reads all Factorio artwork through the Asset Library. Text relay works without a publication.
+Chat Relay connects once through `AssetLibrary.connect(context)`. It resolves the effective pack ID and calls `connection.forPack(id)`. The [Graphics plugin](../clusterio.md) publishes only the controller default pack. A different instance assignment receives no art. The provider supplies Factorio artwork to the controller. The text fallback works without a publication.
 
 ## When does a preview become an upload?
 
@@ -20,13 +20,13 @@ flowchart TD
   C -->|No| F["Discard the selection and refresh"]
 ```
 
-The library [looks up the requested name](integrating.md#select-an-image) within one catalog. Withdrawing a publication invalidates the snapshot. Missing or ambiguous artwork leaves the message with its localized label.
+The library [looks up the requested name](integrating.md#select-an-image) in the pinned revision. Withdrawing a publication invalidates the snapshot. Missing or ambiguous artwork leaves the message with its localized label.
 
-**Example • legendary iron plate.** The reader supplies `item/iron-plate` and `quality/legendary` separately. Chat Relay draws the badge in the lower left for a selected variant. It chooses the Discord upload size and decides which synced emoji a message can use. The catalog stays reusable for a plain item list.
+**Example • legendary iron plate.** The reader supplies `item/iron-plate` and `quality/legendary` separately. Chat Relay draws the badge in the lower left for a selected variant. It chooses the Discord upload size and decides which synced emoji a message can use. The same base icon can appear in a plain item list.
 
 | Task | Shared work | Chat Relay’s benefit |
 | --- | --- | --- |
-| List items, qualities, locations, technologies and achievements | `getInventory` returns names and visual digests in one batch | Review a pack without encoding a PNG for every entry |
+| List items, qualities, locations, technologies and achievements | `getInventory` requests names and digests in batches | Reuse cached digests on refresh. A first request can prepare every eligible icon. |
 | Display a preview | A selected image supplies `toRGBA()` for compositing and `toPNG()` for display | Request 32 px previews for visible rows while retaining detail for uploads up to 128 px |
 | Repack a sheet | `pixelDigestV1` describes the pixels and dimensions independently of coordinates | Unchanged artwork can reuse a verified mapping after a sheet moves |
 | Miss an icon | Return no image | Keep the localized text |

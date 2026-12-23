@@ -2,18 +2,9 @@
 
 [Architecture](README.md) · [Diagrams](diagrams.md)
 
-**Store each distinct file once and preserve every source's directory structure.** The library must be able to answer both “do I already have these bytes?” and “which file did this revision mean by that path?” A global collection of PNGs answers only the first question.
+A path tells Factorio where to look. The digest tells the service which bytes belong there. Two paths can share bytes, and two revisions can use different bytes at the same path.
 
 ## What has an identity?
-
-| Record | What it identifies | Why it matters |
-|---|---|---|
-| File object | Exact original bytes, addressed by a content digest | Identical bytes under different paths can share storage |
-| Source manifest | One verified installation or mod, its original tree, file identities, and necessary metadata | The same filename can mean different bytes in different versions |
-| Pack revision | The verified build, enabled source identities and selections, and startup inputs | The same files can yield different definitions |
-| Prepared representation | A specific transformation of verified inputs, with a separate identity for its output bytes | Different names can share the work and different operations can produce identical output |
-
-For example, a mod can call its copy `custom-iron.png` while two game versions retain `iron-plate.png`. A later game version can keep that name and change the pixels. The arrows record the distinction.
 
 ```mermaid
 flowchart LR
@@ -38,11 +29,17 @@ flowchart LR
     style Y fill:#176b4a,color:#fff
 ```
 
-## Installations and mods share one store
+| Record | Contents |
+|---|---|
+| File object | Original bytes stored by SHA-256. A stored mod and a copied installation can reference the same object. |
+| Source manifest | Relative paths, file digests, sizes, available PNG metadata and the source's identity. |
+| Archive association | An external mod pin, archive digest, original root name and the corresponding manifest. |
+| Revision | The installation and mod manifests, enabled versions, settings and verified definition identity. |
+| Prepared result | An operation record and the digest of its output image. |
 
-Preserve the executable and its execution metadata, libraries, built-in modules, runtime API metadata, scripts, textures, locale files, sounds, and remaining source files. Record the build, operating system, and architecture needed to reconstruct a runnable installation. Original PNG bytes include every frame and mip level. Re-encoding an image can lose the very bytes a consumer needs to verify.
+A [shared installation](../service.md#shared-installation) keeps its files on the administrator's volume. The service records a manifest and reads from that mount. The shared-object examples here show **stored copies**. Identical files on separate administrator-managed volumes still occupy space on those volumes.
 
-For a mod, keep the original directory structure and files, including `info.json` and scripts that affect other prototypes. Record which verified archive supplied the tree. The archive checksum used at import and the identities of the individual extracted files answer different questions.
+## How a ZIP becomes a source
 
 ```mermaid
 flowchart TD
@@ -57,7 +54,7 @@ flowchart TD
     R --> M[Create source manifest]
     W --> M
 
-    M --> C[Verify complete import]
+    M --> C[Record verified archive association]
     C --> D[Discard temporary ZIP]
 
     style R fill:#176b4a,color:#fff
@@ -65,16 +62,14 @@ flowchart TD
     style C fill:#176b4a,color:#fff
 ```
 
-“Discard temporary ZIP” applies to the library's disposable staging copy after successful verification. Clusterio controls its own archive. Keeping the exact compression, entry order, and ZIP headers is outside the agreed preservation requirement. A reconstructed folder must trace back to its manifest. Repacking it cannot establish the original archive checksum.
+The archive wrapper is separate from the tree under it. A repack can have a different ZIP checksum but the same extracted tree. After [verification](04-source-acquisition.md) the service can reuse that tree and its definitions.
 
 ## Why file-level storage
 
-Consider an illustrative update with 1,000 images. Twelve change. Storing both complete archives permanently would retain the other 988 twice. With two manifests, either version can be reconstructed from the shared set plus its twelve distinct images. Scripts have their own identities and can change independently.
-
 ```mermaid
 flowchart TD
-    A[Maraxsis 1.0 Manifest]
-    B[Maraxsis 1.1 Manifest]
+    A[Example mod 1.0 manifest]
+    B[Example mod 1.1 manifest]
 
     A --> X[988 shared original images]
     B --> X
@@ -90,19 +85,8 @@ flowchart TD
     style Z fill:#245b91,color:#fff
 ```
 
-Deduplication crosses installation and mod boundaries. A renamed file can be free of additional payload storage even when its new path changes the manifest. Conversely, a one-frame edit to a large sheet produces a new file object. Detecting unchanged subregions would itself cost work. File-level storage makes no promise of frame-level deduplication inside a changed source.
+In this example a mod replaces 12 of 1,000 images and changes its scripts. The unchanged 988 images need no second stored copy. The updated scripts still affect which definitions Factorio produces.
 
-## Keep originals and caches on different schedules
+## Retention
 
-- **Original files and their manifests** stay until explicit administrator cleanup. Removing a pack or application never authorizes deleting them.
-- **Definitions and their source associations** must remain usable for retained revisions and active work. A former default may still have readers.
-- **Materialized directories** can be rebuilt from the manifests. An active worker must finish before its directories disappear.
-- **Prepared images and client caches** can be reconstructed. Losing one causes a cache miss, never a change of source.
-
-A safe cleanup has to account for every shared reference, including live work. The [recovery chapter](11-recovery.md) describes that constraint. The mechanics of reclamation remain open.
-
----
-
-Discussion records 19–21, 24–27. See the [source note](README.md#how-to-read-these-chapters).
-
-[← Source acquisition and verification](04-source-acquisition.md) · [Architecture](README.md) · [Materialization and definition resolution →](06-definition-resolution.md)
+Removing a selection leaves its revision and sources in place. [Local cleanup](11-recovery.md#administrator-cleanup) protects referenced manifests and shared files. The prepared image cache is disposable. Rebuilding it needs the originals, including any files on a registered mount.

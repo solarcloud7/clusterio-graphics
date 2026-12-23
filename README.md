@@ -2,7 +2,7 @@
 
 Give Chat Relay, Atlas, Factograph and standalone tools the original Factorio artwork, resolved icons and prepared layers they need. One independent service retains the source files, resolves each pack's definitions with Factorio, and shares image work across all connected clients. Clusterio supplies pack selections through an optional controller plugin.
 
-Start with the [architecture overview](docs/architecture/README.md). The [implementation report](docs/architecture/implementation.md) separates measured behavior from work that still needs a full client or a consumer checkout.
+Start with the [architecture overview](docs/architecture/README.md#what-runs-where) or follow an asset through the [diagram guide](docs/architecture/diagrams.md).
 
 | Workspace | Responsibility |
 |---|---|
@@ -15,7 +15,7 @@ Start with the [architecture overview](docs/architecture/README.md). The [implem
 
 Use Node 24 and the workspace's pinned pnpm. Run `pnpm install --frozen-lockfile`. Keep data and secrets outside the checkout. [Register a trusted full client and import a pack](docs/service.md) before starting `pnpm service serve`. Alternatively, [configure the Clusterio controller](docs/clusterio.md) to supply its selection and missing mod archives.
 
-The service acquires all source files, even for applications nobody has installed yet. A pack is ready when installed applications' required inputs are covered. A single missing layer leaves other verified artwork available. No catalog render is required for readiness.
+The service acquires all source files, even for applications nobody has installed yet. A pack is ready after at least one need has been checked and all required inputs are covered. With no checked needs it is `resolved`. A single missing layer leaves other verified artwork available. No catalog render is required for readiness.
 
 ## Use a pack from any Node application
 
@@ -42,7 +42,7 @@ Use [batches and individual layers](docs/consumers/service.md) to keep state sel
 
 ## Use the cluster catalog
 
-Existing controller consumers can continue using `await AssetLibrary.connect(context)` with the matching workspace client. Its `principal()`, `forInstance(id)` and `forPack(id)` retain the principal-only behavior and synchronous stale checks. The new plugin exposes a service-backed selection. Upgrade the client and plugin together. Clusterio's own export remains independent and can still process overlapping art when separately requested.
+Existing controller consumers can continue using `await AssetLibrary.connect(context)` with the matching workspace client. Its `principal()`, `forInstance(id)` and `forPack(id)` retain the principal-only behavior and synchronous stale checks. The plugin exposes a service-backed selection. Upgrade the client and plugin together. Clusterio's own export remains independent and can still process overlapping art when separately requested.
 
 ## Export an entire mod pack
 

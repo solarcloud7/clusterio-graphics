@@ -54,7 +54,7 @@ Grant `graphics.browse` to open `/asset-library`, browse source files and read o
 
 A refresh reads saved observations. It never launches Factorio, rechecks coverage or decodes artwork. `resolved` means definitions are available with no checked needs. `ready` requires checks with no required gaps. Applications appear only when they declare needs for this selection. Two applications can each show one check for the same asset while the overall count stays at one.
 
-The selected pack's declared target must match the configured game version. A pack labelled `2.0` will not select `2.1.25`. For a 2.1 test, use a separate 2.1 pack with the intended built-ins explicitly listed, including Recycler when enabled.
+A partial target must match the configured version. A pack labelled `2.0` cannot select `2.1.25`. An exact target supplies its own version. List the intended built-ins explicitly, including Recycler when enabled.
 
 ## Consumer access
 
@@ -62,4 +62,4 @@ Prefer `AssetLibrary.connectService({url, token}).forPack("clusterio.default")` 
 
 For an existing controller consumer, `await AssetLibrary.connect(context)` still provides a principal-only view. The bridge tracks Clusterio assignments and invalidates synchronous `assertCurrent()` on replacement. Explicit instance or pack IDs outside the current default return no artwork. A missing provider yields an empty reader. This compatibility behavior protects workflows such as Discord approval. It does not make the controller a permanent image store.
 
-The [former host design](architecture/a-migration.md) is preserved for comparison. Clusterio core and its standard export operation are unchanged.
+The [controller and direct reader paths](architecture/02-service-boundaries.md#two-ways-to-reach-the-service) both use the independent service. Clusterio core and its standard export operation are unchanged.

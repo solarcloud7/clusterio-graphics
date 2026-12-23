@@ -2,17 +2,9 @@
 
 [Architecture](README.md) · [Diagrams](diagrams.md)
 
-**A new pack should cost only the work its new inputs require.** A second application should benefit from the first application's work even when they produce entirely different outputs.
+A single source file can supply several assets. A single asset can need several files. The service keeps the original files, the definitions that choose between them and the processed images separate. That lets another pack change the meaning of a name while still sharing the same pixels.
 
-The [interactive lifecycle](../asset-library-lifecycle.html) follows a rail signal through six situations. Its most revealing moment is a change of default pack. The same two frames can still be on disk, yet the correct answer to “which one is green?” can change.
-
-## Follow one signal
-
-1. **New pack.** Select Factorio and Space Age. The library verifies and preserves the complete sources, obtains the effective definitions for this combination, and connects their graphical references to verified files. It checks whether installed applications can obtain the art they require. No one has asked for a picture yet.
-2. **First use.** The original build host disconnects. Atlas asks for an eastbound, elevated signal showing green. The service can select the body, light, and shadow from its own records. It prepares only the layers that need new work. Atlas decides where they appear on the map.
-3. **A second application.** Factograph needs the same frame. The library shares its preparation even if both requests arrived together. Factograph places the image in a blueprint. Its layout is separate work.
-4. **An override.** A mod changes the frame associated with green. Resolve the new combination's definitions. If both frames have already been prepared, changing the selection costs no new crops. If the new frame has never been requested, prepare only what is missing.
-5. **A pack switch.** Atlas finishes the map it began against the old revision. A new job following the default receives the new selection. Every layer in either result can be traced to that job's revision.
+## From pack to application
 
 ```mermaid
 flowchart TD
@@ -22,12 +14,12 @@ flowchart TD
 
     B --> E["Discover and identify assets"]
     E --> F["Resolve effective artwork"]
-    F --> G["Prepare and reuse assets"]
+    F --> G["Prepare or reuse on request"]
 
-    G --> H["Chat Relay"]
-    G --> I["Atlas"]
-    G --> J["Factograph"]
-    G --> K["Future applications"]
+    G --> H["Chat Relay example"]
+    G --> I["Atlas example"]
+    G --> J["Factograph example"]
+    G --> K["Other applications"]
 
     H --> L["Discord presentation"]
     I --> M["World map rendering"]
@@ -40,11 +32,16 @@ flowchart TD
     style G fill:#205c47,color:#fff
 ```
 
-This diagram follows the Clusterio entry point. A [standalone import](04-source-acquisition.md) reaches the same library. Preparation begins when an application asks for a representation that needs it.
+The controller is one way to select a pack. The [standalone importer](../service.md#import-a-standalone-pack) supplies the same kinds of inputs. An application can request artwork as soon as the selection has a revision, including when another declared asset is missing.
+
+## Follow one signal
+
+1. A mod changes how a signal chooses the green frame. The service resolves the pack with that mod enabled and saves the effective prototype.
+2. A renderer pins the revision, supplies the signal's elevation, direction and color, and supplies alignment if needed. The selector finds the source rectangles and placement data in that revision.
+3. The processor prepares the requested layers. Another request for the same pixels can reuse them even if the new pack places them at a different offset.
+4. The client downloads a layer when the application asks for its bytes. The renderer positions it relative to the rest of the scene. A missing layer has its own gap.
 
 ## Follow the cost across three packs
-
-These three packs illustrate the cost of adding a mod and resolving a different combination of mods. Each row assumes the previous import succeeded.
 
 ```mermaid
 flowchart BT
@@ -79,23 +76,12 @@ flowchart BT
     style X fill:#176b4a,color:#fff
 ```
 
-| Pack | Newly acquired sources | Work that may still be needed |
+In this example the same installation supplies the base game and Space Age. The arrows identify enabled content. They do not imply separate installs.
+
+| Pack | Source work | Definition and image work |
 |---|---|---|
-| A · Factorio 2.1.25 with Space Age | The complete matching installation and its built-in content | Resolve A, then prepare requested images |
-| B · A plus Maraxsis | Only the missing mod and any missing dependencies | Resolve B because a mod can rewrite existing definitions |
-| C · B plus another mod | Only the additional sources absent from the inventory | Resolve C and prepare any newly requested transformations |
-| A different name for B with identical inputs | None | Reuse B's verified definitions and prepared results |
+| A with Space Age | Register the full installation | Resolve A. Prepare only requested images. |
+| B adds Maraxsis | Import missing pinned mods and dependencies | Resolve B because a mod can override an existing prototype. Reuse equal image operations. |
+| C adds another mod | Acquire its missing files | Resolve C and prepare changed regions on demand. |
 
-A fresh application changes what must be available. It does not cause another installation import. A changed startup setting can require a new definition run with **zero new source files**. These differences are why a single “build pack” operation hides too much.
-
-## Read the failure cases too
-
-A newly installed application can use the rails already available while a missing signal is reported. If the shadow is damaged, expose the verified body and identify the shadow. If the archive at a familiar path changes, keep using the retained verified original or report the gap. Never put the replacement pixels under the old identity.
-
-These outcomes are exercised by the **New app**, **Missing layer**, and **ZIP mismatch** scenarios. [Chapter 12](12-acceptance.md) specifies what to measure for all six.
-
----
-
-Discussion records 03, 05–17, 19–20, 28. See the [source note](README.md#how-to-read-these-chapters).
-
-[Architecture](README.md) · [Ownership and service boundaries →](02-service-boundaries.md)
+A new application can change [coverage](03-readiness.md) without changing any of those definitions. A separate Clusterio export, an offline catalog build or a renderer doing its own cropping can repeat work outside this service. See [processing and reuse](08-processing.md).
