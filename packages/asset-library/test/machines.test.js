@@ -7,6 +7,17 @@ const machine = graphics_set => ({name: "renamed", graphics_set});
 const working = animation => ({always_draw: true, animation});
 const names = result => result.layers.map(part => part.filename);
 
+test("a visual serving as a fog mask does not paint the body twice", () => {
+  const prototype = machine({animation: sprite("body"), working_visualisations: [
+    {...working(sprite("body")), fog_mask: {falloff: 1}},
+    {...working(sprite("side")), east_fog_mask: {falloff: 1}},
+  ]});
+  assert.deepEqual(names(machinePicture(prototype)), ["body.png", "side.png"]);
+  const east = machinePicture(prototype, {direction: 4});
+  assert.deepEqual(names(east), ["body.png"]);
+  assert.deepEqual(east.excluded.map(e => e.reason), ["fog-mask", "fog-mask"]);
+});
+
 test("named visuals are optional until an application selects them", () => {
   const prototype = machine({animation: sprite("main"), working_visualisations: [
     {...working(sprite("option")), enabled_by_name: true, name: "custom"},
@@ -14,6 +25,16 @@ test("named visuals are optional until an application selects them", () => {
   assert.deepEqual(machinePicture(prototype).excluded,
     [{path: "graphics_set.working_visualisations[0]", reason: "named-visual"}]);
   assert.deepEqual(names(machinePicture(prototype, {enabledVisuals: ["custom"]})), ["main.png", "option.png"]);
+  for (const enabledVisuals of ["customized", 1, [false]]) {
+    assert.deepEqual(machinePicture(prototype, {enabledVisuals}).gaps,
+      [{path: "enabledVisuals", reason: "invalid-visuals"}]);
+  }
+});
+
+test("names and sound metadata cannot become accidental artwork", () => {
+  const prototype = {...machine({animation: sprite("body")}), name: "odd.png",
+    mined_sound: {switch_vibration_data: {filename: "__core__/sound/event.bnvib"}}};
+  assert.deepEqual(machinePicture(prototype).gaps, []);
 });
 
 test("a sequence spans stripe rectangles and reports a missing physical cell", () => {

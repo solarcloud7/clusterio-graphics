@@ -21,7 +21,7 @@ const texture = value => /\.(?:png|dds|webp|jpe?g|bmp|tga)"/i.test(JSON.stringif
 function artwork(prototype, root) {
   const fields = [];
   for (const [key, value] of Object.entries(prototype)) {
-    if (!texture(value)) continue;
+    if (key === "name" || !texture(value)) continue;
     if (key !== root) fields.push(key);
     else for (const [field, part] of Object.entries(value)) {
       const path = root + "." + field;

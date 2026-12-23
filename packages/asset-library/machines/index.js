@@ -113,6 +113,8 @@ export function machinePicture(prototype, options = {}) {
   if (![0, 4, 8, 12].includes(direction)) gap("direction", "invalid-direction");
   if (!natural(frame)) gap("frame", "invalid-frame");
   if (!natural(waypoint)) gap("waypoint", "invalid-waypoint");
+  if (options.enabledVisuals !== undefined && (!Array.isArray(options.enabledVisuals) ||
+      options.enabledVisuals.some(v => typeof v !== "string" || !v))) gap("enabledVisuals", "invalid-visuals");
   if (!Number.isFinite(resolution) || resolution <= 0) gap("resolution", "invalid-resolution");
   if (!record(prototype) || (!record(graphics) && (root !== "graphics_set" || graphics !== undefined))) {
     gap(root, "missing-graphics");
@@ -187,6 +189,7 @@ export function machinePicture(prototype, options = {}) {
   function visual(v, path) {
     if (!record(v)) return gap(path, "unsupported-visual");
     if (v.always_draw !== true) return exclude(path, "activity");
+    if (v.fog_mask || v[side + "_fog_mask"]) return exclude(path, "fog-mask");
     if (v.mining_drill_scorch_mark) return exclude(path, "ground-effect");
     if (v.draw_as_light || v.draw_as_glow) return exclude(path, "light");
     if (v.enabled_by_name) {
@@ -222,9 +225,35 @@ export function machinePicture(prototype, options = {}) {
     });
   }
 
-  const selection = {prototype, set, side, root, options, gap, exclude, visual,
+  // Both prototype-level and graphics-set animations can have a distinct idle base.
+  function animations(source, prefix, idleKey, activeKey, context) {
+    const idle = present(source, idleKey), animated = present(source, activeKey);
+    if (idle) {
+      if (options.active && animated && !source.always_draw_idle_animation) exclude(prefix + idleKey, "activity");
+      else visit(source[idleKey], prefix + idleKey, {...base, ...context});
+    }
+    if (animated) {
+      if (!options.active && idle) exclude(prefix + activeKey, "activity");
+      else visit(source[activeKey], prefix + activeKey, {...base, ...context});
+    }
+  }
+
+  const selection = {prototype, set, side, root, options, gap, exclude, visual, hasArt, animations, record, sides,
     visit: (node, path, context) => visit(node, path, {...base, ...context})};
-  for (const select of [extras, direct, special, assemblies]) select(selection);
+  extras(selection);
+  direct(selection);
+  const afterBody = special(selection);
+  assemblies(selection);
+  for (const key of parts) {
+    if (present(set, key)) visit(set[key], root + "." + key);
+  }
+  animations(set, root + ".", "idle_animation", "animation");
+  if (present(set, "working_visualisations")) {
+    const path = root + ".working_visualisations";
+    if (!Array.isArray(set.working_visualisations)) gap(path, "unsupported-visual");
+    else for (const [i, item] of set.working_visualisations.entries()) visual(item, path + "[" + i + "]");
+  }
+  afterBody?.();
 
   // Only selected or explicitly reported fields can suppress the unknown-art fallback.
   const handled = new Set();
@@ -233,7 +262,7 @@ export function machinePicture(prototype, options = {}) {
     handled.add(key === root ? root + "." + part : key);
   }
   for (const [key, value] of Object.entries(prototype)) {
-    if (key === root || handled.has(key)) continue;
+    if (key === root || key === "name" || handled.has(key)) continue;
     if (/^(wet_mining_)?graphics_set(_flipped)?$/.test(key)) exclude(key, "orientation");
     else if (key === "picture" && graphics === undefined) visit(value, key);
     else if (hasArt(value)) {
@@ -246,24 +275,6 @@ export function machinePicture(prototype, options = {}) {
     if (handled.has(root + "." + key)) continue;
     if (outsideBody.has(key)) exclude(root + "." + key, outsideBody.get(key));
     else if (!fields.has(key) && value && typeof value === "object") gap(root + "." + key, "unsupported-group");
-  }
-  for (const key of parts) {
-    if (present(set, key)) visit(set[key], root + "." + key);
-  }
-  const idle = present(set, "idle_animation");
-  const animated = present(set, "animation");
-  if (idle) {
-    if (options.active && animated && !set.always_draw_idle_animation) exclude(root + ".idle_animation", "activity");
-    else visit(set.idle_animation, root + ".idle_animation");
-  }
-  if (animated) {
-    if (!options.active && idle) exclude(root + ".animation", "activity");
-    else visit(set.animation, root + ".animation");
-  }
-  if (present(set, "working_visualisations")) {
-    const path = root + ".working_visualisations";
-    if (!Array.isArray(set.working_visualisations)) gap(path, "unsupported-visual");
-    else for (const [i, item] of set.working_visualisations.entries()) visual(item, path + "[" + i + "]");
   }
   if (!layers.length && !gaps.length) gap(root, "missing-body");
   return result();
