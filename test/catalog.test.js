@@ -8,10 +8,10 @@ import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {PNG} from "pngjs";
-import {openCatalog, limits} from "../packages/asset-library/catalog.js";
-import {buildCatalog} from "../packages/asset-library/exporter.js";
-import {resolveDefinitions} from "../packages/asset-library/definitions.js";
-import {openSources} from "../packages/asset-library/sources.js";
+import {openCatalog, limits} from "../packages/asset-library/reader/catalog.js";
+import {buildCatalog} from "../packages/asset-library/offline/exporter.js";
+import {resolveDefinitions} from "../packages/asset-library/offline/definitions.js";
+import {openSources} from "../packages/asset-library/offline/sources.js";
 
 const scope = {packId: 42, revision: "a"};
 function image(width, height, rgba) {

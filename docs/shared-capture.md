@@ -1,5 +1,9 @@
 # Shared offline Factorio references
 
+## Retained source option
+
+With the service stopped, set `FACTORIO_ASSET_DIRECTORY` to its private store and run `pnpm capture:retained SCENE.json SELECTION`. The local diagnostic receives the selected definition dump, game view, enabled mod folders and startup settings. It records evidence under the store's `captures` directory. No service HTTP request can start this operation. The independent graphical run still requires a compatible full client and graphical environment. The existing local file workflow below remains available and takes a stable archive snapshot before resolution.
+
 The private [capture package](../packages/capture) creates a common game reference for independent renderer checks. Atlas can read tick-matched state and derive review previews. Factograph can render a blueprint and compare its own output against the same lossless pixels. Neither consumer supplies expected pixels or alignment hints to the other. Production icon requests never start captures.
 
 ## Run a reference

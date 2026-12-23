@@ -6,9 +6,30 @@ import {join} from "node:path";
 
 export const libraries = ["asset-library"];
 export const releaseDir = "dist/asset-library";
-const files = ["README.md", "cache.js", "catalog.js", "connection.js", "core.js", "definitions.js", "exporter.js", "image.js",
-  "index.d.ts", "index.js", "internal.js", "package.json", "provider.js", "render.js", "selection.js",
-  "sources.js", "textures.js"];
+const files = [
+  "README.md",
+  "client/connection.js",
+  "client/remote.d.ts",
+  "client/remote.js",
+  "client/transport.js",
+  "images/core.js",
+  "images/image.js",
+  "images/layers.js",
+  "index.d.ts",
+  "index.js",
+  "offline/cache.js",
+  "offline/definitions.js",
+  "offline/exporter.js",
+  "offline/index.js",
+  "offline/render.js",
+  "offline/sources.js",
+  "offline/textures.js",
+  "package.json",
+  "provider.js",
+  "reader/catalog.js",
+  "reader/internal.js",
+  "reader/selection.js",
+];
 
 // pnpm uses the build OS in byte 9 of its gzip header. Standardize on the
 // Linux runner's value before testing, hashing or retaining the archive.
@@ -31,7 +52,7 @@ export function validateLibrary(key, pkg, paths, version) {
   assert.ok(!pkg.private && !pkg.scripts, "Expected a public library without lifecycle scripts");
   assert.deepEqual(pkg.publishConfig, {access: "public", registry: "https://registry.npmjs.org/"});
   assert.deepEqual(paths.toSorted(), files, `Unexpected contents of ${key}`);
-  assert.deepEqual(pkg.exports, {".": "./index.js", "./provider": "./provider.js"});
+  assert.deepEqual(pkg.exports, {".": "./index.js", "./provider": "./provider.js", "./offline": "./offline/index.js"});
   assert.deepEqual(pkg.dependencies, {pngjs: "7.0.0", yauzl: "3.4.0"});
   assert.deepEqual(pkg.optionalDependencies, {sharp: "0.35.6"});
 }

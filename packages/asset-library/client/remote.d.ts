@@ -1,0 +1,238 @@
+import type {AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, Signal} from "../index.js";
+import type {Readable} from "node:stream";
+
+export interface ServiceOptions {
+  url: string | URL;
+  token: string;
+  cacheBytes?: number;
+  timeoutMs?: number;
+  pollMs?: number;
+  /** Failed subscription polls, and icons that `getInventory` omits because they have no visual digest.
+   *  The latter error lists them in `icons`. */
+  onError?: (error: unknown) => void;
+}
+
+export interface PackSpec {
+  game: string;
+  mods: readonly ModPin[];
+  /** Base64-encoded mod-settings.dat. Omit to use Factorio defaults. */
+  settings?: string;
+  /** Pin one registered installation manifest instead of the version default. */
+  installation?: string;
+  build?: number;
+}
+
+export interface SpriteState {
+  direction?: string | number;
+  elevation?: "ground" | "elevated";
+  color?: string;
+  alignment?: number;
+  frame?: number;
+  variation?: number;
+}
+
+type Selector = {category: string; type?: never} | {type: string; category?: never};
+export type SpriteQuery = Selector & {name: string; state?: SpriteState};
+export type AssetQuery = {kind: "original"; path: string}
+  | (Selector & {kind: "icon"; name: string; digest?: boolean; layersOnly?: boolean; capped?: boolean})
+  | (SpriteQuery & {kind: "sprite"});
+export type Requirement = {kind: "original"; path: string}
+  /** Declare `capped` when the application reads icons through a capped snapshot or the controller. */
+  | (Selector & {kind: "icon"; name?: string; capped?: boolean})
+  | (Selector & {kind: "sprite"; name?: string; state?: SpriteState});
+
+export interface AssetRequirements {
+  required?: readonly Requirement[];
+  optional?: readonly Requirement[];
+  selections?: readonly string[];
+}
+
+export interface AssetGap {
+  role?: string; order?: number; path?: string; sha256?: string; reason: string;
+}
+
+export interface ServiceImage extends AssetImage {
+  readonly sha256: string;
+}
+
+export interface AssetLayer {
+  role: string;
+  order: number;
+  section?: string;
+  source: {path: string; sha256: string; width: number; height: number};
+  image: ServiceImage;
+  region: {left: number; top: number; width: number; height: number};
+  tint: readonly [number, number, number, number];
+  left?: number;
+  top?: number;
+  side?: number;
+  scale?: number;
+  shift?: readonly [number, number];
+  blend?: string;
+  renderLayer?: string;
+}
+
+export interface AssetResult {
+  revision: string;
+  kind: "original" | "sprite" | "icon";
+  name?: string;
+  type?: string;
+  size?: number;
+  state?: SpriteState;
+  image?: ServiceImage;
+  layers: readonly AssetLayer[];
+  gaps: readonly AssetGap[];
+  digest?: string;
+}
+
+export type MissingSource = {kind: "installation"; game: string; installation?: string}
+  | ({kind: "archive"} & Required<ModPin>);
+
+export interface Selection {
+  name: string;
+  packId?: number;
+  generation?: string;
+  revision?: string;
+  definitionIdentity?: DefinitionIdentity;
+  phase: "unselected" | "acquiring" | "resolving" | "available" | "resolved" | "incomplete" | "ready" | "failed";
+  missing?: readonly MissingSource[];
+  error?: string;
+  fingerprint?: string;
+  lastConfirmedAt?: string;
+  requirementsKey?: string;
+  /** The service supports `capped` icon requests. */
+  iconLimits?: boolean;
+}
+
+export interface ApplicationCoverage {
+  state: "untested" | "checking" | "complete" | "incomplete";
+  checked: number;
+  requiredGaps: number;
+  optionalGaps: number;
+}
+export interface ApplicationStatus {
+  name: string;
+  coverage: ApplicationCoverage;
+}
+
+export interface PackStatus extends Selection {
+  coverage?: ApplicationCoverage;
+  applications?: readonly ApplicationStatus[];
+  ready: boolean;
+  checked?: number;
+  gaps: readonly {application: string; required: boolean; query: Requirement; missing: readonly AssetGap[]}[];
+}
+
+export interface ServiceReader extends AssetReader {
+  getIcon(query: IconQuery): Promise<ServiceImage | undefined>;
+  getSignalIcon(signal: Signal): Promise<ServiceImage | undefined>;
+  batch(queries: readonly AssetQuery[]): Promise<readonly AssetResult[]>;
+  getOriginal(path: string): Promise<ServiceImage | undefined>;
+  getLayers(query: SpriteQuery): Promise<AssetResult>;
+  listIcons(category: string): Promise<readonly (IconEntry & {inputs: string; gaps: readonly AssetGap[]})[]>;
+}
+
+export interface ServiceSnapshot extends ServiceReader {
+  readonly name: string;
+  readonly identity: string;
+  readonly revision: string;
+  readonly packId?: number;
+  readonly definitionIdentity: DefinitionIdentity;
+  /** Both checks contact the service. A failed connection rejects. */
+  isCurrent(): Promise<boolean>;
+  assertCurrent(): Promise<void>;
+}
+
+export interface ServicePack extends ServiceReader {
+  /** Icons keep their full size. `capped` applies the catalog's limit of 64 or 128 px per category to
+   *  `getIcon`, `getSignalIcon`, `listIcons` and `getInventory`, as the controller connection does.
+   *  It rejects with code `INCOMPATIBLE_SERVICE` if the service predates the limits. */
+  snapshot(options?: {capped?: boolean}): Promise<ServiceSnapshot>;
+  status(): Promise<PackStatus>;
+  onChange(listener: (value: PackStatus) => void): () => void;
+}
+
+export interface ArtworkSource {
+  id: string; kind: "installation" | "mod"; name: string; version: string; count: number;
+}
+
+export interface OriginalEntry {
+  path: string; sha256: string; size: number;
+  /** Both are null for an invalid or unsupported PNG. */
+  width: number | null; height: number | null;
+}
+
+export interface ClientInstallation {
+  id: string;
+  manifest: string | null;
+  version: string;
+  build: number | "unknown";
+  edition: "full" | "steam" | "headless" | "unknown";
+  platform: string;
+  arch: string;
+  bundled: readonly {name: string; version: string}[];
+  verification: "checking" | "verified" | "missing" | "rejected" | "changed";
+  verifiedAt: string | null;
+  reason: string | null;
+  selections: readonly string[];
+}
+
+export interface DashboardSelection {
+  selection: string;
+  packId: number;
+  name: string;
+  declaredTarget: string;
+  runtimeVersion: string | null;
+  clientId: string | null;
+  generation: string | null;
+  state: "checking" | "waiting_for_client" | "waiting_for_mods" | "resolving" | "resolved"
+    | "ready" | "incomplete" | "failed";
+  reason: string | null;
+  missingMods: readonly {name: string; version: string}[];
+  revision: string | null;
+  previousRevision: string | null;
+  coverage: ApplicationCoverage;
+  applications: readonly ApplicationStatus[];
+  resolution: {
+    finishedAt: string | null;
+    outcome: "ran" | "reused" | "joined" | "failed" | null;
+    runMs: number | null;
+    reused: boolean | null;
+  };
+}
+
+export interface DashboardSnapshot {
+  schema: 1;
+  ok: true;
+  observedAt: string;
+  requestKey: string | null;
+  clients: readonly ClientInstallation[];
+  missingClients: readonly {
+    version: string; build: number | "unknown"; manifest: string | null; selections: readonly string[]; reason: string;
+  }[];
+  selected: DashboardSelection | null;
+}
+
+export interface AssetService {
+  /** Controller or administrator only. Returns saved observations without starting work. */
+  dashboard(): Promise<DashboardSnapshot>;
+  listSources(): Promise<readonly ArtworkSource[]>;
+  listArtwork(id: string, options?: {search?: string; offset?: number; limit?: number}):
+    Promise<{id: string; offset: number; total: number; files: readonly OriginalEntry[]}>;
+  /** A fresh integrity check of this retained source, independent of any pack. */
+  getSourceOriginal(id: string, entry: OriginalEntry): Promise<{bytes: Buffer;
+    work?: {reads: number; definitionRuns: number; decodes: number; transforms: number}}>;
+  principal(): ServicePack;
+  forPack(name: string): ServicePack;
+  pointer(name: string): Promise<Selection>;
+  list(): Promise<readonly string[]>;
+  declare(name: string, requirements: AssetRequirements | null): Promise<{application: string; installed: boolean}>;
+  inspect(spec: PackSpec): Promise<{installation?: string;
+    mods: readonly {id: string; name: string; version: string}[]; missing: readonly MissingSource[]}>;
+  select(name: string, spec: PackSpec, options?: {packId?: number; expected?: string | null}): Promise<PackStatus>;
+  retry(name: string, generation: string): Promise<PackStatus>;
+  remove(name: string, expected?: string): Promise<Selection>;
+  upload(pin: Required<ModPin>, stream: Readable | Uint8Array): Promise<Required<ModPin> & {id: string; sha256: string}>;
+  stats(): {requests: number; downloads: number; imageBytes: number; hits: number; joined: number};
+  close(): Promise<void>;
+}

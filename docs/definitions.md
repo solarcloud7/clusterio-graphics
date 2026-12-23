@@ -1,8 +1,14 @@
 # Resolve a pack directly from Factorio
 
-The build host reads the full client's `doc-html/runtime-api.json` to group concrete types such as `planet` under `space-location`. It runs Factorio's offline `--dump-data` command to resolve prototypes with the selected mods and startup settings. This step requires no running game, save, Clusterio instance or earlier export. It does not request an icon dump or read a sprite sheet.
+The resolver reads the full client's `doc-html/runtime-api.json` to group concrete types such as `planet` under `space-location`. It runs Factorio's offline `--dump-data` command to resolve prototypes with the selected mods and startup settings. This step requires no running game, save, Clusterio instance or earlier export. It does not request an icon dump or read a sprite sheet.
 
-## Build host inputs
+## Service inputs
+
+[Register the complete installation](service.md) once. The service presents retained files in shared views and attaches the selected mod folders to a private workspace on a cache miss. The definition key includes the immutable installation manifest, enabled mod trees, settings and resolver version. The service validates the reported full-client build and records the exact dump. A [test with concurrent jobs](../packages/service/test/definitions.test.js) checks that private inputs stay separate.
+
+## Offline compatibility inputs
+
+The following examples use the existing one-shot local API. Its archive-based materialization differs from the service's retained views.
 
 - Install Node 24 and a trusted full Factorio client. Preserve its `data/`, `bin/` and `doc-html/` layout. The runtime API document must match the exact game version. For example, `/game/data/core` implies `/game/doc-html/runtime-api.json`. A graphics-only directory or a headless server install lacks required files.
 - Supply the enabled mods, including `base`. Built-in versions must match the client. Each external mod needs a ZIP, a name, an exact version and the expected SHA-1 of the archive. The host checks the bytes and the archive's `info.json`. Include all required dependencies.
@@ -51,4 +57,8 @@ From the Graphics workspace, `node --test test/definitions.test.js` checks isola
 ASSET_TEST_CLIENT=/game node --test test/definitions.test.js
 ```
 
-The test creates a temporary mod that swaps the iron plate icon for the copper plate icon when a startup setting is enabled. Both runs use identical archive bytes. Repeating the first request must reuse its verified dump. The [principal pack integration test](../packages/plugin/test/real-principal.mjs) exercises the controller, build host and artwork lookup together.
+The test creates a temporary mod that swaps the iron plate icon for the copper plate icon when a startup setting is enabled. Both runs use identical archive bytes. Repeating the first request must reuse its verified dump.
+
+For the [controller and service acceptance test](../packages/plugin/test/real-principal.mjs), run `pnpm run test:principal /game/data` with a clean full installation. The test takes the version from that installation, stages the same generated mod for the appropriate Factorio series and uses Clusterio’s startup serializer. Keep enough free temporary space for one complete installation and the generated data. The test starts a private listener and uses a simulated controller with the real plugin. No running cluster is required.
+
+A forced rebuild must retain the same definition and pixel counts. After switching to the generated pack, a new reader gets copper while a pinned reader still gets iron. The original PNG must match the installation byte for byte. An independent ZIP-based run must match the effective prototype dump and checksums from the retained files. To exercise an existing pack, supply a second path to a staged `mods/` directory. That run compares definitions without assuming which icons the mods should change.

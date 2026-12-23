@@ -1,0 +1,72 @@
+export {listen} from "./api/http.js";
+import {claim} from "./storage/lease.js";
+import {sources} from "./acquisition/sources.js";
+import {definitions} from "./definitions/resolve.js";
+import {assets} from "./assets/library.js";
+import {processor} from "./processing/images.js";
+import {selections} from "./packs/selections.js";
+import {inventory, parseSpec} from "./packs/spec.js";
+
+export async function openService(options) {
+  const {store, release} = await claim(options.directory);
+  try {
+    const api = await initialize(store, options);
+    let closing;
+    const active = new Set();
+    function guard(fn) {
+      return (...args) => {
+        if (closing) throw new Error("Asset service closed");
+        const result = fn(...args);
+        if (result instanceof Promise) {
+          active.add(result);
+          const done = () => active.delete(result);
+          result.then(done, done);
+        }
+        return result;
+      };
+    }
+    const functions = Object.entries(api).map(([name, fn]) => [name, guard(fn)]);
+    return Object.freeze({...Object.fromEntries(functions),
+      close() { return closing ??= Promise.allSettled([...active]).then(release); }});
+  } catch (error) {
+    await release();
+    throw error;
+  }
+}
+
+async function initialize(store, options) {
+  const original = sources(store, options);
+  await original.registry.discover();
+  const resolver = definitions(store, original, options);
+  const images = processor(store, options);
+  const library = assets(store, images);
+  const assignments = await selections(store, original, resolver, library);
+  return Object.freeze({
+    importInstallation: original.importInstallation,
+    importMod: original.importMod,
+    listSources: original.listSources,
+    listArtwork: original.listArtwork,
+    sourceOriginal: original.sourceOriginal,
+    withInputs: resolver.withInputs,
+    async inspect(spec) {
+      const {game, mods, missing} = await inventory(original, parseSpec(spec));
+      for (const source of [game, ...mods]) if (source) await original.verify(source);
+      missing.push(...original.repairs(spec, game, mods));
+      return {installation: game?.id, mods: mods.map(({id, name, version}) => ({id, name, version})), missing};
+    },
+    ...assignments,
+    async batch(revision, requests) {
+      const originals = Array.isArray(requests) && requests.every(query => query?.kind === "original");
+      return library.batch(await resolver.open(revision, originals ? "originals" : "definitions"), requests);
+    },
+    async listIcons(revision, category, options) { return library.list(await resolver.open(revision), category, options); },
+    async image(revision, sha256, path) {
+      const pack = await resolver.open(revision, path ? "originals" : "prepared");
+      return library.image(pack, sha256, path);
+    },
+    stats() {
+      return structuredClone({storage: store.stats, acquisition: original.stats, definitions: resolver.stats,
+        processing: images.stats});
+    },
+  });
+}

@@ -1,0 +1,196 @@
+import {randomUUID} from "node:crypto";
+import {join} from "node:path";
+import {once} from "../concurrency.js";
+import {check, identity, readRecord, writeRecord} from "../storage/store.js";
+import {validateQuery} from "../assets/selection.js";
+import {inventory, parseSpec} from "./spec.js";
+import {dashboard, resolution} from "./dashboard.js";
+
+export function label(value) {
+  check(typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(value),
+    "Invalid selection or application name");
+  return value;
+}
+
+function requirements(value) {
+  check(value && typeof value === "object" && !Array.isArray(value), "Invalid application requirements");
+  const result = {};
+  for (const field of ["required", "optional"]) {
+    const queries = value[field] ?? [];
+    check(Array.isArray(queries) && queries.length <= 4096, "Invalid application requirements");
+    for (const query of queries) validateQuery(query, true);
+    result[field] = structuredClone(queries);
+  }
+  if (value.selections !== undefined) {
+    check(Array.isArray(value.selections) && value.selections.length > 0, "Invalid selection list");
+    result.selections = value.selections.map(label);
+  }
+  return result;
+}
+
+// Serialize just the durable pointer updates. Resolution and reading are
+// independent. A slow completion may publish its revision, never a newer pointer.
+export async function selections(store, sources, definitions, assets) {
+  const file = join(store.root, "assignments.json");
+  let state = await readRecord(file) ?? {selections: {}, applications: {}};
+  let tail = Promise.resolve();
+  const jobs = new Map(), confirmations = new Map();
+  const get = name => Object.hasOwn(state.selections, name) && state.selections[name];
+
+  function update(kind, name, change) {
+    label(name);
+    const task = tail.then(async () => {
+      const current = Object.hasOwn(state[kind], name) ? state[kind][name] : undefined;
+      const value = change(current);
+      if (value === current) return value;
+      const next = {...state, [kind]: {...state[kind], [name]: value}};
+      if (value === undefined) delete next[kind][name];
+      await writeRecord(file, next);
+      state = next;
+      return value;
+    });
+    tail = task.catch(() => {});
+    return task;
+  }
+
+  function applicationsFor(name) {
+    return Object.fromEntries(Object.entries(state.applications)
+      .filter(([, app]) => !app.selections || app.selections.includes(name)));
+  }
+
+  function pointer(name) {
+    const selected = get(label(name));
+    if (!selected) return {name, phase: "unselected", iconLimits: true};
+    const {generation, packId, revision, phase, missing, error, fingerprint, definitionIdentity} = selected;
+    const lastConfirmedAt = confirmations.get(name) ?? selected.selectedAt;
+    return structuredClone({name, generation, packId, revision, phase, missing, error, fingerprint, definitionIdentity,
+      iconLimits: true, lastConfirmedAt, requirementsKey: identity(applicationsFor(name))});
+  }
+
+  async function status(name) {
+    for (;;) {
+      const snapshot = state;
+      const value = pointer(name);
+      if (!value.revision) return {...value, ready: false, gaps: []};
+      const applications = applicationsFor(name);
+      const needsDefinitions = Object.values(applications).some(app =>
+        app.required.some(q => q.kind !== "original") || app.optional.some(q => q.kind !== "original"));
+      const pack = await definitions.open(value.revision, needsDefinitions ? "definitions" : "originals");
+      const report = await assets.coverage(pack, applications);
+      if (snapshot !== state) continue;
+      const game = pack.roots.get("core").source;
+      const mods = [...pack.roots.values()].filter(root => root.source !== game).map(root => root.source);
+      const missing = sources.repairs(get(name).spec, game, mods);
+      const phase = report.ready ? "ready" : report.coverage.state === "untested" ? "resolved" : "incomplete";
+      const observation = {phase, requirementsKey: value.requirementsKey, coverage: report.coverage,
+        applications: report.applications, missing};
+      if (identity(get(name).observation ?? null) !== identity(observation)) {
+        await update("selections", name, current =>
+          current === snapshot.selections[name] && identity(applicationsFor(name)) === value.requirementsKey
+            ? {...current, observation: structuredClone(observation)} : current);
+        if (get(name)?.generation !== value.generation || identity(applicationsFor(name)) !== value.requirementsKey) continue;
+      }
+      return {...value, ...report, missing: missing.length ? missing : undefined, phase};
+    }
+  }
+
+  // Status restarts on a change. Never answer one assignment's request with another.
+  async function confirmed(name, generation) {
+    const result = await status(name);
+    if (result.generation !== generation) throw Object.assign(new Error("Selection changed"), {status: 409});
+    return result;
+  }
+
+  async function resolve(name, selected) {
+    const {generation, spec} = selected;
+    return once(jobs, generation, async () => {
+      function publish(fields) {
+        return update("selections", name, current =>
+          current?.generation === generation ? {...current, ...fields} : current);
+      }
+      let retained;
+      const attempt = {};
+      try {
+        retained = await inventory(sources, spec);
+        if (retained.missing.length) {
+          await publish({phase: "acquiring", missing: retained.missing, error: undefined});
+        } else {
+          const current = await publish({phase: "resolving", missing: undefined, error: undefined,
+            installation: retained.game.id, resolution: undefined});
+          if (current?.generation === generation) {
+            const result = await definitions.resolve(spec, retained, attempt);
+            sources.registry.confirm(retained.game.id, result.definitionIdentity);
+            await publish({phase: "available", revision: result.revision, resolution: resolution(attempt),
+              definitionIdentity: {...result.definitionIdentity, mods: spec.mods}});
+          }
+        }
+      } catch (error) {
+        // Filesystem errors can contain private absolute paths.
+        const missing = retained && sources.repairs(spec, retained.game, retained.mods);
+        if (missing?.length) await publish({phase: "acquiring", missing});
+        else await publish({phase: "failed", resolution: resolution({...attempt, outcome: "failed"}), error: error.code ? "Source or workspace unavailable" : error.message});
+      }
+      return confirmed(name, generation);
+    });
+  }
+
+  async function select(name, input, {packId, expected} = {}) {
+    const spec = parseSpec(input);
+    check(packId === undefined || Number.isSafeInteger(packId), "Invalid controller pack ID");
+    const fingerprint = identity([spec, packId]);
+    const selected = await update("selections", name, current => {
+      if (expected !== undefined && (current?.generation ?? null) !== expected) {
+        throw Object.assign(new Error("Selection changed"), {status: 409});
+      }
+      if (current?.fingerprint === fingerprint) return current;
+      return {generation: randomUUID(), packId, fingerprint, spec, phase: "resolving",
+        previousRevision: current?.revision ?? current?.previousRevision,
+        selectedAt: new Date().toISOString()};
+    });
+    if (get(name) === selected) confirmations.set(name, new Date().toISOString());
+    if (selected.revision) {
+      await update("selections", name, current => current === selected ?
+        {...current, resolution: resolution({outcome: "reused"})} : current);
+      return confirmed(name, selected.generation);
+    }
+    return resolve(name, selected);
+  }
+
+  async function retry(name, generation) {
+    const current = get(label(name));
+    if (!current || current.generation !== generation) throw Object.assign(new Error("Selection changed"), {status: 409});
+    confirmations.set(name, new Date().toISOString());
+    if (current.revision) return confirmed(name, generation);
+    return resolve(name, current);
+  }
+
+  async function remove(name, expected) {
+    await update("selections", name, current => {
+      if (expected !== undefined && current?.generation !== expected) {
+        throw Object.assign(new Error("Selection changed"), {status: 409});
+      }
+      return undefined;
+    });
+    confirmations.delete(name);
+    return pointer(name);
+  }
+
+  async function declare(name, value) {
+    const result = value === null ? undefined : requirements(value);
+    const keys = Object.keys(state.selections);
+    const prior = new Map(keys.map(key => [key, identity(applicationsFor(key))]));
+    await update("applications", name, () => result);
+    for (const key of keys) {
+      if (get(key)?.revision && prior.get(key) !== identity(applicationsFor(key))) await status(key);
+    }
+    return {application: name, installed: !!result};
+  }
+
+  function snapshot(scope) {
+    return dashboard(state, sources.registry, applicationsFor, scope);
+  }
+  for (const selected of Object.values(state.selections)) {
+    if (selected.installation && selected.definitionIdentity) sources.registry.confirm(selected.installation, selected.definitionIdentity);
+  }
+  return {select, retry, remove, pointer, declare, status, dashboard: snapshot, list: () => Object.keys(state.selections).sort()};
+}

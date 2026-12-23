@@ -1,0 +1,17 @@
+{
+  "name": "@solarcloud7/factorio-asset-service",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Retain Factorio sources, resolve pack revisions and prepare artwork on demand.",
+  "engines": {"node": ">=24"},
+  "exports": {".": "./src/index.js"},
+  "files": ["src", "cli"],
+  "scripts": {"start": "node cli/main.js serve"},
+  "dependencies": {
+    "@solarcloud7/clusterio-asset-library": "workspace:*",
+    "pngjs": "7.0.0",
+    "sharp": "0.35.6",
+    "yauzl": "3.4.0"
+  }
+}

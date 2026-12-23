@@ -8,12 +8,13 @@ Install the [published package](https://www.npmjs.com/package/@solarcloud7/clust
 npm install @solarcloud7/clusterio-asset-library
 ```
 
-The Clusterio plugin is optional. Install it when you want a host to build and distribute enhanced catalogs. For a local library change, [test the packed candidate](../../README.md#verify-a-candidate) before publishing.
+For [direct service access](service.md), install the matching workspace candidate until a version providing `connectService` has been published. The optional Clusterio plugin synchronizes the controller default. For a local library change, [test the packed candidate](../../README.md#verify-a-candidate) before publishing.
 
 ## Choose a reader
 
 | What you have | How to open it | Who refreshes it? |
 | --- | --- | --- |
+| A service URL and token | `AssetLibrary.connectService({url, token}).forPack(name)` | The service retains old revisions. Pin a new snapshot for each job |
 | A controller plugin context | `await AssetLibrary.connect(context)`, then `connection.principal()` | The connection tracks the selected pack and its catalog publication |
 | An enhanced catalog directory | `await AssetLibrary.openCatalog({directory, packId, revision})` | Your code chooses the revision and reopens after a rebuild |
 | An original texture referenced by a prototype | `await AssetLibrary.openSources(roots)` | Your renderer owns the roots and closes the source |

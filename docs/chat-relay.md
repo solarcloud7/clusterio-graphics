@@ -6,9 +6,9 @@ Chat Relay’s `lib/graphics.ts` and [provider fixture](#shared-synthetic-fixtur
 
 ## When artwork changes
 
-The library resolves the controller’s default pack from a [matching offline client](definitions.md). The host reuses [unchanged artwork](reuse.md) and the controller verifies each publication. Chat Relay can use existing locale text for labels. Its icons require no Clusterio export.
+The [controller plugin](clusterio.md) follows the default pack. The [independent service](service.md) verifies retained files, resolves the definitions and prepares artwork on request. Clusterio's standard export is outside this path.
 
-The controller checks the default pack at startup, on pack updates, when the host selection changes and when the selected host connects or resumes. It verifies cached catalogs before use and coalesces duplicate jobs. An offline host can leave a build waiting. A verified matching catalog remains usable during a rebuild and after a failed replacement. Edits to client files alone require an explicit `clusterioctl graphics rebuild 42`. Offline exports run on demand. Chat messages, previews and emoji sync never queue builds.
+The client and plugin in this workspace support the existing synchronous controller guard. Direct service snapshots support long reads and require an asynchronous freshness check before a current-selection action. See the [service examples](consumers/service.md#chat-relay) and the [two separate acceptance questions](architecture/12-acceptance.md#two-questions-with-different-evidence). Only paired testing can establish actual coverage across the bot.
 
 ## Controller contract
 
@@ -26,7 +26,7 @@ export async function review(pack) {
 
 | Step | Check |
 | --- | --- |
-| Inventory | A batch returns one row per unambiguous category name with its concrete type, selected source and visual digest. The worker hashes each distinct tile once. |
+| Inventory | A batch returns one row per unambiguous category name with its concrete type, selected source and visual digest. The service caches the visible digest by image identity. Use `listIcons` for discovery without preparing every result. |
 | Preview | Read the exact row with `await snapshot.getIcon({type, name, source})`. Use `await image.toRGBA()` to composite a quality badge from the same snapshot. |
 | Approval | Compare the reviewed identity to a new snapshot, verify the selected pixels and any overlay, then call `snapshot.assertCurrent()` immediately before the write. Drop stale work. |
 | Refresh | An identical visual digest can preserve an existing verified mapping across repacks. New or altered artwork needs review. Refreshing alone makes no Discord changes. |

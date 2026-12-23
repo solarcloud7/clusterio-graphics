@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {PNG} from "pngjs";
-import {createReader, layout} from "../packages/asset-library/internal.js";
-import {createPack, createSnapshot} from "../packages/asset-library/selection.js";
+import {createReader, layout} from "../packages/asset-library/reader/internal.js";
+import {createPack, createSnapshot} from "../packages/asset-library/reader/selection.js";
 
 function catalog(rows) {
   const images = [{width: 64, height: 64, data: Buffer.alloc(64 * 64 * 4, 27)}];

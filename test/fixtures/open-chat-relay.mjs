@@ -5,7 +5,7 @@ import {join} from "node:path";
 import {buffer} from "node:stream/consumers";
 import {PNG} from "pngjs";
 import {ZipFile} from "yazl";
-import {openCatalog, limits} from "../../packages/asset-library/catalog.js";
+import {openCatalog, limits} from "../../packages/asset-library/reader/catalog.js";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 
 const scope = {packId: 42, revision: "a1"};
@@ -25,14 +25,22 @@ function tile(size, seed, width = size) {
   return png;
 }
 
-export async function buildFixture(directory, {packId = scope.packId, revision = scope.revision,
-  width = 128, maxHeight = 256, seed = 40} = {}) {
+// Larger artwork is opt-in because the vendored v1 fixture must stay byte for byte identical.
+// Every channel has distinct low bits, which image decoders discard in different ways.
+export function deepTile(size) {
+  const pixels = new Uint16Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) pixels.set([113 * i + 197, 911 * i + 433, 231 * i + 32767, 65535], i * 4);
+  return PNG.sync.write({width: size, height: size, data: Buffer.from(pixels.buffer)}, {bitDepth: 16});
+}
+
+export async function fixtureSources(directory, seed = 40, {large = false} = {}) {
   const zip = new ZipFile();
   const bytes = buffer(zip.outputStream);
   function add(name, size, color, stripWidth) {
     zip.addBuffer(PNG.sync.write(tile(size, color, stripWidth)), "sample_1.0.0/" + name + ".png");
     return {icon: ref(name)};
   }
+  zip.addBuffer(Buffer.from(JSON.stringify({name: "sample", version: "1.0.0"})), "sample_1.0.0/info.json");
   const plate = add("plate", 64, seed);
   const quality = add("badge", 32, 70);
   const prototypes = {
@@ -47,12 +55,34 @@ export async function buildFixture(directory, {packId = scope.packId, revision =
     planet: {nauvis: {...plate, starmap_icon: add("map", 128, 120).icon}},
     "space-location": {orbit: add("orbit", 64, 130)},
   };
+  if (large) {
+    const lab = add("lab", 256, 140);
+    prototypes.item["large-plate"] = add("large-plate", 256, 150);
+    prototypes.technology.automation = lab;
+    prototypes.technology.badged = {icons: [lab, {...quality, scale: 0.5, shift: [8, -8]}]};
+    prototypes.planet.vulcanus = {...plate, starmap_icon: add("starmap", 512, 160).icon};
+    for (const size of [64, 256]) {
+      zip.addBuffer(deepTile(size), "sample_1.0.0/deep-" + size + ".png");
+      prototypes.item["deep-" + size] = {icon: ref("deep-" + size)};
+    }
+    const tint = [0.47, 0.7, 0.98, 0.3], large = prototypes.item["large-plate"];
+    prototypes.fluid.tinted = {icons: [{...plate, tint}]};
+    prototypes.item.barrel = {icons: [large, {...plate, tint, scale: 0.4}, {...quality, tint: {r: 40, g: 200, b: 90, a: 128}}]};
+    // The overlay exceeds the compositor's size limit until the icon is capped.
+    prototypes.item.overscaled = {icons: [large, {...large, scale: 2}]};
+  }
   zip.end();
   const path = join(directory, "sample_1.0.0.zip");
   await writeFile(path, await bytes);
   const categories = Object.fromEntries(Object.keys(limits).map(key => [key, {[key]: 0}]));
   categories.entity = {"spider-vehicle": 0};
   categories["space-location"].planet = 1;
+  return {path, prototypes, categories};
+}
+
+export async function buildFixture(directory, {packId = scope.packId, revision = scope.revision,
+  width = 128, maxHeight = 256, seed = 40} = {}) {
+  const {path, prototypes, categories} = await fixtureSources(directory, seed);
   return AssetLibrary.build({directory, packId, revision, prototypes, defines: {prototypes: categories},
     roots: {sample: path}, width, maxHeight});
 }

@@ -1,18 +1,22 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {hash} from "node:crypto";
-import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import fs from "node:fs";
+import {chmod, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {syncBuiltinESMExports} from "node:module";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {Address, AsyncHook, Link, ModPack, VirtualConnector, registerPluginMessages} from "@clusterio/lib";
+import {AsyncHook, ModPack, ModStore, registerPluginMessages} from "@clusterio/lib";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {validateIndex} from "@solarcloud7/clusterio-asset-library/provider";
 import {buildTestPublication} from "../../../test/fixtures/open-chat-relay.mjs";
-import setupController from "../controller.js";
-import {describePack} from "../pack.js";
-import {hostSession} from "../host.js";
-import {transfer} from "../transfer.js";
-import {GraphicsCommand, GraphicsTransfer, plugin} from "../index.js";
+import {item, scenario, simulateFactorio} from "../../../test/fixtures/lifecycle.mjs";
+import {archive, image, sha} from "../../../test/fixtures/installation.mjs";
+import {settings as expectedSettings, startupKey} from "../../../test/fixtures/startup.mjs";
+import {listen, openService} from "../../service/src/index.js";
+import setupController from "../controller/index.js";
+import {describePack} from "../controller/pack.js";
+import {ArtworkRequest, GraphicsCommand, LibraryStatusRequest, plugin} from "../index.js";
 
 registerPluginMessages([plugin]);
 const game = "2.1.25";
@@ -25,19 +29,27 @@ function makePack(id) {
   return p;
 }
 
+test("standalone settings fixtures match Clusterio's actual startup serializer", () => {
+  for (const value of [true, false]) {
+    const pack = makePack(1);
+    pack.settings.startup.set(startupKey, {value});
+    assert.deepEqual(Buffer.from(describePack(pack).settings, "base64"), expectedSettings(value));
+  }
+});
+
 test("effective inputs are independent of pack IDs, runtime options, disabled mods and export data", () => {
   const p = makePack(1);
   const spec = describePack(p);
-  assert.equal(spec.revision, describePack(makePack(2)).revision);
+  assert.equal(spec.inputKey, describePack(makePack(2)).inputKey);
   p.mods.set(mod.name, {...mod, enabled: false});
   p.settings["runtime-global"].set("runtime", {value: 3});
   assert.deepEqual(describePack(p), spec);
   p.settings.startup.set("option", {value: 10});
   const changed = describePack(p);
-  assert.notEqual(changed.revision, spec.revision);
+  assert.notEqual(changed.inputKey, spec.inputKey);
   assert.equal(hash("sha256", Buffer.from(changed.settings, "base64")), changed.settingsSha256);
   p.mods.get(mod.name).enabled = true;
-  assert.notEqual(describePack(p).revision, changed.revision);
+  assert.notEqual(describePack(p).inputKey, changed.inputKey);
   const pinned = describePack(p);
   delete p.mods.get(mod.name).sha1;
   assert.throws(() => describePack(p), /checksum/);
@@ -58,11 +70,12 @@ test("a partial target requires a matching exact pin and leaves Clusterio's pack
   assert.equal(pack.mods.get("base").version, "2.1.0");
 });
 
-test("controller verifies actual game, archive and startup identities before accepting a publication", async t => {
-  const {directory} = await environment(t);
+test("legacy provider verifies actual game, archive and startup identities before accepting a publication", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "graphics-legacy-"));
+  t.after(() => rm(directory, {recursive: true, force: true}));
   const pack = makePack(1);
   pack.mods.set(mod.name, {...mod});
-  const spec = describePack(pack);
+  const spec = {...describePack(pack), revision: "legacy"};
   const valid = await buildTestPublication(directory, spec);
   validateIndex(valid, spec);
   for (const change of [
@@ -80,128 +93,723 @@ test("controller verifies actual game, archive and startup identities before acc
   }
 });
 
-async function environment(t) {
-  const directory = await mkdtemp(join(tmpdir(), "principal-test-"));
-  const values = new Map([["controller.default_mod_pack_id", 1], ["graphics.host_id", 7],
-    ["controller.database_directory", directory], ["graphics.data_directory", directory]]);
+async function environment(t, run = simulateFactorio) {
+  const f = await scenario(t);
+  const service = await openService({...f.options, run});
+  await service.importInstallation(f.registration);
+  const credentials = {readToken: "reader", controllerToken: "controller"};
+  let http = await listen(service, credentials);
+  const port = Number(new URL(http.url).port);
+  const fields = {"controller.default_mod_pack_id": 1, "graphics.service_url": http.url};
+  const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "modsUpdated", "shutdown"]
+    .map(key => [key, new AsyncHook()]));
   const packs = new Map([[1, makePack(1)], [2, makePack(2)]]);
-  const calls = [], builds = [], fetched = [], warnings = [];
-  const host = hostSession(values, {
-    fetchMods: async (archives, version) => fetched.push({archives, version}),
-    async build({directory, spec}) {
-      builds.push(spec.packId);
-      await buildTestPublication(directory, spec, {seed: 40 + spec.packId});
-      return {count: 12};
+  for (const pack of packs.values()) {
+    pack.mods.set("quality", {name: "quality", version: game, enabled: true});
+    pack.mods.set("paint", {...f.paint, enabled: true});
+  }
+  const warnings = [];
+  let command, libraryStatus;
+  const controller = {
+    config: {get: key => fields[key]}, hooks, modPacks: packs, instances: new Map(),
+    modStore: new ModStore(f.dir, new Map([["paint_1.0.0.zip", f.paint]])),
+    handle(type, fn) {
+      if (type === GraphicsCommand) command = fn;
+      else if (type === LibraryStatusRequest) libraryStatus = fn;
+      else assert.equal(type, ArtworkRequest);
     },
-  });
-  const [a, b] = VirtualConnector.makePair(new Address(Address.controller, 0), new Address(Address.host, 7));
-  const bus = new Link(a), receiver = new Link(b);
-  receiver.validateSent = bus.validateSent = true;
-  receiver.handle(GraphicsTransfer, host.handle);
-  const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "modsUpdated",
-    "hostConnectionEvent", "shutdown"].map(name => [name, new AsyncHook()]));
-  let command;
-  const controller = {config: values, modPacks: packs, hooks, instances: new Map(),
-    wsServer: {hostConnections: new Map([[7, {}]])},
-    handle(type, fn) { assert.equal(type, GraphicsCommand); command = fn; },
-    async sendTo(address, request) {
-      calls.push(request.action);
-      return bus.sendTo(address, request);
-    },
+    sendTo() { assert.fail("Must not contact a Clusterio host"); },
   };
-  let api;
+  const provider = await setupController({controller, plugin, logger: {warn: msg => warnings.push(msg)}},
+    {token: "controller"});
+  const connection = await AssetLibrary.connect({controller, plugins: {
+    checkEnabled: () => true, waitFor: async () => provider,
+  }});
+  async function wait(packId, state = "resolved") {
+    await t.waitFor(() => assert.equal(provider.status(packId).state, state, JSON.stringify(provider.status(packId))),
+      {timeout: 5000});
+  }
+  async function choose(id) {
+    fields["controller.default_mod_pack_id"] = id;
+    await hooks.controllerConfigFieldChanged.invoke("controller.default_mod_pack_id");
+  }
+  const stop = () => http.close();
+  async function start(next = service) { http = await listen(next, {...credentials, port}); }
   t.after(async () => {
     await hooks.shutdown.invoke();
-    await host.close();
-    await rm(directory, {recursive: true, force: true, maxRetries: 5});
+    await connection.close();
+    await stop();
+    await service.close();
   });
-  return {directory, values, packs, hooks, host, controller, builds, calls, fetched, warnings,
-    send: request => controller.sendTo({hostId: 7}, request),
-    command: (...args) => command(...args),
-    async start() {
-      api = await setupController({controller, plugin, logger: {warn: msg => warnings.push(msg)}});
-      return AssetLibrary.connect({controller, plugins: {checkEnabled: () => true, waitFor: async () => api}});
-    },
-    async ready(id) {
-      await t.waitFor(() => assert.equal(api.status(id).state, "ready"), {timeout: 12_000});
-      assert.equal(api.catalog(id).packId, id);
-    },
+  return {...f, provider, service, http, hooks, connection, command, wait, choose, fields, controller, packs, warnings,
+    libraryStatus, stop, start};
+}
+
+test("only the principal syncs, unchanged selections reuse verified inputs and stale approvals fail", async t => {
+  const {service, connection, provider, hooks, command, wait, choose, packs, roots, warnings, http} = await environment(t);
+  const principal = connection.principal();
+  await wait(1);
+  assert.equal(service.stats().definitions.runs, 1);
+  assert.equal(service.stats().acquisition.archives, 1);
+  assert.equal(service.stats().processing.decodes, 0);
+  const before = await principal.snapshot();
+  const icon = await before.getIcon({category: "item", name: item.name});
+  assert.equal((await icon.toRGBA())[0], 77);
+  const identity = before.definitionIdentity;
+  identity.mods.length = 0;
+  assert.equal(before.definitionIdentity.mods.length, 3);
+  const calls = http.stats.requests;
+  await hooks.modPacksUpdated.invoke([packs.get(2)]);
+  assert.equal((await command({action: "rebuild", packId: 2})).state, "unavailable");
+  assert.equal(await connection.forPack(2).getIcon(item), undefined);
+  assert.equal(http.stats.requests, calls);
+  await rm(roots.paint);
+  await command({action: "rebuild", packId: 1});
+  await wait(1);
+  before.assertCurrent();
+  await choose(2);
+  assert.throws(before.assertCurrent, /Stale/);
+  await wait(2);
+  assert.equal(provider.catalog(1), undefined);
+  const second = await principal.snapshot();
+  assert.equal(second.packId, 2);
+  assert.equal(service.stats().definitions.runs, 1);
+  assert.equal(service.stats().acquisition.archives, 1);
+  assert.equal((await (await second.getIcon(item)).toRGBA())[0], 77);
+  assert.equal(http.stats.downloads, 1);
+  packs.get(2).settings.startup.set("option", {value: true});
+  await hooks.modPacksUpdated.invoke([packs.get(2)]);
+  assert.throws(second.assertCurrent, /Stale/);
+  await wait(2);
+  assert.equal(service.stats().definitions.runs, 2);
+  assert.equal(service.stats().acquisition.archives, 1);
+  await choose(null);
+  assert.deepEqual(await principal.getInventory(["item"]), []);
+  await t.waitFor(() => assert.equal(service.pointer("clusterio.default").phase, "unselected"));
+  assert.deepEqual(warnings, []);
+});
+
+test("the real controller serializer and standalone defaults select one definition run", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const controller = f.provider.catalog(1);
+  const standalone = await f.service.select("standalone", f.spec);
+  assert.equal(standalone.revision, controller.revision);
+  assert.equal(f.service.stats().acquisition.archives, 1);
+  assert.equal(f.service.stats().definitions.runs, 1);
+  const pack = f.packs.get(1);
+  pack.settings.startup.set("override", {value: true});
+  await f.hooks.modPacksUpdated.invoke([pack]);
+  await f.wait(1);
+  const startup = Object.assign(new ModPack(), {factorioVersion: game});
+  startup.settings.startup.set("override", {value: true});
+  const settings = startup.toModSettingsDat().toString("base64");
+  const changed = await f.service.select("standalone", {...f.spec, settings});
+  assert.equal(changed.revision, f.provider.catalog(1).revision);
+  assert.notEqual(changed.revision, standalone.revision);
+  assert.equal(f.service.stats().definitions.runs, 2);
+});
+
+test("a damaged original identifies its source pin and only that archive is acquired again", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  await f.service.declare("relay", {required: [item]});
+  const previous = f.provider.catalog(1);
+  const id = sha(image([77]));
+  const file = join(f.options.directory, "objects", id.slice(0, 2), id);
+  await chmod(file, 0o600);
+  await writeFile(file, image([58]));
+  const broken = await f.service.status("clusterio.default");
+  assert.equal(broken.ready, false);
+  assert.deepEqual(broken.missing, [{kind: "archive", ...f.paint}]);
+  const before = f.service.stats();
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1, "ready");
+  assert.equal(f.provider.catalog(1), previous);
+  assert.equal(f.service.stats().storage.stored, before.storage.stored + 1);
+  assert.equal(f.service.stats().acquisition.archives, 2);
+  assert.equal(f.service.stats().definitions.runs, 1);
+  assert.equal((await (await f.connection.principal().getIcon(item)).toRGBA())[0], 77);
+  f.packs.get(1).settings.startup.set("repair", {value: true});
+  await f.hooks.modPacksUpdated.invoke([f.packs.get(1)]);
+  await f.wait(1, "ready");
+  assert.equal(f.service.stats().definitions.runs, 2);
+});
+
+test("unavailable repair input leaves other icons and the partial selection available", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  await f.service.declare("chat", {required: [item]});
+  const id = sha(image([77]));
+  await rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  f.controller.modStore.files.clear();
+  await f.command({action: "rebuild", packId: 1});
+  await t.waitFor(() => assert.match(f.warnings.at(-1) ?? "", /unavailable/));
+  const report = f.provider.status(1);
+  assert.equal(report.available, true);
+  assert.equal(report.state, "incomplete");
+  assert.equal(report.coverage, "incomplete");
+  const snapshot = await f.connection.principal().snapshot();
+  assert.equal(await snapshot.getIcon(item), undefined);
+  const copper = await snapshot.getIcon({...item, name: "copper-plate"});
+  assert.equal((await copper.toRGBA())[0], 33);
+});
+
+test("a late completion cannot undo a newer controller default or publish stale pixels", async t => {
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  let first = true;
+  const {service, packs, choose, wait, provider} = await environment(t, async (...args) => {
+    if (first) { first = false; started.resolve(); await release.promise; }
+    await simulateFactorio(...args);
+  });
+  await started.promise;
+  try {
+    packs.get(2).settings.startup.set("option", {value: true});
+    await choose(2);
+    await wait(2);
+  } finally { release.resolve(); }
+  await t.waitFor(() => assert.equal(service.stats().definitions.runs, 2));
+  assert.equal(service.pointer("clusterio.default").packId, 2);
+  assert.equal(provider.catalog(1), undefined);
+  assert.equal(provider.catalog(2).revision, service.pointer("clusterio.default").revision);
+});
+
+test("an archive changed in the controller store fails its pin and can be supplied after repair", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const pack = f.packs.get(2);
+  const bytes = await archive(90);
+  const changed = {...f.paint, sha1: hash("sha1", bytes)};
+  f.controller.modStore.files.set("paint_1.0.0.zip", changed);
+  pack.mods.set("paint", {...changed, enabled: true});
+  await f.choose(2);
+  await f.wait(2, "waiting");
+  assert.equal(f.provider.catalog(2), undefined);
+  assert.match(f.warnings.at(-1), /checksum/);
+  await writeFile(f.roots.paint, bytes);
+  await f.hooks.modsUpdated.invoke();
+  await f.wait(2);
+  const layer = await f.connection.principal().getIcon(item);
+  assert.equal((await layer.toRGBA())[0], 90);
+});
+
+// Synchronize once with a substitute for the controller's network requests.
+async function interrupt(t, f, answer, state) {
+  const {mock} = t.mock.method(globalThis, "fetch", answer);
+  try {
+    await f.command({action: "rebuild", packId: 1});
+    await f.wait(1, state);
+  } finally { mock.restore(); }
+}
+
+const respond = status => async () => Response.json({error: "Synthetic " + status}, {status});
+const fail = code => async () => {
+  throw new TypeError("fetch failed", {cause: Object.assign(new Error("Synthetic " + code), {code})});
+};
+
+test("a stopped service keeps the verified publication and resumes with the same identity", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const publication = f.provider.catalog(1);
+  const principal = f.connection.principal();
+  const changed = t.mock.fn();
+  principal.onChange(changed);
+  const before = await principal.snapshot();
+  const icon = await before.getIcon(item);
+  await icon.toRGBA();
+  await f.stop();
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1, "waiting");
+  assert.equal(f.provider.catalog(1), publication);
+  assert.equal(f.provider.status(1).available, true);
+  before.assertCurrent();
+  assert.equal((await icon.toRGBA())[0], 77);
+  // New work needs the service. A failure must not look like an empty catalog or withdraw the old one.
+  await assert.rejects(principal.snapshot(), /fetch failed/);
+  await assert.rejects(before.getInventory(["item"]), /fetch failed/);
+  assert.equal(f.provider.catalog(1), publication);
+  await f.start();
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1);
+  assert.equal(f.provider.catalog(1), publication);
+  before.assertCurrent();
+  assert.equal((await principal.snapshot()).identity, before.identity);
+  assert.equal((await before.getIcon(item)).sha256, icon.sha256);
+  assert.equal(changed.mock.callCount(), 0);
+  assert.equal(f.service.stats().definitions.runs, 1);
+});
+
+test("only connection failures, timeouts and server errors keep a publication", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const publication = f.provider.catalog(1);
+  const principal = f.connection.principal();
+  const before = await principal.snapshot();
+  const timeout = async () => { throw new DOMException("Synthetic timeout", "TimeoutError"); };
+  const empty = async () => new Response("null", {status: 503});
+  for (const answer of [408, 429, 500, 501, 503, 504, 599].map(respond).concat(timeout, empty,
+    ["ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN", "ETIMEDOUT", "UND_ERR_SOCKET"].map(fail))) {
+    await interrupt(t, f, answer, "waiting");
+    assert.equal(f.provider.catalog(1), publication, f.provider.status(1).detail);
+    before.assertCurrent();
+  }
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1);
+  assert.equal((await principal.snapshot()).identity, before.identity);
+  // An unreadable file also reaches the controller as a failed fetch.
+  for (const [answer, state = "waiting"] of [[respond(401)], [respond(403), "failed"], [respond(409)], [respond(404)],
+    [respond(400)], [fail("ENOENT")], [fail("CERT_HAS_EXPIRED")], [fail(undefined)],
+    [async () => { throw new Error("Unrecognized"); }]]) {
+    const current = await principal.snapshot();
+    await interrupt(t, f, answer, state);
+    assert.equal(f.provider.catalog(1), undefined, f.provider.status(1).detail);
+    assert.throws(current.assertCurrent, /Stale/);
+    await f.command({action: "rebuild", packId: 1});
+    await f.wait(1);
+    assert.notEqual((await principal.snapshot()).identity, current.identity);
+  }
+});
+
+test("a service that returns with a different revision replaces the retained publication", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const publication = f.provider.catalog(1);
+  const before = await f.connection.principal().snapshot();
+  await f.stop();
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1, "waiting");
+  before.assertCurrent();
+  await writeFile(f.executable, "another offline test executable");
+  const next = await openService({...f.options, directory: join(f.dir, "replacement")});
+  t.after(() => next.close());
+  await next.importInstallation(f.registration);
+  await f.start(next);
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1);
+  assert.notEqual(f.provider.catalog(1).revision, publication.revision);
+  assert.throws(before.assertCurrent, /Stale/);
+  const after = await f.connection.principal().snapshot();
+  assert.notEqual(after.identity, before.identity);
+  assert.equal((await (await after.getIcon(item)).toRGBA())[0], 77);
+});
+
+test("a pack changed or deleted during an outage loses its publication at once", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const pack = f.packs.get(1);
+  const principal = f.connection.principal();
+  for (const [change, restore] of [
+    [() => pack.settings.startup.set("option", {value: true}), () => pack.settings.startup.clear()],
+    [() => { pack.isDeleted = true; }, () => { pack.isDeleted = false; }],
+  ]) {
+    const before = await principal.snapshot();
+    await f.stop();
+    await f.command({action: "rebuild", packId: 1});
+    await f.wait(1, "waiting");
+    before.assertCurrent();
+    change();
+    await f.hooks.modPacksUpdated.invoke([pack]);
+    assert.equal(f.provider.catalog(1), undefined);
+    assert.throws(before.assertCurrent, /Stale/);
+    assert.deepEqual(await principal.getInventory(["item"]), []);
+    // Restoring the inputs cannot restore an approval that has already been withdrawn.
+    restore();
+    await f.hooks.modPacksUpdated.invoke([pack]);
+    await t.waitFor(() => assert.equal(f.provider.status(1).state, "waiting"));
+    assert.equal(f.provider.catalog(1), undefined);
+    await f.start();
+    await f.command({action: "rebuild", packId: 1});
+    await f.wait(1);
+    assert.notEqual((await principal.snapshot()).identity, before.identity);
+  }
+});
+
+test("an outage cannot retain a publication after the service reports another selection", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const before = await f.connection.principal().snapshot();
+  const {fetch} = globalThis;
+  await f.service.select("clusterio.default", {...f.spec, mods: f.spec.mods.slice(0, 1)}, {packId: 1});
+  await interrupt(t, f, (url, options) => options.method === "POST" ? respond(503)() : fetch(url, options), "waiting");
+  assert.equal(f.provider.catalog(1), undefined);
+  assert.throws(before.assertCurrent, /Stale/);
+});
+
+test("a repair keeps partial artwork through an outage and follows the same rejection rules", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  await f.service.declare("chat", {required: [item]});
+  const id = sha(image([77]));
+  await rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  const paint = await readFile(f.roots.paint);
+  const publication = f.provider.catalog(1);
+  const {fetch} = globalThis;
+  const upload = answer => (url, options) => options.method === "PUT" ? answer() : fetch(url, options);
+  for (const answer of [fail("ECONNREFUSED"), respond(408), respond(429), respond(503)]) {
+    await interrupt(t, f, upload(answer), "waiting");
+    assert.equal(f.provider.catalog(1), publication);
+    assert.equal(f.provider.status(1).coverage, "incomplete");
+  }
+  for (const [answer, state = "waiting"] of [[respond(401)], [respond(403), "failed"], [respond(409)], [respond(400)],
+    [respond(404)], [fail("CERT_HAS_EXPIRED")]]) {
+    await interrupt(t, f, upload(answer), state);
+    assert.equal(f.provider.catalog(1), undefined);
+    assert.equal(f.provider.status(1).coverage, "");
+    // A repeated rejection must not publish and withdraw the same artwork on every retry.
+    const changed = t.mock.fn();
+    const detach = f.provider.onCatalogChanged(changed);
+    await interrupt(t, f, upload(answer), state);
+    assert.equal(changed.mock.callCount(), 0);
+    detach();
+    // A missing local file by itself leaves the other artwork usable.
+    await rm(f.roots.paint);
+    await f.command({action: "rebuild", packId: 1});
+    await f.wait(1, "incomplete");
+    assert.equal(f.provider.status(1).available, true);
+    await writeFile(f.roots.paint, paint);
+  }
+});
+
+test("a failed upload closes an archive that was never read", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const pack = f.packs.get(2);
+  const bytes = await archive(90);
+  const changed = {...f.paint, sha1: hash("sha1", bytes)};
+  await writeFile(f.roots.paint, bytes);
+  f.controller.modStore.files.set("paint_1.0.0.zip", changed);
+  pack.mods.set("paint", {...changed, enabled: true});
+  const {fetch} = globalThis;
+  let stream;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (options.method !== "PUT") return fetch(url, options);
+    stream = options.body;
+    return respond(503)();
+  });
+  await f.choose(2);
+  await f.wait(2, "waiting");
+  assert.equal(stream.bytesRead, 0);
+  await t.waitFor(() => assert.equal(stream.closed, true));
+});
+
+test("a reader that finds another selection withdraws the approval and fences the pending sync", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const principal = f.connection.principal();
+  const changed = t.mock.fn();
+  principal.onChange(changed);
+  const before = await principal.snapshot();
+  // A synchronization has already confirmed the old selection, but its answer is still on the way.
+  const {fetch} = globalThis;
+  const answered = Promise.withResolvers(), release = Promise.withResolvers();
+  const {mock} = t.mock.method(globalThis, "fetch", async (url, options) => {
+    const response = await fetch(url, options);
+    if (url.endsWith("/retry")) { answered.resolve(); await release.promise; }
+    return response;
+  });
+  await f.command({action: "rebuild", packId: 1});
+  await answered.promise;
+  await f.service.select("clusterio.default", {...f.spec, mods: f.spec.mods.slice(0, 1)}, {packId: 1});
+  await assert.rejects(principal.snapshot(), /different selection/);
+  assert.equal(f.provider.catalog(1), undefined);
+  assert.throws(before.assertCurrent, /Stale/);
+  assert.equal(changed.mock.callCount(), 1);
+  release.resolve();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(f.provider.catalog(1), undefined);
+  mock.restore();
+  await interrupt(t, f, respond(503), "waiting");
+  assert.equal(f.provider.catalog(1), undefined);
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1);
+  assert.notEqual((await principal.snapshot()).identity, before.identity);
+});
+
+test("only an outage keeps the approval when a reader cannot confirm the selection", async t => {
+  const f = await environment(t);
+  const principal = f.connection.principal();
+  const body = value => async () => Response.json(value);
+  for (const [answer, kept] of [
+    [respond(503), true], [respond(408), true], [respond(429), true], [fail("ECONNRESET"), true],
+    [respond(404)], [respond(400)], [body(null)], [body([])], [async () => new Response("<html>")],
+    [fail("CERT_HAS_EXPIRED")]]) {
+    await f.command({action: "rebuild", packId: 1});
+    await f.wait(1);
+    const publication = f.provider.catalog(1);
+    const before = await principal.snapshot();
+    const {mock} = t.mock.method(globalThis, "fetch", answer);
+    await assert.rejects(principal.snapshot());
+    mock.restore();
+    assert.equal(f.provider.catalog(1), kept ? publication : undefined, String(answer));
+    if (kept) before.assertCurrent();
+    else assert.throws(before.assertCurrent, /Stale/);
+  }
+});
+
+test("a batch about other artwork withdraws the approval and never substitutes an icon", async t => {
+  const f = await environment(t);
+  const principal = f.connection.principal();
+  const id = "f".repeat(64), {fetch} = globalThis;
+  for (const [change, read] of [
+    [rows => rows.map(row => ({...row, revision: id})), s => s.getIcon(item)],
+    [rows => rows.map(row => ({...row, name: "copper-plate"})), s => s.getIcon(item)],
+    [rows => rows.map(row => ({...row, type: "tool"})), s => s.getIcon({type: "item", name: item.name})],
+    [rows => rows.toReversed(), s => s.getInventory(["item"])],
+  ]) {
+    await f.command({action: "rebuild", packId: 1});
+    await f.wait(1);
+    const snapshot = await principal.snapshot();
+    const {mock} = t.mock.method(globalThis, "fetch", async (url, options) => {
+      const response = await fetch(url, options);
+      return url.endsWith("/batch") ? Response.json(change(await response.json())) : response;
+    });
+    await assert.rejects(read(snapshot), {status: 409}, String(change));
+    mock.restore();
+    assert.equal(f.provider.catalog(1), undefined, String(change));
+    assert.throws(snapshot.assertCurrent, /Stale/);
+  }
+});
+
+test("an icon without a visual digest is logged and leaves the approval and other icons usable", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const snapshot = await f.connection.principal().snapshot();
+  const {fetch} = globalThis;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const response = await fetch(url, options);
+    if (!url.endsWith("/batch")) return response;
+    const [{digest, ...row}, ...rest] = await response.json();
+    return Response.json([{...row, gaps: [{role: "digest", reason: "Visual digest failed"}]}, ...rest]);
+  });
+  assert.deepEqual((await snapshot.getInventory(["item"])).map(row => row.name), ["decorated", "iron-plate"]);
+  assert.match(f.warnings.at(-1), /Inventory omits 1 icon .*copper-plate/);
+  snapshot.assertCurrent();
+});
+
+test("rejected credentials on any controller read withdraw the approval, unlike a missing image", async t => {
+  const f = await environment(t);
+  const principal = f.connection.principal();
+  const reads = {
+    snapshot: () => principal.snapshot(), listIcons: s => s.listIcons("item"), getIcon: s => s.getIcon(item),
+    getSignalIcon: s => s.getSignalIcon({name: item.name}), getInventory: s => s.getInventory(["item"]),
+    toPNG: (s, icon) => icon.toPNG(), toRGBA: (s, icon) => icon.toRGBA(),
+  };
+  for (const [name, read] of Object.entries(reads)) {
+    for (const status of [404, 400, 503, 401, 403, 409]) {
+      await f.command({action: "rebuild", packId: 1});
+      await f.wait(1);
+      const publication = f.provider.catalog(1);
+      const snapshot = await principal.snapshot();
+      const icon = await snapshot.getIcon(item);
+      const {mock} = t.mock.method(globalThis, "fetch", respond(status));
+      await assert.rejects(read(snapshot, icon), {status}, name);
+      mock.restore();
+      const kept = status === 503 || name !== "snapshot" && [400, 404].includes(status);
+      assert.equal(f.provider.catalog(1), kept ? publication : undefined, name + " " + status);
+      if (kept) snapshot.assertCurrent();
+      else assert.throws(snapshot.assertCurrent, /Stale/);
+    }
+  }
+});
+
+test("a late rejection from one publication cannot withdraw the next", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const old = await (await f.connection.principal().snapshot()).getIcon(item);
+  const requested = Promise.withResolvers(), release = Promise.withResolvers();
+  const {fetch} = globalThis;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (!url.includes("/images/")) return fetch(url, options);
+    requested.resolve();
+    await release.promise;
+    return respond(401)();
+  });
+  const pending = old.toPNG();
+  await requested.promise;
+  await f.choose(2);
+  await f.wait(2);
+  const publication = f.provider.catalog(2);
+  const current = await f.connection.principal().snapshot();
+  release.resolve();
+  await assert.rejects(pending, {status: 401});
+  assert.equal(f.provider.catalog(2), publication);
+  current.assertCurrent();
+});
+
+test("a download that another publication started fails only for that publication", async t => {
+  for (const status of [401, 403, 409]) {
+    for (const next of ["same revision", "different revision", "restored"]) {
+      const f = await environment(t);
+      await f.wait(1);
+      if (next === "different revision") f.packs.get(2).settings.startup.set("option", {value: true});
+      const old = await f.connection.principal().snapshot();
+      const icon = await old.getIcon(item);
+      const first = f.provider.catalog(1), id = next === "restored" ? 1 : 2;
+      const requested = Promise.withResolvers(), release = Promise.withResolvers();
+      const {fetch} = globalThis;
+      let images = 0, denied = false;
+      const {mock} = t.mock.method(globalThis, "fetch", async (url, options) => {
+        if (denied) return respond(403)();
+        if (!url.includes("/images/") || images++) return fetch(url, options);
+        requested.resolve();
+        await release.promise;
+        return respond(status)();
+      });
+      const late = assert.rejects(icon.toRGBA(), {status});
+      await requested.promise;
+      if (id === 1) {
+        // The service keeps the generation and revision of an unchanged pack.
+        denied = true;
+        await assert.rejects(old.getIcon(item), {status: 403});
+        assert.equal(f.provider.catalog(1), undefined);
+        denied = false;
+        await f.command({action: "rebuild", packId: 1});
+      } else await f.choose(2);
+      await f.wait(id);
+      const second = f.provider.catalog(id);
+      assert.notEqual(second, first);
+      assert.equal(second.revision === first.revision, next !== "different revision");
+      const current = await f.connection.principal().snapshot();
+      const pixels = (await current.getIcon(item)).toRGBA();
+      release.resolve();
+      await late;
+      assert.equal((await pixels)[0], 77, status + " " + next);
+      assert.equal(images, 2);
+      current.assertCurrent();
+      mock.restore();
+    }
+  }
+});
+
+test("a repair after a reader's rejection stays hidden until it succeeds", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  await f.service.declare("chat", {required: [item]});
+  const id = sha(image([77]));
+  await rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  const principal = f.connection.principal();
+  const snapshot = await principal.snapshot();
+  const reject = async () => {
+    const {mock} = t.mock.method(globalThis, "fetch", respond(403));
+    await assert.rejects(snapshot.getIcon(item), {status: 403});
+    mock.restore();
+  };
+  await reject();
+  const changed = t.mock.fn();
+  principal.onChange(changed);
+  const {fetch} = globalThis;
+  await interrupt(t, f, (url, options) => options.method === "PUT" ? respond(403)() : fetch(url, options), "failed");
+  assert.equal(changed.mock.callCount(), 0);
+  // The controller lacks only this file. The other artwork is usable again.
+  const paint = await readFile(f.roots.paint);
+  await rm(f.roots.paint);
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1, "incomplete");
+  assert.equal(f.provider.status(1).available, true);
+  await writeFile(f.roots.paint, paint);
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1, "ready");
+});
+
+test("a rejection while an archive is being opened stops its upload and closes the file", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  await f.service.declare("chat", {required: [item]});
+  const id = sha(image([77]));
+  await rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  const snapshot = await f.connection.principal().snapshot();
+  const opening = Promise.withResolvers(), release = Promise.withResolvers();
+  const {open} = fs.promises;
+  let file;
+  const opened = t.mock.method(fs.promises, "open", async (...args) => {
+    if (args[0] !== f.roots.paint) return open(...args);
+    file = await open(...args);
+    opening.resolve();
+    await release.promise;
+    return file;
+  });
+  syncBuiltinESMExports();
+  t.after(() => { opened.mock.restore(); syncBuiltinESMExports(); });
+  const {fetch} = globalThis;
+  const methods = [];
+  t.mock.method(globalThis, "fetch", (url, options) => {
+    methods.push(options.method);
+    return url.endsWith("/batch") ? respond(403)() : fetch(url, options);
+  });
+  await f.command({action: "rebuild", packId: 1});
+  await opening.promise;
+  await assert.rejects(snapshot.getIcon(item), {status: 403});
+  release.resolve();
+  await t.waitFor(() => assert.equal(file.fd, -1));
+  assert.ok(!methods.includes("PUT"));
+  assert.equal(f.provider.catalog(1), undefined);
+});
+
+// Change the service's answers about a selection without changing the service.
+function rewrite(change, seen = []) {
+  const {fetch} = globalThis;
+  return async (url, options) => {
+    seen.push(options.method);
+    const response = await fetch(url, options);
+    if (!/\/selections\/[^/]+(\/retry)?$/.test(url)) return response;
+    return Response.json(change(await response.json(), url));
   };
 }
 
-test("only the principal builds, transfers missing artwork and follows default selection atomically", async t => {
-  const env = await environment(t);
-  const {builds, calls, command, controller, hooks, values, packs, fetched} = env;
-  const connection = await env.start();
-  const view = connection.principal();
-  await env.ready(1);
-  assert.deepEqual(builds, [1]);
-  assert.ok(calls.includes("batch"));
-  const before = await view.snapshot();
-  const location = {type: "planet", name: "nauvis"};
-  assert.equal((await before.getIcon(location)).width, 128);
-  const callsBefore = calls.length;
-  await hooks.modPacksUpdated.invoke([packs.get(2)]);
-  assert.equal((await command({action: "rebuild", packId: 2})).state, "unavailable");
-  assert.equal(await connection.forPack(2).getIcon(location), undefined);
-  assert.equal(calls.length, callsBefore);
-  before.assertCurrent();
-  calls.length = 0;
-  await command({action: "rebuild", packId: 1});
-  await env.ready(1);
-  assert.equal(calls.includes("batch"), false);
-  before.assertCurrent();
-  packs.get(2).mods.set(mod.name, mod);
-  values.set("controller.default_mod_pack_id", 2);
-  await hooks.controllerConfigFieldChanged.invoke("controller.default_mod_pack_id");
-  assert.throws(before.assertCurrent, /Stale/);
-  await env.ready(2);
-  assert.deepEqual(builds, [1, 1, 2]);
-  assert.equal(fetched[0].archives[0].name, "addition");
-  assert.equal(fetched[0].version, game);
-  assert.equal((await view.snapshot()).packId, 2);
-  assert.equal(await connection.forPack(1).getIcon(location), undefined);
-  const second = await view.snapshot();
-  controller.wsServer.hostConnections.clear();
-  packs.get(2).settings.startup.set("new", {value: true});
-  await hooks.modPacksUpdated.invoke([packs.get(2)]);
-  assert.throws(second.assertCurrent, /Stale/);
-  await t.waitFor(async () => assert.equal((await command({action: "status", packId: 2})).state, "waiting"));
-  controller.wsServer.hostConnections.set(7, {});
-  await hooks.hostConnectionEvent.invoke({id: 7}, "resume");
-  await env.ready(2);
-  assert.deepEqual(builds, [1, 1, 2, 2]);
-  values.set("controller.default_mod_pack_id", null);
-  await hooks.controllerConfigFieldChanged.invoke("controller.default_mod_pack_id");
-  assert.deepEqual(await view.getInventory(["item"]), []);
-  assert.deepEqual(env.warnings, []);
-  await connection.close();
+test("an answer about another assignment is refused before any upload or publication", async t => {
+  const f = await environment(t);
+  const missing = [{kind: "archive", ...f.paint}];
+  const id = "f".repeat(64);
+  for (const change of [
+    value => ({...value, name: "other"}), value => ({...value, packId: 9}), value => ({...value, generation: "other"}),
+    ({generation, ...value}) => value, ({revision, ...value}) => ({...value, phase: "acquiring"}),
+    value => ({...value, revision: id}),
+    value => ({...value, definitionIdentity: {...value.definitionIdentity, settingsSha256: id}}),
+  ]) {
+    await f.command({action: "rebuild", packId: 1});
+    await f.wait(1);
+    const before = await f.connection.principal().snapshot();
+    const seen = [];
+    const answer = rewrite((value, url) => url.endsWith("/retry") ? {...change(value), missing} : value, seen);
+    await interrupt(t, f, answer, "waiting");
+    assert.ok(!seen.includes("PUT"), String(change));
+    assert.equal(f.provider.catalog(1), undefined, String(change));
+    assert.throws(before.assertCurrent, /Stale/);
+    // The same disagreement on a snapshot's own pointer.
+    await f.command({action: "rebuild", packId: 1});
+    await f.wait(1);
+    const {mock} = t.mock.method(globalThis, "fetch", rewrite(change));
+    await assert.rejects(f.connection.principal().snapshot(), {status: 409}, String(change));
+    mock.restore();
+    assert.equal(f.provider.catalog(1), undefined, String(change));
+    // The same disagreement before an outage. The outage cannot retain the publication.
+    await f.command({action: "rebuild", packId: 1});
+    await f.wait(1);
+    const pointer = rewrite(change);
+    const answers = (url, options) => options.method === "GET" ? pointer(url, options) : respond(503)();
+    await interrupt(t, f, answers, "waiting");
+    assert.equal(f.provider.catalog(1), undefined, String(change));
+  }
 });
 
-test("a corrupt batch or superseded build cannot replace an approved index", async t => {
-  const {directory, packs, send, host} = await environment(t);
-  const request = {directory, spec: describePack(packs.get(1)), current: () => true, send};
-  const first = await transfer(request);
-  const file = join(directory, "catalog.json");
-  const index = await readFile(file);
-  assert.ok(first.downloaded > 0);
-  assert.equal((await transfer(request)).downloaded, 0);
-  const other = {...request, spec: describePack(packs.get(2))};
-  await assert.rejects(transfer({...other, send: async req => {
-    const result = await send(req);
-    if (req.action === "batch") result.data = Buffer.alloc(result.size).toString("base64");
-    return result;
-  }}), /digest/);
-  assert.deepEqual(await readFile(file), index);
-  let current = true;
-  await assert.rejects(transfer({...other, current: () => current, send: async req => {
-    const result = await send(req);
-    if (req.action === "batch") current = false;
-    return result;
-  }}), /superseded/);
-  assert.deepEqual(await readFile(file), index);
-  const badFile = join(directory, JSON.parse(index).sheets[0].sha256 + ".png");
-  await writeFile(badFile, "corrupt");
-  assert.equal((await transfer(request)).downloaded, 1);
-  await assert.rejects(host.handle({action: "begin"}, new Address(Address.host, 1)), /Controller required/);
+test("a service without icon limits is reported as incompatible and never publishes", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const before = await f.connection.principal().snapshot();
+  const older = rewrite(({iconLimits, ...value}) => value);
+  await interrupt(t, f, older, "incompatible");
+  assert.equal(f.provider.catalog(1), undefined);
+  assert.throws(before.assertCurrent, /Stale/);
+  assert.match(f.provider.status(1).detail, /Upgrade the Asset Library service/);
+  const report = await f.libraryStatus();
+  assert.equal(report.code, "incompatible");
+  assert.deepEqual(await f.connection.principal().getInventory(["item"]), []);
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1);
+  assert.equal((await f.libraryStatus()).ok, true);
+  const {mock} = t.mock.method(globalThis, "fetch", rewrite(({iconLimits, ...value}) => value));
+  await assert.rejects(f.connection.principal().snapshot(), {code: "INCOMPATIBLE_SERVICE"});
+  mock.restore();
+  assert.equal(f.provider.catalog(1), undefined);
+  assert.equal(f.provider.status(1).state, "incompatible");
 });

@@ -1,0 +1,63 @@
+import {digest, identity} from "../storage/store.js";
+
+const empty = {state: "untested", checked: 0, requiredGaps: 0, optionalGaps: 0};
+export function resolution({outcome, runMs} = {}) {
+  return {outcome: outcome ?? null, finishedAt: outcome ? new Date().toISOString() : null,
+    runMs: runMs ?? null, reused: !outcome || outcome === "failed" ? null : outcome === "reused"};
+}
+
+function requestKey({game, mods, settings}) {
+  return identity({game, mods, settingsSha256: digest(Buffer.from(settings ?? "", "base64"))});
+}
+
+// Read only recorded observations. No status(), coverage(), file checks or
+// definition lookups are allowed on the dashboard request path.
+export function dashboard(state, registry, applicationsFor, scope) {
+  const clients = structuredClone(registry.list());
+  const missing = new Map();
+  let selected = null, key = null;
+  for (const [selection, value] of Object.entries(state.selections)) {
+    if (scope && scope !== selection) continue;
+    const {spec, observation, revision, installation, generation} = value;
+    const manifest = installation ?? spec.installation;
+    const candidates = clients.filter(c => c.version === spec.game && c.verification === "verified"
+      && (!manifest || c.manifest === manifest) && (!spec.build || c.build === "unknown" || c.build === spec.build));
+    const client = new Set(candidates.map(c => c.manifest)).size === 1 ? candidates[0] : undefined;
+    let reason = null;
+    if (client) client.selections.push(selection);
+    else {
+      const build = spec.build ?? "unknown";
+      const id = identity([spec.game, build, manifest]);
+      reason = candidates.length ? "Multiple matching clients. Pin an installation." :
+        "Missing verified Factorio " + spec.game + (spec.build ? " build " + build : "") + ".";
+      if (!missing.has(id)) missing.set(id, {version: spec.game, build, manifest: manifest ?? null, selections: [], reason});
+      missing.get(id).selections.push(selection);
+    }
+    if (selection !== (scope ?? "clusterio.default") || value.packId === undefined) continue;
+    key = requestKey(spec);
+    const declarations = applicationsFor(selection);
+    const saved = observation?.requirementsKey === identity(declarations) ? observation : undefined;
+    const pending = Object.entries(declarations).filter(([, d]) => d.required.length || d.optional.length)
+      .map(([name]) => ({name, coverage: {...empty, state: "checking"}}));
+    const missingMods = (saved?.missing ?? value.missing ?? []).filter(m => m.kind === "archive")
+      .map(({name, version}) => ({name, version}));
+    let phase = saved?.phase ?? "checking";
+    if (!client) phase = "waiting_for_client";
+    else if (missingMods.length) {
+      phase = "waiting_for_mods";
+      reason = "Waiting for " + missingMods.length + " mod archive(s).";
+    } else if (value.phase === "failed") {
+      phase = "failed";
+      reason = "Pack resolution failed. Check the client, mod pins and startup settings.";
+    } else if (value.phase === "resolving") phase = "resolving";
+    else if (phase === "incomplete") reason = "Required artwork is missing.";
+    else if (phase === "resolved") reason = "Definitions resolved. No application artwork has been checked.";
+    selected = {selection, packId: value.packId, name: selection, declaredTarget: spec.game,
+      runtimeVersion: spec.game, clientId: client?.id ?? null, generation,
+      state: phase, reason, missingMods, revision: revision ?? null, previousRevision: value.previousRevision ?? null,
+      coverage: saved?.coverage ?? {...empty, state: pending.length ? "checking" : "untested"},
+      applications: saved?.applications ?? pending, resolution: value.resolution ?? resolution()};
+  }
+  return {schema: 1, ok: true, requestKey: key, observedAt: new Date().toISOString(),
+    clients, missingClients: [...missing.values()], selected: structuredClone(selected)};
+}

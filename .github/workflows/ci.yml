@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [test, package]
+        check: [test, controller, package]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -41,9 +41,12 @@ jobs:
       - name: Check JavaScript syntax
         if: matrix.check == 'test'
         run: git ls-files -z -- '*.js' '*.mjs' | xargs -0 -n1 node --check
-      - name: Test provider and fixture contracts
+      - name: Test standalone service, client and offline tools
         if: matrix.check == 'test'
-        run: pnpm test
+        run: pnpm run test:types && pnpm run test:standalone
+      - name: Test controller integration
+        if: matrix.check == 'controller'
+        run: pnpm run test:controller
       - name: Build and smoke-test the packed workspace
         if: matrix.check == 'package'
         run: pnpm run test:package

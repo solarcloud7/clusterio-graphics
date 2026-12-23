@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import {resolve} from "node:path";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import * as lib from "@clusterio/lib";
-import {GraphicsCommand, GraphicsTransfer} from "../index.js";
+import {ArtworkRequest, GraphicsCommand, LibraryStatusRequest} from "../index.js";
 
-test("Clusterio discovers host, controller and ctl entries with opt-in configuration", async () => {
+test("Clusterio discovers controller and ctl entries with opt-in configuration", async () => {
   const infos = await lib.loadPluginInfos(new Map([["graphics", resolve(import.meta.dirname, "..")]]));
   assert.equal(infos.length, 1);
   assert.equal(infos[0].name, "graphics");
@@ -14,19 +14,19 @@ test("Clusterio discovers host, controller and ctl entries with opt-in configura
   lib.registerPluginMessages(infos);
   lib.registerPluginPermissions(infos);
   const controllerConfig = new lib.ControllerConfig("controller");
-  const hostConfig = new lib.HostConfig("host");
-  assert.equal(controllerConfig.get("graphics.host_id"), null);
+  assert.equal(infos[0].hostEntrypoint, undefined);
+  assert.equal(infos[0].webEntrypoint, "./web");
+  assert.ok(infos[0].routes.includes("/asset-library"));
+  assert.equal(controllerConfig.get("graphics.service_url"), null);
   assert.equal(controllerConfig.get("graphics.game_version"), null);
-  assert.equal(hostConfig.get("graphics.cache_directory"), "graphics-cache");
-  assert.equal(hostConfig.get("graphics.data_directory"), null);
+  assert.equal(controllerConfig.get("graphics.service_selection"), "clusterio.default");
   const handlers = new Map(), hooks = {};
-  for (const name of ["hostConnectionEvent", "modPacksUpdated", "shutdown", "controllerConfigFieldChanged", "addCommands"]) {
+  for (const name of ["modPacksUpdated", "shutdown", "controllerConfigFieldChanged", "addCommands"]) {
     hooks[name] = {attach(key, fn) { handlers.set(name, fn); }};
   }
   const logger = {info() {}, child() { return this; }};
   const common = {hooks, handle(cls, fn) { handlers.set(cls, fn); }};
   const contexts = {
-    host: {host: {...common, config: hostConfig}},
     controller: {controller: {...common, modPacks: new Map(), config: controllerConfig}},
     ctl: {hooks},
   };
@@ -37,10 +37,14 @@ test("Clusterio discovers host, controller and ctl entries with opt-in configura
       const api = result.loaded.get(infos[0]);
       assert.equal(api.catalog(42), undefined);
       assert.equal(typeof api.onCatalogPublished(() => {}), "function");
-      await assert.rejects(api.openReader(undefined), /Stale/);
+      await assert.rejects(api.openSnapshot(undefined), /Stale/);
     }
   }
-  assert.equal(typeof handlers.get(GraphicsTransfer), "function");
+  assert.deepEqual(infos[0].messages, [GraphicsCommand, ArtworkRequest, LibraryStatusRequest]);
+  assert.equal(LibraryStatusRequest.permission, "graphics.status");
+  assert.equal(infos[0].permissions.find(p => p.name === LibraryStatusRequest.permission).grantByDefault, false);
+  assert.equal(ArtworkRequest.permission, "graphics.browse");
+  assert.equal(infos[0].permissions.find(p => p.name === ArtworkRequest.permission).grantByDefault, false);
   assert.equal(GraphicsCommand.permission, "graphics.manage");
   const root = new lib.CommandTree({name: "root", description: "test"});
   await handlers.get("addCommands")(root);

@@ -1,0 +1,181 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Factorio Asset Library v1",
+  "definitions": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "name": {"type": "string", "minLength": 1, "maxLength": 512},
+    "positive": {"type": "integer", "minimum": 1},
+    "pin": {
+      "type": "object", "required": ["name", "version"],
+      "properties": {
+        "name": {"$ref": "#/definitions/name"},
+        "version": {"$ref": "#/definitions/version"},
+        "sha1": {"type": "string", "pattern": "^[a-f0-9]{40}$"}
+      }
+    },
+    "pack": {
+      "type": "object", "required": ["game", "mods"],
+      "properties": {
+        "game": {"$ref": "#/definitions/version"},
+        "installation": {"$ref": "#/definitions/digest"},
+        "build": {"$ref": "#/definitions/positive"},
+        "settings": {"type": "string", "maxLength": 4194304},
+        "mods": {"type": "array", "minItems": 1, "maxItems": 4096, "items": {"$ref": "#/definitions/pin"}}
+      }
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "direction": {"anyOf": [{"type": "string"}, {"type": "integer", "minimum": 0, "maximum": 15}]},
+        "elevation": {"enum": ["ground", "elevated"]},
+        "color": {"type": "string"},
+        "frame": {"type": "integer", "minimum": 0},
+        "alignment": {"type": "integer", "minimum": 0},
+        "variation": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "requirement": {
+      "type": "object", "required": ["kind"],
+      "properties": {
+        "kind": {"enum": ["original", "icon", "sprite"]},
+        "path": {"type": "string", "pattern": "^__.+__/.+\\.[pP][nN][gG]$"},
+        "category": {"$ref": "#/definitions/name"},
+        "type": {"$ref": "#/definitions/name"},
+        "name": {"$ref": "#/definitions/name"},
+        "capped": {"type": "boolean"},
+        "state": {"$ref": "#/definitions/state"}
+      },
+      "allOf": [{"if": {"required": ["capped"]}, "then": {"properties": {"kind": {"const": "icon"}}}}],
+      "if": {"properties": {"kind": {"const": "original"}}},
+      "then": {"required": ["path"]},
+      "else": {"oneOf": [{"required": ["category"]}, {"required": ["type"]}]}
+    },
+    "declarations": {
+      "type": "object",
+      "properties": {
+        "required": {"type": "array", "maxItems": 4096, "items": {"$ref": "#/definitions/requirement"}},
+        "optional": {"type": "array", "maxItems": 4096, "items": {"$ref": "#/definitions/requirement"}},
+        "selections": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/name"}}
+      }
+    },
+    "batch": {
+      "type": "array", "minItems": 1, "maxItems": 256,
+      "items": {
+        "type": "object",
+        "allOf": [{"$ref": "#/definitions/requirement"}],
+        "if": {"properties": {"kind": {"enum": ["sprite", "icon"]}}},
+        "then": {"required": ["name"]}
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["id", "kind", "name", "version", "count"],
+        "properties": {
+          "id": {"$ref": "#/definitions/digest"}, "kind": {"enum": ["installation", "mod"]},
+          "name": {"type": "string"}, "version": {"$ref": "#/definitions/version"},
+          "count": {"type": "integer", "minimum": 0}
+        },
+        "additionalProperties": false
+      }
+    },
+    "artwork": {
+      "type": "object", "required": ["id", "offset", "total", "files"],
+      "properties": {
+        "id": {"$ref": "#/definitions/digest"},
+        "offset": {"type": "integer", "minimum": 0}, "total": {"type": "integer", "minimum": 0},
+        "files": {
+          "type": "array", "maxItems": 200,
+          "items": {
+            "type": "object", "required": ["path", "sha256", "size", "width", "height"],
+            "properties": {
+              "path": {"type": "string", "pattern": "\\.[pP][nN][gG]$"},
+              "sha256": {"$ref": "#/definitions/digest"}, "size": {"type": "integer", "minimum": 0},
+              "width": {"anyOf": [{"$ref": "#/definitions/positive"}, {"type": "null"}]},
+              "height": {"anyOf": [{"$ref": "#/definitions/positive"}, {"type": "null"}]}
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "image": {
+      "type": "object", "required": ["sha256", "width", "height", "size"],
+      "properties": {
+        "sha256": {"$ref": "#/definitions/digest"},
+        "width": {"$ref": "#/definitions/positive"},
+        "height": {"$ref": "#/definitions/positive"},
+        "size": {"$ref": "#/definitions/positive"},
+        "original": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "layer": {
+      "type": "object", "required": ["role", "order", "source", "image", "region", "tint"],
+      "properties": {
+        "role": {"type": "string"},
+        "order": {"type": "integer", "minimum": 0},
+        "source": {
+          "type": "object", "required": ["path", "sha256", "width", "height"],
+          "properties": {
+            "path": {"type": "string"}, "sha256": {"$ref": "#/definitions/digest"},
+            "width": {"$ref": "#/definitions/positive"}, "height": {"$ref": "#/definitions/positive"}
+          },
+          "additionalProperties": false
+        },
+        "image": {"$ref": "#/definitions/image"},
+        "region": {
+          "type": "object", "required": ["left", "top", "width", "height"],
+          "properties": {
+            "left": {"type": "integer", "minimum": 0}, "top": {"type": "integer", "minimum": 0},
+            "width": {"$ref": "#/definitions/positive"}, "height": {"$ref": "#/definitions/positive"}
+          }
+        },
+        "shift": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}},
+        "scale": {"type": "number", "exclusiveMinimum": 0},
+        "tint": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number", "minimum": 0, "maximum": 1}}
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "items": {"type": "object", "required": ["reason"], "properties": {"reason": {"type": "string", "minLength": 1}}}
+    },
+    "results": {
+      "type": "array", "minItems": 1, "maxItems": 256,
+      "items": {
+        "type": "object", "required": ["revision", "kind", "layers", "gaps"],
+        "properties": {
+          "revision": {"$ref": "#/definitions/digest"},
+          "kind": {"enum": ["original", "icon", "sprite"]},
+          "capped": {"type": "boolean"},
+          "image": {"$ref": "#/definitions/image"},
+          "digest": {"$ref": "#/definitions/digest"},
+          "layers": {"type": "array", "items": {"$ref": "#/definitions/layer"}},
+          "gaps": {"$ref": "#/definitions/gaps"}
+        }
+      }
+    },
+    "status": {
+      "type": "object", "required": ["name", "phase", "ready", "gaps"],
+      "properties": {
+        "name": {"$ref": "#/definitions/name"}, "ready": {"type": "boolean"},
+        "phase": {"enum": ["unselected", "acquiring", "resolving", "resolved", "failed", "incomplete", "ready"]},
+        "generation": {"type": "string"}, "revision": {"$ref": "#/definitions/digest"},
+        "iconLimits": {"type": "boolean"},
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["application", "required", "query", "missing"],
+            "properties": {
+              "application": {"$ref": "#/definitions/name"}, "required": {"type": "boolean"},
+              "query": {"$ref": "#/definitions/requirement"}, "missing": {"$ref": "#/definitions/gaps"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

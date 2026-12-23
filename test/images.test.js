@@ -5,12 +5,12 @@ import {join} from "node:path";
 import {buffer} from "node:stream/consumers";
 import {crc32, deflateSync} from "node:zlib";
 import {ZipFile} from "yazl";
-import {openSources} from "../packages/asset-library/textures.js";
-import {pixelDigestV1} from "../packages/asset-library/catalog.js";
-import {createReader, decode as decodeSheet, layout, prepareInventory} from "../packages/asset-library/internal.js";
+import {openSources} from "../packages/asset-library/offline/textures.js";
+import {pixelDigestV1} from "../packages/asset-library/reader/catalog.js";
+import {createReader, decode as decodeSheet, layout, prepareInventory} from "../packages/asset-library/reader/internal.js";
 import {test} from "node:test";
 import {PNG} from "pngjs";
-import {fromPixels, fromPNG} from "../packages/asset-library/image.js";
+import {fromPixels, fromPNG} from "../packages/asset-library/images/image.js";
 
 const pixels = {width: 2, height: 1, data: Buffer.from("aabbcc0001020380", "hex")};
 const png = PNG.sync.write(pixels, {deflateLevel: 0});

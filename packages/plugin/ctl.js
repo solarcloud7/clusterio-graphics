@@ -1,8 +1,8 @@
 import {Command, CommandTree, CommandError} from "@clusterio/lib";
 import {GraphicsCommand} from "./index.js";
 
-export const commands = new CommandTree({name: "graphics", description: "Manage Clusterio Asset Library catalogs"});
-for (const [action, help] of [["status", "Show catalog status"], ["rebuild", "Queue a complete rebuild"]]) {
+export const commands = new CommandTree({name: "graphics", description: "Manage Clusterio Asset Library"});
+for (const [action, help] of [["status", "Show pack coverage"], ["rebuild", "Reconcile the selected pack"]]) {
   commands.add(new Command({
     definition: [action + " <pack>", help, y => y.positional("pack", {type: "number", describe: "Mod pack ID"})],
     handler: async ({pack}, ctl) => {

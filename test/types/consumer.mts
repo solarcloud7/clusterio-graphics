@@ -52,5 +52,42 @@ declare const pack: AssetPack;
 pack.getIcon({type: "item", category: "item", name: "gear"});
 // @ts-expect-error A name alone does not identify a prototype.
 pack.getIcon({name: "gear"});
-// @ts-expect-error Original textures are only available through openSources.
+// @ts-expect-error An original texture is not an icon source.
 pack.getIcon({type: "item", name: "gear", source: "original"});
+
+export async function service(url: string, token: string) {
+  const client = AssetLibrary.connectService({url, token});
+  try {
+    const [source] = await client.listSources();
+    const {files} = await client.listArtwork(source.id, {limit: 10});
+    if (files[0]?.width) {
+      const {bytes, work} = await client.getSourceOriginal(source.id, files[0]);
+      console.log(bytes.length, work?.definitionRuns);
+    }
+    await client.declare("map", {required: [{kind: "sprite", type: "rail-signal"}]});
+    await client.declare("relay", {required: [{kind: "icon", category: "item", capped: true}]});
+    // @ts-expect-error Only icons have a size limit.
+    await client.declare("map", {required: [{kind: "sprite", type: "rail-signal", capped: true}]});
+    // @ts-expect-error Only icons have a size limit.
+    await client.declare("map", {required: [{kind: "original", path: "__base__/a.png", capped: true}]});
+    const selected = client.forPack("clusterio.default");
+    const current = await selected.snapshot();
+    await (await selected.snapshot({capped: true})).getInventory(["technology"]);
+    const images = await current.batch([
+      {kind: "icon", category: "item", name: "iron-plate"},
+      {kind: "sprite", type: "rail-signal", name: "rail-signal",
+        state: {elevation: "ground", color: "red", direction: "east"}},
+    ]);
+    for (const {layers, gaps} of images) {
+      for (const layer of layers) console.log(layer.source.sha256, await layer.image.toPNG());
+      for (const gap of gaps) console.log(gap.reason);
+    }
+    await current.assertCurrent();
+    // @ts-expect-error Category and type are mutually exclusive in a service request.
+    await current.getLayers({category: "entity", type: "rail-signal", name: "rail-signal"});
+    // @ts-expect-error A complete family is only valid in a declaration.
+    await current.batch([{kind: "icon", category: "item"}]);
+  } finally {
+    await client.close();
+  }
+}

@@ -9,7 +9,7 @@ Use a clean checkout of the intended commit, Node 24.22.3, pnpm 11.25.0, npm 11.
 ```sh
 pnpm install --frozen-lockfile
 pnpm run release:prepare
-node ci/release.mjs v0.3.0
+node ci/release.mjs v0.5.0
 ```
 
 Preparation runs the tests, builds the plugin and standardizes the gzip OS byte to match Linux CI before testing the packed workspace. It saves the exact tested `asset-library.tgz` and `release.json` in ignored `dist/asset-library/`. The last command checks the archive against the tag, file list, dependencies, SHA-512 integrity and npm SHASUM without consulting the public registry. Compare both hashes with the package job on the same source. Stop on any failed step or mismatch. Keep those files together through approval.
@@ -27,7 +27,7 @@ Keep `ASSET_LIBRARY_PUBLISH` unset during registration. An authorized maintainer
 2. Compare the exact name, version, channel and SHASUM with `release.json` in npm **Staged Packages**. Approve with 2FA and wait for the public metadata check.
 
    ```sh
-   node ci/release.mjs v0.3.0 --check-public
+   node ci/release.mjs v0.5.0 --check-public
    ```
 
 3. Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for the library. Select GitHub Actions, owner `solarcloud7`, repository `clusterio-graphics`, workflow filename `publish.yml` and environment `npm-publish`. Permit only `npm stage publish`. Leave direct publishing disabled. No long-lived npm token is needed. The source repository is private, so provenance generation is disabled.

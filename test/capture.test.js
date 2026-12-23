@@ -96,6 +96,9 @@ test("rejects wrong client builds, changed mod checksums and streamed textures",
   const pack = {game: "2.1.25", build: 88022, checksums: {core: "12", base: "321"}};
   checkGraphics(log);
   assert.equal(checkLog(log, pack).prototypeChecksum, "222");
+  assert.equal(checkLog(log.replace("linux64, full", "win64, steam"), pack).prototypeChecksum, "222");
+  assert.throws(() => checkLog(log.replace("full", "headless"), pack), /build/);
+  assert.throws(() => checkLog(log.replace("full", "steam, demo"), pack), /build/);
   assert.throws(() => checkLog(log, {...pack, build: 1234}), /build/);
   assert.throws(() => checkLog(log.replace("321", "322"), pack), /checksum/);
   assert.throws(() => checkGraphics(log.replace("false", "true")), /graphics/);

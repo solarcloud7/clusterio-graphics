@@ -1,6 +1,33 @@
 # Clusterio Asset Library
 
-Use one Node.js package to read Factorio icons, keep original sprite frames or build a reusable catalog of individual icons. Requires Node 24 or newer. No game assets are included.
+Use the same Node 24 client inside or outside Clusterio. This package contains no game assets. A running Factorio Asset Library service owns the originals, definitions and on-demand image operations.
+
+```js
+import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+
+const client = AssetLibrary.connectService({url, token});
+try {
+  const pack = client.forPack("clusterio.default");
+  const snapshot = await pack.snapshot();
+  const result = await snapshot.getLayers({
+    type: "rail-signal", name: "rail-signal",
+    state: {direction: "east", elevation: "elevated", color: "green", alignment: 0},
+  });
+  for (const layer of result.layers) {
+    const png = await layer.image.toPNG();
+    console.log(layer.role, layer.shift, layer.scale, layer.source.sha256, png.length);
+  }
+  for (const gap of result.gaps) console.warn(gap.role, gap.reason);
+} finally {
+  await client.close();
+}
+```
+
+`client.principal()` follows the standalone selection `default`. `client.forPack(name)` follows a named assignment. Use `await pack.status()` for coverage. An installed application with the corresponding credential can call `await client.declare("atlas", {required: [{kind: "sprite", type: "rail-signal"}]})`. A disconnect preserves the declaration. Passing `null` withdraws it.
+
+A service snapshot pins a revision for the whole job. It supports `getIcon`, `getSignalIcon`, `getLayers`, `getOriginal`, `batch`, `listIcons` and `getInventory`. Listing names and input identities never prepares images. Explicit inventory requests compute visual digests. A first byte request verifies the downloaded PNG, then reuses it by digest. Call `await snapshot.assertCurrent()` before acting on the current selection. It rejects on a switch or a lost connection. A render can continue on its pinned revision.
+
+## Controller compatibility and offline use
 
 ```js
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
@@ -14,7 +41,7 @@ export async function planetPreview(directory, packId, revision) {
 
 | Start with | Call | Result |
 | --- | --- | --- |
-| Clusterio controller plugin context | `await AssetLibrary.connect(context)` | Select `principal()` and close the connection on shutdown |
+| Clusterio controller plugin context | `await AssetLibrary.connect(context)` | Select `principal()` and close the connection on shutdown. Icons are capped at 64 or 128 px |
 | Directory with `catalog.json` and PNG files | `await AssetLibrary.openCatalog({directory, packId, revision})` | Enhanced icons capped at 64 or 128 px |
 | Trusted game directories or mod ZIPs keyed by mod name | `await AssetLibrary.openSources(roots)` | Call `getTexture(filename)` for an original PNG and `close()` when done |
 | Full client, exact mod pins and startup settings | `await AssetLibrary.buildFromGame({directory, packId, game, mods, roots, settings, cacheDirectory})` | Resolve definitions offline and reuse unchanged individual icons |
@@ -22,8 +49,8 @@ export async function planetPreview(directory, packId, revision) {
 
 `getIcon({type, name})` selects a concrete prototype. `getIcon({category, name})` requires a unique match. Missing artwork returns `undefined`. An image exposes `width`, `height` and `source` immediately. Each `await image.toPNG()` or `await image.toRGBA()` returns a fresh Buffer.
 
-Controller reads use only the default pack’s publication. Scoped requests through `forPack(id)` and `forInstance(id)` get no icons for a different pack. Read `snapshot.definitionIdentity` for the exact game, enabled mods and checksums. Without a publication, the inventory is empty. For a batch, take `await pack.snapshot()` and call `snapshot.assertCurrent()` just before using an asynchronous result.
+Controller reads use only the default pack’s publication. Scoped requests through `forPack(id)` and `forInstance(id)` get no icons for a different pack. Read `snapshot.definitionIdentity` for the exact game, enabled mods and checksums. Without a publication, the inventory is empty. In this compatibility API only, take `await pack.snapshot()` and call `snapshot.assertCurrent()` just before using an asynchronous result.
 
-The optional Clusterio plugin builds enhanced catalogs and transfers them to the controller. File readers work independently of Clusterio. Only building requires the optional Sharp dependency. Reading a published catalog needs no Factorio installation.
+The optional controller plugin connects to the service. It no longer builds catalogs on hosts. From 0.5.0 on, upgrade the plugin, the service and this library together. Version 0.4.0 and older clients expect the retired catalog provider and return no icons with the current plugin. File readers continue to work without Clusterio or a running service. Building an offline icon catalog requires Sharp.
 
 Original textures keep their full frame layout. Request dimensions or PNG bytes without decoding the image. Only `toRGBA()` inflates the texture, which can require hundreds of MiB for large sprites. The resolver accepts original PNGs up to 64 MiB, 16,384 pixels per side and 67,108,864 pixels total.

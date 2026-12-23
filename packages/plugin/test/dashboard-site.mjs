@@ -1,0 +1,117 @@
+// Clusterio's real page shell around the built plugin, for the browser tests.
+import {hash} from "node:crypto";
+import {createServer} from "node:http";
+import {once} from "node:events";
+import {access, readFile, readdir, rename} from "node:fs/promises";
+import {createRequire} from "node:module";
+import {dirname, join} from "node:path";
+import {fileURLToPath} from "node:url";
+import {clusterioApp, clusterioPlugin} from "@clusterio/web_ui/vite.mjs";
+import {build} from "vite";
+import {ArtworkRequest} from "../index.js";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+export const local = join(root, "../../.local/dashboard");
+const webUi = dirname(createRequire(import.meta.url).resolve("@clusterio/web_ui/package.json"));
+
+// Clusterio's own bootstrap needs a live controller. This entry keeps the
+// rest of it: the plugin loader, page hooks, permission check and site shell.
+const entry = "src/dashboard-host.jsx";
+const host = `
+import "./style.css";
+import React from "react";
+import {createRoot} from "react-dom/client";
+import {BrowserRouter} from "react-router-dom";
+import {ConfigProvider, theme} from "antd";
+import * as lib from "@clusterio/lib";
+import {WebHooks} from "./BaseWebPlugin";
+import ControlContext from "./components/ControlContext";
+import SiteLayout from "./components/SiteLayout";
+
+const container = await import(/* @vite-ignore */ new URL(window.pluginMain, document.baseURI).href);
+const {plugin} = await container.get("./");
+Object.assign(plugin, {container, package: (await container.get("./package.json")).default, enabled: true});
+lib.logger.add(new lib.ConsoleTransport({level: "verbose", format: new lib.WebConsoleFormat()}));
+lib.registerPluginMessages([plugin]);
+lib.registerPluginPermissions([plugin]);
+// The About dialog counts these. The plugin itself uses none of them.
+const none = [new Map(), true];
+const empty = {subscribe: () => () => {}, getSnapshot: () => none};
+const control = {
+  hosts: empty, instances: empty, users: empty, plugins: new Map(), loadedPlugins: new Map(),
+  hooks: new WebHooks(lib.logger), accountName: "tester",
+  accountRoles: [{id: 1, name: "Viewer", permissions: window.permissions}],
+  onAccountUpdate() {}, offAccountUpdate() {},
+  send: request => window.controllerSend(JSON.parse(JSON.stringify(request)), request.constructor.permission),
+};
+await lib.PluginLoader.load({type: "web", context: {control}, logger: lib.logger, installed: [plugin], load: [plugin]});
+control.pages = (await control.hooks.pages.collectEntries()).flatMap(([, pages]) => pages);
+createRoot(document.getElementById("root")).render(
+  <ConfigProvider theme={{algorithm: theme.darkAlgorithm}}>
+    <ControlContext.Provider value={control}><BrowserRouter><SiteLayout/></BrowserRouter></ControlContext.Provider>
+  </ConfigProvider>);
+`;
+
+async function bundle(root, plugins, outDir) {
+  await build({root, configFile: false, logLevel: "warn", plugins: [plugins, {
+    name: "test:output", config: () => ({build: {outDir, sourcemap: false, reportCompressedSize: false}}),
+  }]});
+  return JSON.parse(await readFile(join(outDir, "manifest.json")));
+}
+
+// Clusterio's shell never contains plugin code, so reuse it until the
+// lockfile or the entry above changes. The plugin is built for every run.
+async function buildShell() {
+  const lock = await readFile(join(root, "../../pnpm-lock.yaml"), "utf8");
+  const shell = join(local, "shell-" + hash("sha256", lock + webUi + host).slice(0, 16));
+  if (await access(shell).then(() => true, () => false)) return shell;
+  const id = join(webUi, entry).replaceAll("\\", "/");
+  // The published web_ui omits the changelog its shell imports.
+  const virtual = {name: "test:host", enforce: "pre",
+    resolveId(source) {
+      if (source.replaceAll("\\", "/") === id) return id;
+      return source.endsWith("/CHANGELOG.md") ? "\0changelog" : null;
+    },
+    load: source => source === id ? host : source === "\0changelog" ? "export default '';" : null};
+  const pending = shell + "-" + process.pid;
+  await bundle(webUi, [virtual, clusterioApp({entry})], pending);
+  await rename(pending, shell);
+  return shell;
+}
+
+export async function buildSite(output) {
+  const [shell, plugin] = await Promise.all([buildShell(), bundle(root, clusterioPlugin({root}), output)]);
+  const app = JSON.parse(await readFile(join(shell, "manifest.json")));
+  const imports = Object.fromEntries(Object.entries(app.imports).map(([name, file]) => [name, "/host/" + file]));
+  const styles = (await readdir(join(shell, "static"))).filter(file => file.endsWith(".css"))
+    .map(file => `<link rel="stylesheet" href="/host/static/${file}">`).join("");
+  const html = permissions => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,">${styles}
+    <script type="importmap">${JSON.stringify({imports})}</script>
+    <script>webRoot = staticRoot = "/"; pluginMain = "/plugin/${plugin.main}"; permissions = ${JSON.stringify(permissions)};</script>
+    </head><body><div id="root"></div><script type="module" src="/host/${app.main}"></script></body></html>`;
+  return {html, folders: {host: shell, plugin: output}};
+}
+
+export async function serve(t, {html, folders}) {
+  const types = {js: "text/javascript", css: "text/css", png: "image/png"};
+  const server = createServer(async (request, response) => {
+    const {pathname, searchParams} = new URL(request.url, "http://localhost");
+    if (pathname === "/api/plugins") return response.end("[]");
+    const [, folder, ...file] = pathname.split("/");
+    if (!Object.hasOwn(folders, folder)) {
+      response.setHeader("content-type", "text/html");
+      return response.end(html(searchParams.has("permissions") ? searchParams.get("permissions").split(",") : [ArtworkRequest.permission]));
+    }
+    const bytes = await readFile(join(folders[folder], ...file)).catch(() => undefined);
+    response.writeHead(bytes ? 200 : 404, {"content-type": types[pathname.split(".").at(-1)] ?? "text/plain"});
+    response.end(bytes);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise(resolve => {
+    server.close(resolve);
+    server.closeAllConnections();
+  }));
+  return "http://127.0.0.1:" + server.address().port;
+}

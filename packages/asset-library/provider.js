@@ -1,6 +1,6 @@
 // Private plugin bridge. Worker data crosses threads, readers never do.
-import {createReader, unchanged, loadCatalog, prepareInventory} from "./internal.js";
-export {digest, validateIndex} from "./catalog.js";
+import {createReader, unchanged, loadCatalog, prepareInventory} from "./reader/internal.js";
+export {digest, validateIndex} from "./reader/catalog.js";
 
 export async function readPublication(directory, spec, openReader) {
   const catalog = await loadCatalog(directory, spec);

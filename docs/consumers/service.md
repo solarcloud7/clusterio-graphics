@@ -1,0 +1,95 @@
+# Use the shared service client
+
+[Service setup](../service.md) · [Wire contract](../../contracts/README.md) · [Client types](../../packages/asset-library/client/remote.d.ts)
+
+These examples use the client in this workspace. The compatibility guides describe existing consumers. No application outside this repository is migrated by these examples.
+
+```js
+import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+
+const client = AssetLibrary.connectService({url, token, onError: console.warn});
+const selected = client.forPack("clusterio.default");
+const unsubscribe = selected.onChange(status => console.log(status.phase, status.gaps));
+const report = await selected.status();
+if (!report.ready) console.warn(report.missing, report.gaps);
+```
+
+An application credential can install a [declaration](../service.md#declare-installed-applications) by calling `client.declare(name, value)`. Use the same session across jobs to reuse verified downloads. Keep declarations installed across disconnects. Call `unsubscribe()` and `await client.close()` at shutdown.
+
+A pending selection without a revision cannot yet be pinned. Once it has a revision, a required gap may keep the pack incomplete while other verified images remain usable. Never silently substitute a previous default.
+
+The client polls status every five seconds while subscribed. Subscribers to one selection in a session share that check. It reports changes in requirements, coverage gaps, loss and repair even without a revision change. Call `status()` to get the initial report or to check immediately. Changes between two polls can go unobserved.
+
+A pinned original lookup uses the revision's retained manifests. Downloading an already identified prepared image needs a valid revision record and its verified prepared PNG. Both can succeed if the definition dump is unavailable. A new prototype lookup needs the effective definitions.
+
+## Inspect unassigned artwork
+
+Controller and administrator sessions can verify retained originals independently of a selection. The dashboard uses this interface. Never embed the service credential in browser code.
+
+```js
+const sources = await client.listSources();
+for (const {id, name, count} of sources) {
+  console.log(name, count);
+  const {files} = await client.listArtwork(id, {search: "plate", limit: 20});
+  const file = files.find(entry => entry.width !== null);
+  if (!file) continue;
+  const {bytes, work} = await client.getSourceOriginal(id, file);
+  console.log(file.path, bytes.length, work);
+}
+```
+
+Use `offset` to page through the matching paths. The diagnostic read bypasses the client image cache and checks the bytes against the selected file. An absent `work` value means the request was unmeasured.
+
+## Chat Relay
+
+```js
+const pinned = await selected.snapshot();
+const [plate, quality] = await pinned.batch([
+  {kind: "icon", category: "item", name: "iron-plate"},
+  {kind: "icon", category: "quality", name: "legendary"},
+]);
+if (plate.image && quality.image) {
+  const base = await plate.image.toRGBA();
+  const badge = await quality.image.toRGBA();
+  // The application owns the badge placement, review and Discord authorization.
+  await pinned.assertCurrent();
+}
+```
+
+Use `listIcons("item")` to discover names, input identities and gaps. A changed input is a reason to check the result. It does not establish that the visible pixels changed. Request `digest: true` on an individual icon to compute its visible digest. The existing `getInventory` deliberately requests all unambiguous visible digests in the chosen categories. It omits an icon whose digest failed and reports it to `onError`. A final composed badge needs its own review. Use a text fallback for missing art.
+
+## Atlas
+
+```js
+const render = await selected.snapshot();
+const response = await render.getLayers({
+  type: "rail-signal", name: "rail-signal",
+  state: {direction: "east", elevation: "elevated", color: "green", alignment: 0},
+});
+for (const layer of response.layers) {
+  const rgba = await layer.image.toRGBA();
+  // Place using layer.shift, layer.scale, layer.role and layer.renderLayer.
+}
+for (const gap of response.gaps) console.warn(gap.role, gap.path, gap.reason);
+```
+
+The service selects the correct frame from its effective definitions. The caller knows the signal color, orientation, physical track alignment and world position. A missing shadow need not prevent drawing a body. Keep the snapshot until the job finishes. Switching the default affects the next job.
+
+## Factograph
+
+```js
+const blueprint = await selected.snapshot();
+const [rail] = await blueprint.batch([
+  {kind: "sprite", type: "straight-rail", name: "straight-rail",
+   state: {direction: "north", variation: 0}},
+]);
+const metal = rail.layers.find(layer => layer.role === "metals");
+if (metal) {
+  const sourceIdentity = metal.source.sha256;
+  const frame = await metal.image.toPNG();
+  // Request the entire file only when its other frames or original bytes are needed.
+  const original = await blueprint.getOriginal(metal.source.path);
+}
+```
+
+Batch the distinct states and place the returned layer images as many times as necessary. The service groups large batches into requests of up to 256. Raw file identity travels with every layer. A blueprint without live signal state can choose an explicit preview state or show the gap. The service never invents a live signal color.

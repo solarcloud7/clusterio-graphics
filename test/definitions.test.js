@@ -1,20 +1,15 @@
 import assert from "node:assert/strict";
 import {hash} from "node:crypto";
 import {mkdtemp, mkdir, readFile, stat, writeFile, rm} from "node:fs/promises";
-import {createRequire} from "node:module";
+import {sample, sampleArchive, settings} from "./fixtures/startup.mjs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
-import {buffer} from "node:stream/consumers";
 import {test} from "node:test";
-import {ZipFile} from "yazl";
-import {resolveDefinitions} from "../packages/asset-library/definitions.js";
+import {resolveDefinitions} from "../packages/asset-library/offline/definitions.js";
 
 const game = "2.1.25";
-const {ModPack} = createRequire(new URL("../packages/plugin/package.json", import.meta.url))("@clusterio/lib");
 const sha = bytes => hash("sha256", bytes);
 const stock = {name: "base", version: game};
-const sample = {name: "sample", version: "1.0.0"};
-const startupKey = "sample-replace-icon";
 const dump = {item: {plate: {type: "item", name: "plate", icon: "__base__/plate.png"}}, recipe: {}};
 const log = [
   "   0.000 2026-12-21 17:47:19; Factorio 2.1.25 (build 88022, linux64, full, space-age)",
@@ -31,28 +26,11 @@ async function scratch(t) {
 
 // A generated mod changes an existing prototype only when a startup setting is enabled.
 async function addSample(options, metadata = sample) {
-  const zip = new ZipFile();
-  const bytes = buffer(zip.outputStream);
-  const add = (file, content) => zip.addBuffer(Buffer.from(content), "sample_1.0.0/" + file);
-  add("info.json", JSON.stringify({...metadata, title: "Synthetic", author: "Test", factorio_version: "2.1"}));
-  add("settings.lua", 'data:extend({{type="bool-setting",name="' + startupKey
-    + '",setting_type="startup",default_value=false}})');
-  add("data.lua", 'if settings.startup["' + startupKey + '"].value then '
-    + 'data.raw.item["iron-plate"].icon = data.raw.item["copper-plate"].icon end');
-  zip.end();
-  const archive = await bytes;
+  const archive = await sampleArchive(options.game, metadata);
   const path = join(options.directory, "sample_1.0.0.zip");
   await writeFile(path, archive);
   options.roots.sample = path;
   options.mods.push({...sample, sha1: hash("sha1", archive)});
-}
-
-// Use the same wire bytes as the plugin, without any Clusterio export files.
-function settings(value) {
-  const pack = new ModPack();
-  pack.factorioVersion = game;
-  pack.settings.startup.set(startupKey, {value});
-  return pack.toModSettingsDat();
 }
 
 async function fakeClient(t) {
