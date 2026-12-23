@@ -1,4 +1,4 @@
-import type {RailProfile} from "../rails/index.js";
+import type {Columns1, Dir16, RailProfile} from "../rails/index.js";
 import type {AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, Signal} from "../index.js";
 import type {Readable} from "node:stream";
 
@@ -23,14 +23,15 @@ export interface PackSpec {
   build?: number;
 }
 
-export interface SpriteState {
+export type SpriteState = {direction: Dir16; columns1: Columns1; variation?: never} | {
+  columns1?: never;
   direction?: string | number;
   elevation?: "ground" | "elevated";
   color?: string;
   alignment?: number;
   frame?: number;
   variation?: number;
-}
+};
 
 type Selector = {category: string; type?: never} | {type: string; category?: never};
 export type SpriteQuery = Selector & {name: string; state?: SpriteState};
@@ -80,6 +81,8 @@ export interface AssetResult {
   type?: string;
   size?: number;
   state?: SpriteState;
+  /** Resolved source picture. The requested heading remains in state.direction. */
+  bodyDirection?: Dir16;
   image?: ServiceImage;
   layers: readonly AssetLayer[];
   gaps: readonly AssetGap[];

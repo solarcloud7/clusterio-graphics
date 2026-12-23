@@ -65,6 +65,12 @@
       "then": {"required": ["captureDigest"]},
       "additionalProperties": false
     },
+    "columns1": {
+      "type": "object",
+      "required": ["stone_path_background", "stone_path", "ties", "backplates", "metals"],
+      "propertyNames": {"enum": ["stone_path_background", "stone_path", "ties", "backplates", "metals"]},
+      "additionalProperties": {"type": "integer", "minimum": 1, "maximum": 8}
+    },
     "state": {
       "type": "object",
       "properties": {
@@ -73,8 +79,11 @@
         "color": {"type": "string"},
         "frame": {"type": "integer", "minimum": 0},
         "alignment": {"type": "integer", "minimum": 0},
-        "variation": {"type": "integer", "minimum": 0}
+        "variation": {"type": "integer", "minimum": 0},
+        "columns1": {"$ref": "#/definitions/columns1"}
       },
+      "if": {"required": ["columns1"]},
+      "then": {"required": ["direction"], "maxProperties": 2, "properties": {"direction": {"$ref": "#/definitions/railHeading"}}},
       "additionalProperties": false
     },
     "requirement": {
@@ -88,7 +97,12 @@
         "capped": {"type": "boolean"},
         "state": {"$ref": "#/definitions/state"}
       },
-      "allOf": [{"if": {"required": ["capped"]}, "then": {"properties": {"kind": {"const": "icon"}}}}],
+      "allOf": [
+        {"if": {"required": ["capped"]}, "then": {"properties": {"kind": {"const": "icon"}}}},
+        {"if": {"required": ["state"], "properties": {"state": {"type": "object", "required": ["columns1"]}}},
+          "then": {"required": ["type"], "properties": {"kind": {"const": "sprite"},
+            "type": {"enum": ["straight-rail", "half-diagonal-rail", "curved-rail-a", "curved-rail-b"]}}}}
+      ],
       "if": {"properties": {"kind": {"const": "original"}}},
       "then": {"required": ["path"]},
       "else": {"oneOf": [{"required": ["category"]}, {"required": ["type"]}]}
@@ -194,6 +208,8 @@
           "capped": {"type": "boolean"},
           "image": {"$ref": "#/definitions/image"},
           "digest": {"$ref": "#/definitions/digest"},
+          "state": {"$ref": "#/definitions/state"},
+          "bodyDirection": {"$ref": "#/definitions/railHeading"},
           "layers": {"type": "array", "items": {"$ref": "#/definitions/layer"}},
           "gaps": {"$ref": "#/definitions/gaps"}
         }

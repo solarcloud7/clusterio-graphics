@@ -2,6 +2,7 @@ import {isDeepStrictEqual} from "node:util";
 import {check, identity} from "../storage/store.js";
 import {forEachLimit, limitConcurrency} from "../concurrency.js";
 import {original} from "../processing/images.js";
+import {railway} from "./sprites.js";
 import {expand, members, planAsset, sourceFile, validateQuery} from "./selection.js";
 
 function publicLayer({entry, path, ...properties}, image) {
@@ -18,7 +19,8 @@ export function assets(store, engine) {
   const execute = limitConcurrency(4);
   // Identify an output by what was planned. A size limit that changes nothing keeps the same output.
   const output = (pack, {kind, path, type, category, name, state}, plan) => identity([pack.revision, kind, path,
-    plan.type ?? type, plan.type ? undefined : category, name, state, plan.size]);
+    plan.type ?? type, plan.type ? undefined : category, name,
+    state?.columns1 ? [state.direction, ...railway.map(([part]) => state.columns1[part])] : state, plan.size]);
 
   async function verify(plan, checked) {
     const valid = [];

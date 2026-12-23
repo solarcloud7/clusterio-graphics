@@ -80,7 +80,14 @@ export async function service(url: string, token: string) {
     const selected = client.forPack("clusterio.default");
     const current = await selected.snapshot();
     const profile = await current.railProfile();
-    savedRail(profile);
+    const choice = savedRail(profile);
+    if (!choice || "reason" in choice) throw new Error("Missing measured rail choice");
+    const {columns1} = choice;
+    const rail = {kind: "sprite", type: "straight-rail", name: "tram"} as const;
+    await current.batch([{...rail, state: {direction: 8, columns1}}]);
+    await current.getLayers({...rail, state: {direction: 8, columns1: uniformColumns(1)}});
+    // @ts-expect-error Explicit columns and the legacy scalar cannot be mixed.
+    await current.batch([{...rail, state: {direction: 8, columns1, variation: 1}}]);
     await (await selected.snapshot({capped: true})).getInventory(["technology"]);
     const images = await current.batch([
       {kind: "icon", category: "item", name: "iron-plate"},

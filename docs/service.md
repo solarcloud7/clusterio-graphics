@@ -87,6 +87,24 @@ For example, save this as `atlas.json` and run `pnpm service declare atlas atlas
 
 Omit `selections` to apply the declaration everywhere. `required` and `optional` accept icon or sprite families, named assets, specific states, and original PNG paths. Membership comes from the effective prototypes. Add `capped: true` to an icon if the application reads it through the controller connection, so coverage checks the [limited size](graphics.md#icon-sizes). An empty required family produces a gap. Coverage can be ready before any transformations. With no declared needs the pack is `resolved` with `untested` coverage. `ready` requires a checked need and no required gaps. Optional gaps remain visible. A disconnect leaves declarations installed. `pnpm service undeclare atlas` explicitly removes one.
 
+## Ground rail evidence
+
+An authenticated `POST /v1/revisions/{revision}/rail-profile` is the explicit
+measurement request behind [snapshot.railProfile()](../packages/asset-library/README.md#ground-rail-bodies).
+No payload is required. Dashboard reads, coverage checks and explicit frame
+queries never run the probe. The first eligible request uses a private
+`--create` workspace with the same client, enabled mods and startup bytes as
+the definition run. Only a control script is added. The service verifies the
+build, edition, mod checksums and prototype checksum before retaining the
+observed entity positions under `rail-ids-v1` in the service directory.
+
+Concurrent callers share one run. A failed run produces measurement gaps and
+can be retried. A damaged evidence record also gives gaps. Restore a verified
+backup or move the affected revision's record aside with the service stopped
+before requesting a new measurement. The record is independent of the
+disposable prepared images. A layout gap concerns one heading. Keep the
+profile, frame table and art pinned to their revision across default changes.
+
 ## Retention and repair
 
 - `pnpm service remove default` withdraws only the named assignment. The old revision and sources remain available to pinned readers.

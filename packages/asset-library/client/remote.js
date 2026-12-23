@@ -8,9 +8,13 @@ import {segment, sha, transport} from "./transport.js";
 // The service contradicts the pinned selection or the request. This counts as the conflict it can report itself.
 const conflict = message => Object.assign(new Error(message), {status: 409});
 
-function isAnswer(row, revision, {kind, type, name, path}) {
+function isAnswer(row, revision, {kind, type, name, path, state}) {
   if (row?.revision !== revision || row.kind !== kind || !Array.isArray(row.gaps)
     || !Array.isArray(row.layers)) return false;
+  if (state?.columns1 && (!isDeepStrictEqual(row.state, state) || row.layers.length &&
+    (!Number.isInteger(row.bodyDirection) || row.bodyDirection % 2 || row.bodyDirection < 0 || row.bodyDirection > 14))) {
+    return false;
+  }
   if (kind === "original") return !row.image || row.image.original === path;
   // A missing prototype has no name to compare. It cannot have artwork either.
   if (row.name === undefined) return !row.image && !row.layers.length && row.gaps.length > 0;

@@ -61,7 +61,8 @@ export function frame(sprite, state, options) {
   const frames = sprite.frame_count ?? 1;
   const directions = sprite.direction_count ?? 1;
   const variations = sprite.variation_count ?? 1;
-  const variant = variations === 1 ? 0 : index(state.variation, variations, "variation");
+  const variant = options.column1 !== undefined ? index(options.column1 - 1, variations, "rail column")
+    : variations === 1 ? 0 : index(state.variation, variations, "variation");
   let rotation = options.rotation;
   if (rotation === undefined && directions !== 1) {
     const value = direction(state) * directions / 16;
@@ -104,8 +105,9 @@ function attachments(prototype, row, gap) {
 
 // Interpret the effective prototype, independent of any map, scene or atlas.
 // A caller may omit an alignment only when it cannot change the selected frame.
-export function spriteLayers(prototype, state, layer, gap) {
-  let count = 0, railRow;
+export function spriteLayers(prototype, state, layer, gap, type = prototype.type) {
+  let count = 0, railRow, bodyDirection;
+  if (state.columns1) check(prototype.pictures?.render_layers, "Unsupported rail picture set");
   function add(role, source, options = {}) {
     const layers = source?.layers ? Object.values(source.layers) : [source];
     check(layers.length && (count += layers.length) <= 256, "Invalid sprite layer count");
@@ -139,11 +141,12 @@ export function spriteLayers(prototype, state, layer, gap) {
     });
     railPiece("upper_rail_piece");
   } else if (prototype.pictures?.render_layers) {
-    const row = own(prototype.pictures, compass[direction(state)]);
-    check(row, "Unsupported rail direction");
-    railRow = row;
+    const pictures = prototype.pictures;
+    ({row: railRow, bodyDirection} = railPicture(pictures, type, direction(state)));
     for (const [name, render] of railway) {
-      if (row[name]) add(name, row[name], {renderLayer: prototype.pictures.render_layers[render]});
+      if (railRow[name]) add(name, railRow[name], {renderLayer: pictures.render_layers[render],
+        column1: state.columns1?.[name]});
+      else if (state.columns1) gap(name, undefined, "Missing rail sheet");
     }
   } else {
     let source = prototype.picture ?? prototype.animation ?? prototype.graphics_set?.animation;
@@ -153,8 +156,9 @@ export function spriteLayers(prototype, state, layer, gap) {
     }
     if (source) add("body", source);
   }
-  attachments(prototype, railRow, gap);
+  if (!state.columns1) attachments(prototype, railRow, gap);
   check(count, "Unsupported graphical definition");
+  return bodyDirection;
 }
 
 // A family with no state asks for coverage of the selectable states. Reduce
@@ -185,7 +189,7 @@ export function* coverageStates(prototype) {
     for (const direction of compass) {
       const row = prototype.pictures[direction];
       // Straight and half-diagonal rail sets contain empty direction slots.
-      // They declare no variation to check. Explicit requests still report a gap.
+      // A reverse alias adds no new source regions to check.
       if (!row || Object.keys(row).length === 0) continue;
       const count = Math.max(1, ...railway.flatMap(([key]) =>
         Object.values(row[key]?.layers ?? [row[key]]).map(layer => layer?.variation_count ?? 1)));

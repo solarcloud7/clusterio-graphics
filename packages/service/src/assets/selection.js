@@ -1,6 +1,7 @@
 import {artwork, layoutIcon, limits, texturePath} from "@solarcloud7/clusterio-asset-library/offline";
 import {check} from "../storage/store.js";
-import {coverageStates, spriteLayers} from "./sprites.js";
+import {groundTypes} from "../definitions/rail-ids.js";
+import {coverageStates, railway, spriteLayers} from "./sprites.js";
 
 const own = (object, key) => object && Object.hasOwn(object, key) ? object[key] : undefined;
 
@@ -32,6 +33,16 @@ export function validateQuery(query, family = false) {
   check(valid(query.name) || family && query.name === undefined, "Expected asset name");
   check(query.state === undefined || query.kind === "sprite" && query.state &&
     typeof query.state === "object" && !Array.isArray(query.state), "Invalid sprite state");
+  if (query.state && Object.hasOwn(query.state, "columns1")) {
+    const {direction, columns1} = query.state;
+    check(groundTypes.includes(query.type) && Object.keys(query.state).length === 2 &&
+      Number.isInteger(direction) && direction >= 0 && direction <= 14 && direction % 2 === 0 &&
+      columns1 && typeof columns1 === "object" && !Array.isArray(columns1) &&
+      Object.keys(columns1).length === railway.length && railway.every(([part]) =>
+        Object.hasOwn(columns1, part) && Number.isInteger(columns1[part]) && columns1[part] >= 1 && columns1[part] <= 8),
+    "Expected five one-based rail columns and an even direction without other sprite state");
+    return;
+  }
   for (const [field, value] of Object.entries(query.state ?? {})) {
     if (field === "direction") check(valid(value) || Number.isInteger(value) && value >= 0 && value < 16,
       "Invalid direction");
@@ -127,7 +138,7 @@ export function planAsset(pack, query, match) {
       plan.name = match.name;
       const cap = capped ? own(limits, match.category) : undefined;
       if (kind === "icon") plan.size = icons(pack, match, add, gap, cap);
-      else spriteLayers(match.prototype, state ?? {}, add, gap);
+      else plan.bodyDirection = spriteLayers(match.prototype, state ?? {}, add, gap, match.type);
     }
   } catch (error) { gap(kind, query.path, error.message); }
   return plan;

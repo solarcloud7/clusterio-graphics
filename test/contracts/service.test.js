@@ -5,7 +5,7 @@ import Ajv from "ajv";
 import {listen, openService} from "../../packages/service/src/index.js";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {groundColumns, profileGap} from "@solarcloud7/clusterio-asset-library/rails";
-import {track, tracks} from "../fixtures/rails.mjs";
+import {pieces, track, tracks} from "../fixtures/rails.mjs";
 import {item, scenario, settings, signal, strip} from "../fixtures/lifecycle.mjs";
 
 const schema = JSON.parse(await readFile(new URL("../../contracts/asset-service.v1.json", import.meta.url)));
@@ -145,4 +145,47 @@ test("rail profiles are explicit, revision pinned, measured once, and usable aft
   const saved = JSON.parse(JSON.stringify(one));
   assert.equal(groundColumns(saved, at).bodyDirection, 0);
   assert.deepEqual(groundColumns(saved, at).columns1, groundColumns(saved, {...at, direction: 0}).columns1);
+});
+
+test("explicit rail bodies use five one-based choices and never certify the whole family", async t => {
+  const f = await tracks(t);
+  const service = await openService(f.options);
+  const http = await listen(service, {readToken: "read"});
+  const client = AssetLibrary.connectService({url: http.url, token: "read"});
+  t.after(async () => { await client.close(); await http.close(); await service.close(); });
+  await service.importInstallation(f.registration);
+  await service.importMod(f.paint, [f.bytes]);
+  await service.select("default", {...f.spec, settings: settings(34)});
+  const snap = await client.principal().snapshot();
+  const columns1 = {stone_path_background: 2, stone_path: 1, ties: 2, backplates: 1, metals: 2};
+  const explicit = {...track, state: {direction: 8, columns1}};
+  valid("batch", [explicit]);
+  for (const invalid of [null, {}, {...columns1, extra: 1}, {...columns1, metals: 0},
+    {...columns1, metals: 9}, {...columns1, ties: 1.5}]) {
+    const query = {...track, state: {direction: 8, columns1: invalid}};
+    assert.equal(validate("batch")([query]), false);
+    await assert.rejects(service.batch(snap.revision, [query]), /column/i);
+  }
+  for (const state of [{direction: 8, columns1, variation: 1}, {columns1}, {columns1, direction: 3}]) {
+    const query = {...track, state};
+    assert.equal(validate("batch")([query]), false);
+    await assert.rejects(service.declare("invalid", {required: [query]}), /column/i);
+  }
+  await service.declare("body", {required: [explicit]});
+  assert.equal((await service.status("default")).ready, true);
+  await service.declare("whole", {required: [track]});
+  assert.equal((await service.status("default")).ready, false);
+  const queries = [explicit, {...track, state: {direction: 8, variation: 1}}, {...track, state: {direction: 4, columns1}}];
+  valid("results", JSON.parse(JSON.stringify(await service.batch(snap.revision, queries))));
+  const [body, scalar, invalid] = await snap.batch(queries);
+  assert.deepEqual(body.gaps, []);
+  assert.deepEqual(body.state, explicit.state);
+  assert.equal(body.bodyDirection, 0);
+  assert.deepEqual(body.layers.map(layer => layer.role), pieces);
+  assert.deepEqual(body.layers.map(layer => layer.region.left), [1, 0, 1, 0, 1]);
+  assert.deepEqual(scalar.layers.map(layer => layer.region.left), [1, 1, 1, 1, 1]);
+  assert.equal(scalar.gaps[0].role, "rail_endings");
+  assert.equal(invalid.gaps[0].role, "metals");
+  assert.equal(invalid.layers.length, 4);
+  assert.deepEqual(f.runs, []);
 });
