@@ -268,15 +268,21 @@ export function machinePicture(prototype, options = {}) {
     if (/^(wet_mining_)?graphics_set(_flipped)?$/.test(key)) exclude(key, "orientation");
     else if (key === "picture" && graphics === undefined) visit(value, key);
     else if (hasArt(value)) {
-      if (key === "energy_source" && value?.fluid_box) exclude(key + ".fluid_box", "connections");
-      else if (indirect.has(key)) exclude(key, indirect.get(key));
+      if (key === "energy_source" && value?.fluid_box) {
+        for (const [child, node] of Object.entries(value)) {
+          if (child === "fluid_box") exclude(key + "." + child, "connections");
+          else if (hasArt(node)) gap(key + "." + child, "unsupported-artwork");
+        }
+      } else if (indirect.has(key)) exclude(key, indirect.get(key));
       else gap(key, "unsupported-artwork");
     }
   }
   for (const [key, value] of Object.entries(set)) {
     if (handled.has(root + "." + key)) continue;
     if (outsideBody.has(key)) exclude(root + "." + key, outsideBody.get(key));
-    else if (!fields.has(key) && value && typeof value === "object") gap(root + "." + key, "unsupported-group");
+    else if (!fields.has(key) && value && (typeof value === "object" || hasArt(value))) {
+      gap(root + "." + key, "unsupported-group");
+    }
   }
   if (!layers.length && !gaps.length) gap(root, "missing-body");
   return result();

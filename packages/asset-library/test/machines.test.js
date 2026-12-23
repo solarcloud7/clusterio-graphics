@@ -69,6 +69,14 @@ test("an unsupported direct field is visible even without a graphics set", () =>
   assert.ok(machinePicture({unknown: sprite("other")}).gaps.some(g => g.path === "unknown"));
 });
 
+test("exempting pipes cannot hide other source art and a new texture field is explicit", () => {
+  const prototype = {...machine({animation: sprite("body"), unusual: "other.png"}),
+    energy_source: {fluid_box: {pipe_covers: sprite("cover")}, panel: sprite("panel")}};
+  const result = machinePicture(prototype);
+  assert.deepEqual(result.excluded, [{path: "energy_source.fluid_box", reason: "connections"}]);
+  assert.deepEqual(result.gaps.map(g => g.path).sort(), ["energy_source.panel", "graphics_set.unusual"]);
+});
+
 test("flipped artwork is explicitly selected and never invented by reversing a regular sprite", () => {
   const prototype = {...machine({animation: sprite("regular")}),
     graphics_set_flipped: {animation: {west: sprite("reverse", {shift: [-1, 0]})}}};

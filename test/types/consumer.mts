@@ -140,7 +140,7 @@ export async function signal(prototype: Record<string, unknown>) {
 
 import {machinePicture, type MachineOptions} from "@solarcloud7/clusterio-asset-library/machines";
 
-export function machine(prototype: Record<string, unknown>, options: MachineOptions) {
+export function machine(prototype: Record<string, unknown>, options: MachineOptions = {flipped: false, enabledVisuals: []}) {
   const {layers, gaps, bounds} = machinePicture(prototype, options);
   if (!bounds || gaps.length) return gaps;
   return layers.map(({filename, rect, x, y}) => ({filename, rect, x: x + bounds.anchorX, y: y + bounds.anchorY}));

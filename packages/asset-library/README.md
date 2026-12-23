@@ -57,8 +57,9 @@ Original textures keep their full frame layout. Request dimensions or PNG bytes 
 
 ## Machine bodies offline
 
-`@solarcloud7/clusterio-asset-library/machines` is a standalone ES module for
-Node and browsers. Pass a resolved machine prototype from the same pack as
+`@solarcloud7/clusterio-asset-library/machines` works offline in Node and
+browsers. Serve the whole `machines/` directory together when using static
+ES modules. Pass a resolved machine prototype from the same pack as
 your textures. Selection reads no files, decodes no images and uses no entity
 names. It returns a drawing plan for one pose.
 
@@ -79,14 +80,18 @@ if (picture.bounds) {
 
 - `direction` is 0, 4, 8 or 12, starting at north. Four-way animations can
   reuse north. A direction-specific working visual only applies on its side.
+  Set `flipped: true` to select `graphics_set_flipped` or, with `wet: true`,
+  `wet_mining_graphics_set_flipped`. An absent set returns a gap.
 - The selector reads structure, picture, base visualisation, base animation
   and matching `always_draw` parts. A standalone top-level picture works
   without a graphics set. `state` defaults to the first declared visual state.
   `active: true` switches the base from idle to active where available and
   respects `always_draw_idle_animation`. The caller chooses both inputs.
+  Pass `enabledVisuals` as an array of visual names to include optional
+  `enabled_by_name` parts. These come from the pack's working visuals.
 - `frame` defaults to zero and stops at each layer's last sequence entry or
   cell. Authored sequence values start at one. The returned frame is zero-based
-  across sheets and `rect` is local to the selected file. The caller controls
+  across sheets or stripes and `rect` is local to the selected file. The caller controls
   timing. Drills use a stopped `waypoint` (zero by default). Set `wet: true`
   to request the wet graphics set explicitly.
 - `shift` combines authored positions in tiles. Output coordinates already
@@ -98,10 +103,19 @@ if (picture.bounds) {
   activity and connectivity, orders the draws and composites the crops.
   Shadows are opt-in with `includeShadows: true`.
 
+The selector also reads lab and generator animations, boiler patches,
+reactor bases, empty beacon sockets, directional fusion generators, pump
+glass, thruster backing, collector underbodies and parked silo assemblies.
+It honours explicit generator directions before reusing the opposite view
+on two-direction generators. Silo launch and delivery parts stay parked
+at frame zero. Tower bases remain usable with an explicit crane geometry
+gap. The application determines visibility of lower collector art at the
+platform edge and supplies occupied modules and moving machinery.
+
 `excluded` identifies parts outside the selected pose, such as lights,
 reflections, ground effects and transition-only visuals. Pipe covers and
 connections are outside the body. `gaps` identifies unsupported or malformed
-parts, including stripes, rotated sheets and unsupported effects. Usable
+parts, including unknown prototype art, unsupported rotations and effects. Usable
 siblings remain available. Bounds are null when no layer was selected.
 There is no icon fallback. Validate the crops against the actual sheets when
 loading the images.
