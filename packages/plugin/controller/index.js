@@ -37,6 +37,8 @@ export default async function setupController({controller, plugin, logger}, {
   const changes = new Set(), publications = new Set();
   // Coverage describes the publication. The job's state describes synchronization.
   let coverage = "";
+  // Sources absent from the current publication.
+  let absent = [];
   let current, publication, session, endpoint, timer, stopped = false;
   const clearArtwork = attachArtwork(controller, () => stopped ? undefined : session);
 
@@ -53,6 +55,7 @@ export default async function setupController({controller, plugin, logger}, {
     const previous = publication;
     publication = undefined;
     coverage = "";
+    absent = [];
     if (previous) notify(changes, previous.packId);
   }
 
@@ -92,7 +95,12 @@ export default async function setupController({controller, plugin, logger}, {
       (result.gaps?.length ? result.gaps.length + " coverage gaps" : "");
     if (!result.revision) return revoke();
     coverage = result.phase;
-    if (publication?.fingerprint === result.generation && publication.revision === result.revision) return;
+    const missing = (result.missing ?? []).map(source => JSON.stringify(source));
+    const restored = absent.some(source => !missing.includes(source));
+    absent = missing;
+    // A repair can bring artwork back under the same revision. A new publication makes consumers read it again.
+    // New damage keeps the publication, so whatever is still readable stays approved.
+    if (!restored && publication?.fingerprint === result.generation && publication.revision === result.revision) return;
     publication = Object.freeze({packId: job.packId, revision: result.revision, fingerprint: result.generation});
     notify(changes, job.packId);
     notify(publications, publication);

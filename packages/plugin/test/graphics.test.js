@@ -225,7 +225,9 @@ test("a damaged original identifies its source pin and only that archive is acqu
   const before = f.service.stats();
   await f.command({action: "rebuild", packId: 1});
   await f.wait(1, "ready");
-  assert.equal(f.provider.catalog(1), previous);
+  // Consumers may have read a shorter inventory before this controller noticed the damage.
+  assert.deepEqual(f.provider.catalog(1), previous);
+  assert.notEqual(f.provider.catalog(1), previous);
   assert.equal(f.service.stats().storage.stored, before.storage.stored + 1);
   assert.equal(f.service.stats().acquisition.archives, 2);
   assert.equal(f.service.stats().definitions.runs, 1);
@@ -253,6 +255,69 @@ test("unavailable repair input leaves other icons and the partial selection avai
   assert.equal(await snapshot.getIcon(item), undefined);
   const copper = await snapshot.getIcon({...item, name: "copper-plate"});
   assert.equal((await copper.toRGBA())[0], 33);
+});
+
+test("a repair under the same revision replaces the publication once so consumers read the restored icons", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  await f.service.declare("chat", {required: [item]});
+  const pack = f.connection.principal();
+  const names = async snapshot => (await snapshot.getInventory(["item"])).map(icon => icon.name).sort();
+  const before = await pack.snapshot();
+  const complete = await names(before);
+  const id = sha(image([77]));
+  const damage = () => rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  const {files} = f.controller.modStore, saved = new Map(files);
+  const changed = t.mock.fn(), published = t.mock.fn();
+  t.after(f.provider.onCatalogChanged(changed));
+  t.after(f.provider.onCatalogPublished(published));
+
+  // The archive is missing from the controller store and comes back later.
+  await damage();
+  files.clear();
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1, "incomplete");
+  const partial = await pack.snapshot();
+  const {revision, fingerprint} = f.provider.catalog(1);
+  assert.ok((await names(partial)).length < complete.length);
+  // New damage and a repeated failure keep the snapshot. Nothing came back.
+  await f.command({action: "rebuild", packId: 1});
+  await t.waitFor(() => assert.equal(f.warnings.filter(text => /unavailable/.test(text)).length, 2));
+  assert.equal(partial.identity, before.identity);
+  assert.equal(changed.mock.callCount(), 0);
+  for (const [name, mod] of saved) files.set(name, mod);
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1, "ready");
+  assert.equal(f.provider.catalog(1).revision, revision);
+  assert.equal(f.provider.catalog(1).fingerprint, fingerprint);
+  assert.throws(partial.assertCurrent, /Stale/);
+  const repaired = await pack.snapshot();
+  assert.notEqual(repaired.identity, partial.identity);
+  assert.deepEqual(await names(repaired), complete);
+  assert.equal(changed.mock.callCount(), 1);
+  assert.equal(published.mock.callCount(), 1);
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1, "ready");
+  repaired.assertCurrent();
+  assert.equal(changed.mock.callCount(), 1);
+
+  // A consumer reads the inventory while a slow upload is still repairing it.
+  await damage();
+  const {fetch} = globalThis, gate = Promise.withResolvers();
+  const slow = t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (options?.method === "PUT") await gate.promise;
+    return fetch(url, options);
+  });
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1, "incomplete");
+  const during = await pack.snapshot();
+  assert.ok((await names(during)).length < complete.length);
+  gate.resolve();
+  await f.wait(1, "ready");
+  slow.mock.restore();
+  assert.throws(during.assertCurrent, /Stale/);
+  assert.deepEqual(await names(await pack.snapshot()), complete);
+  assert.equal(changed.mock.callCount(), 2);
 });
 
 test("a late completion cannot undo a newer controller default or publish stale pixels", async t => {
