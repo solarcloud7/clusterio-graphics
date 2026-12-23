@@ -17,19 +17,21 @@ function Checks({title, rows}) {
   </section>;
 }
 
-function Evidence({read}) {
-  const {state, summary, service, browser} = assess(read);
+function Evidence({read, evidence: {state, summary, service, browser}}) {
   return <section className="al-evidence" data-state={state} aria-label="Evidence for the latest read">
     <div className="al-verdict" role="status">
       <strong><span aria-hidden="true">{marks[state]}</span> {stateNames[state]}</strong>
       <span>{summary}</span>
       {read.at && <time dateTime={read.at.toISOString()}>Read {read.attempt} at {read.at.toLocaleTimeString()}</time>}
     </div>
-    <div className="al-groups">
-      <Checks title="Service work for this read" rows={service}/>
-      <Checks title="Delivery to this page" rows={browser}/>
-    </div>
-    <p>Your browser decodes the PNG to display it. That isn't service work and isn't counted here.</p>
+    <details>
+      <summary>How this read was checked</summary>
+      <div className="al-groups">
+        <Checks title="Service work for this read" rows={service}/>
+        <Checks title="Delivery to this page" rows={browser}/>
+      </div>
+      <p>Your browser decodes the PNG to display it. That isn't service work and isn't counted here.</p>
+    </details>
   </section>;
 }
 
@@ -64,18 +66,20 @@ function Stage({read, actual, onDisplay}) {
 export function ArtworkViewer({read, source, onFetch, onDisplay, onBack}) {
   const [view, setView] = useState("Fit");
   const {file, status} = read;
+  const evidence = assess(read);
   const slash = file.path.lastIndexOf("/") + 1;
   return <article className="al-viewer" aria-label="Selected artwork">
     <Button className="al-back" onClick={onBack}>Back to files</Button>
     <header>
       <h3>{file.path.slice(slash)}</h3>
+      <span className="al-state" data-state={evidence.state}>
+        <span aria-hidden="true">{marks[evidence.state]}</span> {stateNames[evidence.state]}</span>
       <Segmented options={["Fit", "Actual size"]} value={view} onChange={setView} aria-label="Image size"/>
       <Button type="primary" onClick={onFetch} disabled={status === "unsupported"}
         loading={status === "reading"} aria-label="Fetch again" aria-busy={status === "reading"}>
         Fetch again
       </Button>
     </header>
-    <Evidence read={read}/>
     <div className="al-stage" tabIndex={0} role="region" aria-label="Image preview">
       <Stage read={read} actual={view === "Actual size"} onDisplay={onDisplay}/>
     </div>
@@ -88,5 +92,6 @@ export function ArtworkViewer({read, source, onFetch, onDisplay, onBack}) {
       <div><dt>Source</dt><dd>{source.name} {source.version}</dd></div>
       <div><dt>Source digest</dt><dd><Text copyable code data-fact="source">{source.id}</Text></dd></div>
     </dl>
+    <Evidence read={read} evidence={evidence}/>
   </article>;
 }

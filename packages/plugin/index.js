@@ -29,6 +29,17 @@ const path = Type.String({minLength: 1, maxLength: 8192});
 const object = fields => Type.Object(fields, {additionalProperties: false});
 const entry = {path, sha256: digest, size: count};
 const nullable = Type.Union([dimension, Type.Null()]);
+const choice = (...values) => Type.Union(values.map(value => Type.Literal(value)));
+const text = Type.String();
+
+// The categories with a size limit in the shared library. Their icons are small enough to send as they are.
+export const itemCategories = ["item", "fluid", "recipe", "virtual-signal", "entity", "quality", "asteroid-chunk",
+  "technology", "achievement", "space-location"];
+export const pictureBatch = 8;
+const category = choice(...itemCategories);
+const identifier = Type.String({minLength: 1, maxLength: 512});
+const snapshot = Type.String({minLength: 1, maxLength: 36});
+const pixels = Type.Integer({minimum: 1, maximum: 128});
 
 export class ArtworkRequest {
   static type = "request";
@@ -43,23 +54,32 @@ export class ArtworkRequest {
     object({action: Type.Literal("open"), id: digest,
       file: object({...entry, width: dimension, height: dimension})}),
     object({action: Type.Literal("next"), transfer: Type.String({maxLength: 36}), offset: count}),
+    object({action: Type.Literal("items"), search: Type.String({maxLength: 256}), category: Type.Optional(category),
+      offset: count, limit: Type.Integer({minimum: 1, maximum: 200}), snapshot: Type.Optional(snapshot)}),
+    object({action: Type.Literal("pictures"), snapshot,
+      items: Type.Array(object({type: identifier, name: identifier}), {minItems: 1, maxItems: pictureBatch})}),
   ]);
   static Response = response(Type.Union([
-    object({error: Type.String()}),
+    object({error: text, state: Type.Optional(choice("unconfigured", "no_pack", "resolving", "changed"))}),
     object({sources: Type.Array(object({id: digest, kind: Type.Union([Type.Literal("mod"), Type.Literal("installation")]),
       name: Type.String(), version: Type.String(), count}))}),
     object({id: digest, offset: count, total: count,
       files: Type.Array(object({...entry, width: nullable, height: nullable}))}),
     object({part: Type.String(), offset: count, transfer: Type.Optional(Type.String()),
       work: Type.Optional(object({reads: count, definitionRuns: count, decodes: count, transforms: count}))}),
+    object({snapshot, pack: object({name: text, revision: digest}), offset: count, total: count,
+      categories: Type.Array(object({name: category, count})),
+      items: Type.Array(object({category, type: identifier, name: identifier, available: Type.Boolean()}), {maxItems: 200})}),
+    object({pictures: Type.Array(Type.Union([
+      object({type: identifier, name: identifier, width: pixels, height: pixels, png: text}),
+      object({type: identifier, name: identifier, state: choice("missing", "failed")}),
+    ]), {maxItems: pictureBatch})}),
   ]));
   static fromJSON(data) { return new ArtworkRequest(data); }
   constructor(data) { Object.assign(this, data); }
 }
 
-const choice = (...values) => Type.Union(values.map(value => Type.Literal(value)));
 const maybe = schema => Type.Union([schema, Type.Null()]);
-const text = Type.String();
 const build = Type.Union([Type.Integer({minimum: 1}), Type.Literal("unknown")]);
 const component = object({name: text, version: text});
 const coverage = object({
@@ -115,7 +135,7 @@ export const plugin = {
     description: "See registered clients, selected pack and declared application coverage.", grantByDefault: false,
   }, {
     name: ArtworkRequest.permission, title: "Browse original artwork",
-    description: "View retained PNGs from every imported installation and mod.", grantByDefault: false,
+    description: "View the selected pack's icons and retained PNGs from every imported installation and mod.", grantByDefault: false,
   }],
   messages: [GraphicsCommand, ArtworkRequest, LibraryStatusRequest],
 };

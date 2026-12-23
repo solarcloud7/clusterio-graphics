@@ -1,7 +1,8 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {Alert, Button, Empty, Input, Select, Spin, theme} from "antd";
+import {Alert, Button, Empty, Input, Select, Spin, Tabs, theme} from "antd";
 import {PageHeader, PageLayout} from "@clusterio/web_ui";
 import {ArtworkViewer} from "./artwork-viewer.jsx";
+import {Items} from "./items.jsx";
 import {LibraryStatus} from "./library-status.jsx";
 import {count, plural} from "./format.js";
 import css from "./artwork-browser.css?inline";
@@ -210,6 +211,17 @@ export function ArtworkBrowser({client, statusClient}) {
   const [{sources, revision, loading, error}, refresh] = useSources(client);
   const [chosen, setChosen] = useState();
   const [refreshes, setRefreshes] = useState(0);
+  const [view, setView] = useState("items");
+  // Start with the files when there is no pack to show. Afterwards only the viewer switches.
+  const settled = useRef(false);
+  const start = useCallback(state => {
+    if (!settled.current && ["no_pack", "unconfigured"].includes(state)) setView("files");
+    settled.current = true;
+  }, []);
+  function choose(next) {
+    settled.current = true;
+    setView(next);
+  }
   const source = sources?.find(({id}) => id === chosen) ?? sources?.[0];
   const colors = {
     "--al-border": token.colorBorderSecondary, "--al-text": token.colorText, "--al-muted": token.colorTextSecondary,
@@ -217,20 +229,26 @@ export function ArtworkBrowser({client, statusClient}) {
     "--al-surface": token.colorFillQuaternary, "--al-passed": token.colorSuccess, "--al-failed": token.colorError,
     "--al-untested": token.colorWarning,
   };
+  const files = <>
+    {error && <Alert type="error" showIcon message="Couldn't load sources" description={<>
+      Reason: {error}{sources && <><br/>The files below are from the last successful refresh.</>}</>}/>}
+    {!sources && loading && <Spin/>}
+    {sources?.length === 0 && <Empty description={<>No artwork has been imported yet.<br/>
+      Import a mod or installation into the Asset Library service, then refresh.</>}/>}
+    {source && <SourceBrowser key={source.id} client={client} sources={sources} revision={revision}
+      source={source} onSource={setChosen}/>}
+  </>;
   return <PageLayout nav={[{name: "Asset Library"}]}>
     <style>{css}</style>
     <div className="al-page" style={colors}>
-      <PageHeader title="Asset Library" subTitle="Original artwork"
+      <PageHeader title="Asset Library" subTitle="Items and original files"
         // Ant Design can leave its hidden loading icon behind, so name the button here.
         extra={<Button onClick={() => { refresh(); setRefreshes(value => value + 1); }} loading={loading} aria-label="Refresh" aria-busy={loading}>Refresh</Button>}/>
       {statusClient && <LibraryStatus client={statusClient} refreshes={refreshes}/>}
-      {error && <Alert type="error" showIcon message="Couldn't load sources" description={<>
-        Reason: {error}{sources && <><br/>The files below are from the last successful refresh.</>}</>}/>}
-      {!sources && loading && <Spin/>}
-      {sources?.length === 0 && <Empty description={<>No artwork has been imported yet.<br/>
-        Import a mod or installation into the Asset Library service, then refresh.</>}/>}
-      {source && <SourceBrowser key={source.id} client={client} sources={sources} revision={revision}
-        source={source} onSource={setChosen}/>}
+      <Tabs activeKey={view} onChange={choose} items={[
+        {key: "items", label: "Items", children: <Items client={client} refreshes={refreshes} colors={colors} onFirst={start}/>},
+        {key: "files", label: "Files", children: files},
+      ]}/>
     </div>
   </PageLayout>;
 }

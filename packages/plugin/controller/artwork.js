@@ -6,7 +6,7 @@ import {ArtworkRequest} from "../index.js";
 const chunk = 384 * 1024;
 const maxBytes = 128 * 1024 ** 2;
 
-export function attachArtwork(controller, current) {
+export function attachArtwork(controller, current, items) {
   const transfers = new Map();
   let pending = 0;
 
@@ -30,10 +30,13 @@ export function attachArtwork(controller, current) {
     return {offset, part, transfer: key};
   }
 
+  const replaced = () => ({state: "changed", error: "Asset Library connection changed. Refresh sources."});
+
   controller.handle(ArtworkRequest, async (request, src) => {
     const client = current();
-    if (!client) return {error: "Configure the Asset Library URL and controller token."};
+    if (!client) return {state: "unconfigured", error: "Configure the Asset Library URL and controller token."};
     const {action, id, file, transfer, offset} = request;
+    const listing = action === "items" || action === "pictures";
     try {
       let result;
       if (action === "next") {
@@ -42,6 +45,7 @@ export function attachArtwork(controller, current) {
         return send(transfer, state);
       }
       if (action === "sources") result = {sources: await client.listSources()};
+      else if (listing) result = await items.handle(request, src);
       else if (action === "list") result = await client.listArtwork(id, request);
       else {
         let occupied = pending;
@@ -53,18 +57,19 @@ export function attachArtwork(controller, current) {
         let original;
         try { original = await client.getSourceOriginal(id, file); }
         finally { pending -= file.size; }
-        if (client !== current()) return {error: "Asset Library connection changed. Refresh sources."};
+        if (client !== current()) return replaced();
         result = send(randomUUID(), {owner: src.id, offset: 0, bytes: original.bytes});
         if (original.work) result.work = original.work;
       }
-      return client === current() ? result : {error: "Asset Library connection changed. Refresh sources."};
+      return client === current() ? result : replaced();
     } catch (error) {
-      if (client !== current()) return {error: "Asset Library connection changed. Refresh sources."};
+      if (client !== current()) return replaced();
       if (error.status === 401 || error.status === 403) return {error: "Service denied access to retained artwork."};
       if (error.name === "TimeoutError") return {error: "The Asset Library timed out. Try again shortly."};
       if (error instanceof TypeError && error.cause) {
         return {error: "The controller could not reach the Asset Library. Check the service and its configured URL."};
       }
+      if (listing) return {error: "The library couldn't read this pack's items. Try again shortly."};
       return {error: error.message.slice(0, 300)};
     }
   });

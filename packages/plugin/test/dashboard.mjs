@@ -11,7 +11,7 @@ import {chromium} from "playwright";
 import {PNG} from "pngjs";
 import {archive, installation, mod} from "../../../test/fixtures/installation.mjs";
 import {ArtworkRequest} from "../index.js";
-import {artworkFixture} from "./artwork-fixture.mjs";
+import {artworkFixture, packFixture} from "./artwork-fixture.mjs";
 import {buildSite, local, serve} from "./dashboard-site.mjs";
 
 // Distinct opaque and transparent areas make cropping or scaling visible.
@@ -29,23 +29,43 @@ async function importMod(service, info, extra) {
   return service.importMod({...info, sha1: hash("sha1", bytes)}, [bytes]);
 }
 
-test("browse retained originals in Clusterio with evidence for every read", {timeout: 60_000}, async t => {
-  const {control, service, http, directory, fields, hooks} = await artworkFixture(t);
+// Clusterio's page shell with the built plugin. Tests expose controllerSend before they visit a page.
+async function openBrowser(t, failure = "failure") {
   const output = await mkdtemp(join(tmpdir(), "dashboard-test-"));
   t.after(() => rm(output, {recursive: true, force: true, maxRetries: 4}));
   await mkdir(local, {recursive: true});
-  await rm(join(local, "failure.png"), {force: true});
+  await rm(join(local, failure + ".png"), {force: true});
   const launching = chromium.launch();
   t.after(async () => (await launching).close());
   const [site, browser] = await Promise.all([buildSite(output), launching]);
   const url = await serve(t, site);
   const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
   page.setDefaultTimeout(5_000);
-
-  const problems = [], origins = new Set(), requests = [], asked = new Set();
+  const problems = [], origins = new Set();
   page.on("pageerror", error => problems.push(error.stack));
   page.on("console", message => { if (message.type() === "error") problems.push(message.text()); });
   page.on("request", request => { if (/^http/.test(request.url())) origins.add(new URL(request.url()).origin); });
+  const screenshot = name => page.screenshot({path: join(local, name + ".png"), fullPage: true});
+
+  // Every step continues from the page the last one left, so stop at a failure.
+  let failed = false;
+  const step = (name, run) => t.test(name, async context => {
+    if (failed) return context.skip("An earlier step failed");
+    try { await run(); }
+    catch (error) {
+      failed = true;
+      await screenshot(failure).catch(() => {});
+      if (problems.length) context.diagnostic(problems.join("\n").slice(0, 2000));
+      throw error;
+    }
+  });
+  return {page, url, problems, origins, screenshot, step};
+}
+
+test("browse retained originals in Clusterio with evidence for every read", {timeout: 60_000}, async t => {
+  const {control, service, http, directory, fields, hooks} = await artworkFixture(t);
+  const {page, url, problems, origins, screenshot, step} = await openBrowser(t);
+  const requests = [], asked = new Set();
   const direct = data => control.send(new ArtworkRequest(data));
   let bridge = direct;
   await page.exposeFunction("controllerSend", (data, permission) => {
@@ -80,7 +100,13 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
     assert.ok(Math.abs(width / height - ratio) < 0.01, "Fit changed the proportions");
     assert.ok(width > room[0] * 0.9 || height > room[1] * 0.9, "Fit leaves the preview mostly empty: " + width + " × " + height);
   };
-  const screenshot = name => page.screenshot({path: join(local, name + ".png"), fullPage: true});
+  // The details stay closed for every verdict. The verdict itself is always in view, next to the name as well.
+  const closed = async (label, state) => {
+    assert.equal(await evidence.locator("details").evaluate(details => details.open), false);
+    assert.equal(await evidence.locator(".al-groups").isVisible(), false);
+    assert.ok(await evidence.getByRole("status").getByText(label, {exact: true}).isVisible());
+    assert.equal(await page.locator(`.al-viewer header [data-state="${state}"]`).innerText(), label);
+  };
   const connect = async value => {
     fields["graphics.service_url"] = value;
     await hooks.controllerConfigFieldChanged.invoke("graphics.service_url");
@@ -89,19 +115,6 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
     integrity: "passed Yes", recheck: "passed Yes", display: "passed Yes"};
   const sheetBytes = sheet(1024, 512), sha256 = hash("sha256", sheetBytes);
   const object = join(directory, "objects", sha256.slice(0, 2), sha256);
-
-  // Every step continues from the page the last one left, so stop at a failure.
-  let failed = false;
-  const step = (name, run) => t.test(name, async context => {
-    if (failed) return context.skip("An earlier step failed");
-    try { await run(); }
-    catch (error) {
-      failed = true;
-      await screenshot("failure").catch(() => {});
-      if (problems.length) context.diagnostic(problems.join("\n").slice(0, 2000));
-      throw error;
-    }
-  });
 
   await step("the sidebar entry follows the browse permission", async () => {
     await page.goto(url + "/?permissions=");
@@ -143,7 +156,7 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
     await files.getByRole("button", {name: "Show more"}).click();
     assert.equal(await files.getByRole("button", {name: /^tile-/}).count(), 400);
     assert.equal(http.stats.downloads, 0);
-    assert.ok(requests.every(({action}) => action === "sources" || action === "list"));
+    assert.ok(requests.every(({action}) => ["sources", "list", "items"].includes(action)));
   });
 
   await step("an original passes with one source read and no pack or processing", async () => {
@@ -159,7 +172,15 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
     const shown = await image.evaluate(async img => [...new Uint8Array(await (await fetch(img.src)).arrayBuffer())]);
     assert.ok(Buffer.from(shown).equals(sheetBytes), "The displayed bytes differ from the imported file");
     assert.deepEqual([http.stats.downloads, service.stats().storage.sourceReads, service.list()], [1, 1, []]);
+    await closed("✓ Passed", "passed");
+    const tops = await page.evaluate(() => [".al-stage", ".al-facts", ".al-evidence"]
+      .map(name => document.querySelector(".al-viewer " + name).getBoundingClientRect().top));
+    assert.deepEqual(tops, tops.toSorted((a, b) => a - b), "The picture isn't first");
     await screenshot("passed");
+    await evidence.getByText("How this read was checked").press("Enter");
+    await evidence.getByText("Source reads").waitFor();
+    await screenshot("passed-details");
+    await evidence.getByText("How this read was checked").press("Enter");
     t.diagnostic("Original: " + JSON.stringify(await checks()));
   });
 
@@ -194,12 +215,15 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
     await verdict("untested", 3);
     assert.deepEqual(await checks(), {...clean, reads: "untested –", definitionRuns: "untested –", decodes: "untested –",
       transforms: "untested –"});
+    await closed("– Untested", "untested");
     await screenshot("untested");
     bridge = report(reply => { reply.work = {...reply.work, decodes: 2}; });
     await again.click();
     await verdict("failed", 4);
     assert.deepEqual(await checks(), {...clean, decodes: "failed 2"});
     assert.ok(await image.isVisible());
+    await closed("✕ Failed", "failed");
+    await screenshot("failed");
     await evidence.getByText("Decodes: 2 (expected 0).").waitFor();
     bridge = report(reply => { reply.part = Buffer.alloc(Buffer.from(reply.part, "base64").length).toString("base64"); });
     await again.click();
@@ -312,7 +336,8 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
     await files.getByText("1 match", {exact: true}).waitFor();
     await open("signal-sheet.png");
     await verdict("passed", 1);
-    await page.waitForFunction(() => document.querySelector(".al-evidence").getBoundingClientRect().top < innerHeight / 2);
+    await page.waitForFunction(() => document.querySelector(".al-stage").getBoundingClientRect().top < innerHeight / 2);
+    await closed("✓ Passed", "passed");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(overflow <= 0, "The page is " + overflow + " px too wide");
     await page.screenshot({path: join(local, "narrow-viewport.png")});
@@ -355,5 +380,255 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
     assert.deepEqual([...asked], [ArtworkRequest.permission], "A viewer who can only browse asked for the library status");
     assert.deepEqual(problems, []);
     assert.deepEqual(service.list(), []);
+  });
+});
+
+test("find the pack's items by name and picture", {timeout: 60_000}, async t => {
+  let gate = Promise.resolve();
+  const parts = Array.from({length: 400}, (_, i) => "part-" + String(i).padStart(3, "0"));
+  const f = await packFixture(t, {absent: ["holey"], hold: () => gate, items: {
+    item: {item: ["iron-plate", "copper-plate", "iron_gear_wheel", "holey", ...parts]},
+    fluid: {fluid: ["molten-iron", "water"]}, recipe: {recipe: ["iron-plate"]}}});
+  await f.available();
+  const {page, url, problems, origins, screenshot, step} = await openBrowser(t, "items-failure");
+  const requests = [], replies = [];
+  const direct = data => f.control.send(new ArtworkRequest(data));
+  let bridge = direct;
+  await page.exposeFunction("controllerSend", async data => {
+    requests.push(data);
+    const reply = await bridge(data);
+    replies.push(reply);
+    return reply;
+  });
+  const items = page.getByRole("region", {name: "Items"});
+  const tile = name => items.getByRole("button", {name, exact: true});
+  const tiles = items.locator(".al-tile");
+  const search = page.getByLabel("Search by name");
+  const dialog = page.getByRole("dialog");
+  const refresh = page.getByRole("button", {name: "Refresh", exact: true});
+  const fact = name => dialog.locator(`[data-fact="${name}"]`).innerText();
+  const summary = text => items.getByRole("status").getByText(text, {exact: true}).waitFor();
+  const wide = () => tiles.locator("img").evaluateAll(images => images.filter(({naturalWidth}) => naturalWidth === 64).length);
+  // The dialog grows into place and takes the focus at the end.
+  const opened = () => page.waitForFunction(() => document.querySelector("[role=dialog]")?.contains(document.activeElement));
+  const close = async () => {
+    await opened();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state: "detached"});
+  };
+  const asked = action => requests.filter(request => request.action === action);
+
+  await step("items are the first view and only pictures near the visible area load", async () => {
+    await page.goto(url + "/asset-library");
+    await summary("407 in Test pack 1");
+    assert.equal(await page.getByRole("tab", {selected: true}).innerText(), "Items");
+    assert.equal(await tiles.count(), 120);
+    await page.waitForFunction(() => {
+      const visible = [...document.querySelectorAll(".al-tile")].filter(tile => tile.getBoundingClientRect().top < innerHeight);
+      return visible.length > 20 && visible.every(tile => tile.querySelector("img")?.naturalWidth === 64 || /No picture/.test(tile.innerText));
+    });
+    await screenshot("items");
+    // A smaller window has rows far below it.
+    await page.setViewportSize({width: 700, height: 500});
+    await page.reload();
+    await summary("407 in Test pack 1");
+    await page.waitForFunction(() => document.querySelectorAll(".al-tile img").length > 10);
+    await page.waitForTimeout(300);
+    const loaded = await wide();
+    assert.ok(loaded < 100, loaded + " pictures were loaded");
+    await tiles.last().scrollIntoViewIfNeeded();
+    await tiles.last().locator("img").waitFor();
+    await page.setViewportSize({width: 1440, height: 1000});
+    assert.ok(asked("pictures").every(({items}) => items.length <= 8));
+    assert.equal(asked("list").length, 0);
+    await items.getByRole("button", {name: "Show more"}).click();
+    await page.waitForFunction(() => document.querySelectorAll(".al-tile").length === 240);
+  });
+
+  await step("typing iron plate finds iron-plate, and a category narrows the list", async () => {
+    for (const text of ["iron plate", "IRON_PLATE", "plate iron"]) {
+      await search.fill(text);
+      await summary("2 matches in Test pack 1");
+      await tile("iron-plate Item").locator("img").waitFor();
+      await tile("iron-plate Recipe").waitFor();
+    }
+    await screenshot("items-search");
+    await page.locator(".ant-select[aria-label=Category]").click();
+    await page.getByTitle("Recipes (1)").click();
+    await summary("1 match in Test pack 1");
+    await search.fill("no such thing");
+    await items.getByText("No recipes match “no such thing”.").waitFor();
+    await screenshot("items-none");
+    await page.locator(".ant-select[aria-label=Category]").click();
+    await page.getByTitle("All", {exact: true}).click();
+    await search.fill("iron plate");
+    await summary("2 matches in Test pack 1");
+  });
+
+  await step("opening an item with the keyboard shows it larger, and closing returns to its tile", async () => {
+    await tile("iron-plate Item").press("Enter");
+    const image = dialog.getByRole("img", {name: "iron-plate icon"});
+    await image.waitFor();
+    assert.deepEqual([await fact("name"), await fact("category"), await fact("icon-size"), await fact("pack"), await fact("revision")],
+      ["iron-plate", "Item", "64 × 64 px", "Test pack 1", f.provider.catalog(1).revision]);
+    await opened();
+    assert.ok((await image.boundingBox()).height > 180);
+    await screenshot("item");
+    await close();
+    assert.ok(await tile("iron-plate Item").evaluate(button => button === document.activeElement));
+  });
+
+  await step("an item without a picture says so", async () => {
+    await search.fill("holey");
+    await tile("No picture holey Item").click();
+    await dialog.getByText("This pack has no picture for this item.").waitFor();
+    assert.equal(await fact("icon-size"), "Unknown");
+    await screenshot("item-missing");
+    await close();
+  });
+
+  await step("late replies cannot replace the latest search or item", async () => {
+    const held = [];
+    const hold = (matches, change = data => data) => {
+      bridge = async data => {
+        if (matches(data)) await new Promise(resolve => held.push(resolve));
+        return direct(change(data));
+      };
+    };
+    const waiting = async () => { while (!held.length) await page.waitForTimeout(20); };
+    const release = async () => {
+      held.shift()();
+      await page.waitForTimeout(200);
+    };
+    hold(({search}) => search === "slow", data => data.search === "slow" ? {...data, search: "water"} : data);
+    await search.fill("slow");
+    await waiting();
+    await search.fill("plate");
+    await page.waitForTimeout(400);
+    await release();
+    await summary("3 matches in Test pack 1");
+    assert.equal(await tile("water Fluid").count(), 0);
+    hold(({items, action}) => action === "pictures" && items[0].name === "copper-plate");
+    await tile("copper-plate Item").click();
+    await waiting();
+    await close();
+    await tile("iron-plate Item").click();
+    await dialog.getByRole("img", {name: "iron-plate icon"}).waitFor();
+    const shown = await dialog.locator("img").getAttribute("src");
+    await release();
+    assert.equal(await fact("name"), "iron-plate");
+    assert.equal(await dialog.locator("img").getAttribute("src"), shown);
+    await close();
+    bridge = direct;
+  });
+
+  await step("the files are the second view and each view keeps its place", async () => {
+    await page.getByRole("tab", {name: "Items"}).press("ArrowRight");
+    await page.keyboard.press("Enter");
+    const files = page.getByRole("region", {name: "Files"});
+    await files.waitFor();
+    assert.equal(await items.isVisible(), false);
+    await page.getByLabel("Search by path").fill("iron-plate.png");
+    await files.getByText("2 matches", {exact: true}).waitFor();
+    assert.equal(await files.locator("img").count(), 0);
+    await screenshot("files");
+    await page.getByRole("tab", {name: "Items"}).click();
+    assert.equal(await search.inputValue(), "plate");
+    await summary("3 matches in Test pack 1");
+    await page.getByRole("tab", {name: "Files"}).click();
+    await files.getByText("2 matches", {exact: true}).waitFor();
+    await page.getByRole("tab", {name: "Items"}).click();
+  });
+
+  await step("an unreachable service explains missing pictures and they load on a retry", async () => {
+    const publication = f.provider.catalog(1);
+    f.http.close();
+    await search.fill("part-39");
+    await items.getByText("Some pictures couldn't be loaded").waitFor();
+    await items.getByText(/could not reach the Asset Library/).waitFor();
+    await tile("Couldn't load part-390 Item").click();
+    await dialog.getByText("Couldn't load the picture").waitFor();
+    await screenshot("items-unreachable");
+    await close();
+    assert.equal(f.provider.catalog(1), publication);
+    await f.restart();
+    await items.getByRole("button", {name: "Try again"}).click();
+    await tile("part-390 Item").locator("img").waitFor();
+    assert.equal(await items.getByText("Some pictures couldn't be loaded").count(), 0);
+  });
+
+  await step("a pack that changed is loaded again instead of showing old pictures", async () => {
+    const old = f.provider.catalog(1).revision;
+    await search.fill("iron plate");
+    await tile("iron-plate Item").locator("img").waitFor();
+    await f.change(1);
+    await f.available();
+    await tile("iron-plate Item").click();
+    await items.getByText("The pack changed, so its items were loaded again.").waitFor();
+    await dialog.waitFor({state: "detached"});
+    await tile("iron-plate Item").click();
+    await dialog.getByRole("img").first().waitFor();
+    assert.equal(await fact("revision"), f.provider.catalog(1).revision);
+    assert.notEqual(await fact("revision"), old);
+    await close();
+    await screenshot("items-changed");
+  });
+
+  await step("a pack in preparation and no pack are explained, and the items appear by themselves", async () => {
+    const release = Promise.withResolvers();
+    gate = release.promise;
+    try {
+      await f.change(2);
+      await tile("iron-plate Item").click();
+      await items.getByText("The pack is still being prepared.", {exact: false}).waitFor();
+      await dialog.waitFor({state: "detached"});
+      assert.equal(await tiles.count(), 0);
+      await screenshot("items-resolving");
+    } finally { release.resolve(); }
+    await tile("iron-plate Item").locator("img").waitFor({timeout: 10_000});
+    await f.choose(null);
+    await refresh.click();
+    await items.getByText("No default mod pack is set in Clusterio.").waitFor();
+    assert.deepEqual([await tiles.count(), await page.getByRole("tab", {selected: true}).innerText()], [0, "Items"]);
+    await screenshot("items-no-pack");
+    await f.choose(1);
+    await f.available();
+    await refresh.click();
+    await tile("iron-plate Item").locator("img").waitFor();
+  });
+
+  await step("a narrow window keeps the search, pictures and details usable", async () => {
+    await page.setViewportSize({width: 390, height: 844});
+    await search.fill("");
+    await summary("407 in Test pack 1");
+    const fits = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "The page is too wide");
+    await fits();
+    await page.waitForFunction(() => document.querySelectorAll(".al-tile img").length > 5);
+    await page.screenshot({path: join(local, "items-narrow.png")});
+    await search.fill("iron plate");
+    await tile("iron-plate Recipe").click();
+    await dialog.getByRole("img", {name: "iron-plate icon"}).waitFor();
+    await opened();
+    const box = await dialog.locator(".al-stage").boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 390, JSON.stringify(box));
+    await fits();
+    await page.screenshot({path: join(local, "item-narrow.png")});
+    await dialog.getByRole("button", {name: "Close"}).click();
+    await dialog.waitFor({state: "detached"});
+    await page.setViewportSize({width: 1440, height: 1000});
+  });
+
+  await step("a viewer who lost the permission sees no old items", async () => {
+    bridge = () => { throw new Error("Permission denied"); };
+    await refresh.click();
+    await items.getByText("You don't have permission to see these items").waitFor();
+    assert.equal(await tiles.count(), 0);
+    await screenshot("items-denied");
+  });
+
+  await step("the browser saw only the web server and never an address of the service", () => {
+    assert.deepEqual([...origins], [url]);
+    assert.ok(!JSON.stringify(replies).includes(new URL(f.http.url).host));
+    assert.deepEqual(problems, []);
   });
 });

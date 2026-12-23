@@ -29,7 +29,9 @@ test("the page shows packs, clients and apps without overstating them", {timeout
 
   let asked = 0, reply, open = 0, most = 0;
   await page.exposeFunction("controllerSend", async (data, permission) => {
-    if (permission === ArtworkRequest.permission) return {sources: []};
+    if (permission === ArtworkRequest.permission) {
+      return data.action === "items" ? {state: "no_pack", error: "No pack."} : {sources: []};
+    }
     assert.equal(permission, LibraryStatusRequest.permission);
     assert.deepEqual(data, {});
     asked++;
