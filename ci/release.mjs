@@ -26,6 +26,8 @@ const files = [
   "offline/textures.js",
   "package.json",
   "provider.js",
+  "rails/elevated.d.ts",
+  "rails/elevated.js",
   "rails/index.d.ts",
   "rails/index.js",
   "reader/catalog.js",
@@ -55,7 +57,8 @@ export function validateLibrary(key, pkg, paths, version) {
   assert.deepEqual(pkg.publishConfig, {access: "public", registry: "https://registry.npmjs.org/"});
   assert.deepEqual(paths.toSorted(), files, `Unexpected contents of ${key}`);
   assert.deepEqual(pkg.exports, {".": "./index.js", "./provider": "./provider.js",
-    "./offline": "./offline/index.js", "./rails": "./rails/index.js"});
+    "./offline": "./offline/index.js", "./rails": "./rails/index.js",
+  "./rails/elevated": "./rails/elevated.js"});
   assert.deepEqual(pkg.dependencies, {pngjs: "7.0.0", yauzl: "3.4.0"});
   assert.deepEqual(pkg.optionalDependencies, {sharp: "0.35.6"});
 }

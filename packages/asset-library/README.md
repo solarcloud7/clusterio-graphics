@@ -92,3 +92,28 @@ and backplates. Pass only `direction` and `columns1` in its state. It needs no
 measurement or coordinates. Legacy `variation` is zero-based. Body results
 cover the requested five pieces only. Whole-family checks also report
 unsupported attachments such as endings and fences.
+
+### Settled elevated rails offline
+
+Serve the standalone `./rails/elevated` export alongside the viewer. Use the
+prototype **type** for geometry and the exact pack's **name** for artwork.
+During catalog preparation, call `deckPictures` for each canonical direction.
+The frame callback takes a sheet, a one-based spatial column and the column
+count. Return a single handle per strip. Use `transitionPictures` for supports
+and ramps. Compose each requested visible layer list at its position, split
+at `cutY` in tiles before trimming, and return lower and upper handle lists.
+The supported 2.1.25 layer layout is checked during preparation. A rejected
+layout must not be published as covered.
+
+Cache those tables by pack revision. At draw time supply `selectDeck` with
+the two known connections and a relative same-layer track lookup by type.
+Return `undefined` from the lookup when side-track coverage is incomplete.
+`selectTransition` uses downhill then uphill connectivity. Unknown connections
+produce no selection. A support requires no connections. These rules use the
+settled scene after redraw. First-draw fences can differ.
+
+Keep the returned lists in order. Draw ramp rear before ground trains, object
+and supports after them, upper between deck structure and plates, back before
+metal, high between fence and foreground, and near after elevated trains.
+The application owns topology, moving objects, resolution and final drawing.
+This offline export does not change service attachment coverage.

@@ -107,3 +107,12 @@ export async function service(url: string, token: string) {
     await client.close();
   }
 }
+
+import {deckPictures, selectDeck, transitionPictures, selectTransition} from "@solarcloud7/clusterio-asset-library/rails/elevated";
+
+export async function elevated(prototype: Record<string, unknown>) {
+  const deck = deckPictures("elevated-straight-rail", 0, prototype, (_, col) => [col]);
+  const ramp = await transitionPictures("rail-ramp", 0, prototype, ({index}) => [[index], []]);
+  return [selectDeck(deck, "elevated-straight-rail", 0, [false, true], () => false),
+    selectTransition(ramp, [true, false])];
+}
