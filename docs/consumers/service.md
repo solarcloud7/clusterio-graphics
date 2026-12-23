@@ -2,7 +2,7 @@
 
 [Service setup](../service.md) · [Wire contract](../../contracts/README.md) · [Client types](../../packages/asset-library/client/remote.d.ts)
 
-These examples use the direct service client in `@solarcloud7/clusterio-asset-library` 0.5.0. The [controller and offline interfaces](integrating.md) use different readers.
+These examples use the direct service client in `@solarcloud7/clusterio-asset-library` 0.5.0 or newer. The [controller and offline interfaces](integrating.md) use different readers.
 
 ```js
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";

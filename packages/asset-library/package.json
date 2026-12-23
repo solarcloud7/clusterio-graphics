@@ -1,7 +1,7 @@
 {
   "name": "@solarcloud7/clusterio-asset-library",
   "type": "module",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Access a Factorio Asset Library service or read original textures and catalogs offline.",
   "engines": {
     "node": ">=24"
