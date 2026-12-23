@@ -78,6 +78,29 @@ test("a static page selects the same columns as Node after losing its network", 
   assert.deepEqual(problems, []);
 });
 
+test("an offline page switches fence modes without changing ramp buffers", {timeout: 30_000}, async t => {
+  const source = await readFile(new URL("../rails/elevated.js", import.meta.url), "utf8");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.context().setOffline(true);
+  const result = await page.evaluate(async source => {
+    const url = URL.createObjectURL(new Blob([source], {type: "text/javascript"}));
+    const {fenceSections, rampFenceEnd, selectTransition} = await import(url);
+    URL.revokeObjectURL(url);
+    const ramp = {type: "rail-ramp", front: [1], back: [3], path: [], upper: [],
+      fences: {2: {object: [2], high: []}, 4: {object: [4], high: []}}};
+    const links = [true, true];
+    return [undefined, {mode: "first-draw", earlier: [true, false]}, {mode: "settled"}].map(view => {
+      const {front, back, object} = selectTransition(ramp, links, view);
+      return [front, back, object, rampFenceEnd(links, view),
+        fenceSections("elevated-straight-rail", 0, links, () => false, view)];
+    });
+  }, source);
+  const settled = [[], [], [2], 2, [["body"], ["body"]]];
+  assert.deepEqual(result, [settled, [[], [], [4], 4, [["end"], ["end"]]], settled]);
+});
+
 test("an offline page builds and reads regular and chain signal tables", {timeout: 30_000}, async t => {
   const source = await readFile(new URL("../rails/signals.js", import.meta.url), "utf8");
   const browser = await chromium.launch();

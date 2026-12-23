@@ -1,4 +1,4 @@
-/** Standalone offline rules for the settled 2.1.25 layout. */
+/** Standalone offline rules for elevated rails. */
 export declare const elevatedRuleVersion: 1;
 export type DeckType = "elevated-straight-rail" | "elevated-half-diagonal-rail" |
   "elevated-curved-rail-a" | "elevated-curved-rail-b";
@@ -6,6 +6,10 @@ export type TransitionType = "rail-ramp" | "rail-support";
 /** Relative centre offset in world tiles. Return undefined for unknown coverage. */
 export type HasTrack = (type: DeckType, dx: number, dy: number, direction: number) => boolean | undefined;
 export type Connections = readonly [boolean, boolean] | undefined;
+/** Both pairs are front then back (downhill then uphill on ramps).
+ * Each earlier flag requires a physical connection at the same end. */
+export type FenceOptions = {mode: "settled"} |
+  {mode: "first-draw"; earlier: readonly [boolean, boolean]};
 export type Section = "body" | "end" | "opposite" | "short" | "shortOpposite";
 export type Sheet = Record<string, unknown>;
 export interface Deck<T> {
@@ -47,9 +51,11 @@ export function deckPictures<T>(type: DeckType, direction: number, prototype: Sh
 export function transitionPictures<T>(type: TransitionType, direction: number, prototype: Sheet,
   render: (draw: Draw) => Promise<[T[], T[]]> | [T[], T[]]): Promise<Transition<T>>;
 export function fenceSections(type: DeckType, direction: number, connected: Connections,
-  has: HasTrack): Section[][] | undefined;
+  has: HasTrack, options?: FenceOptions): Section[][] | undefined;
+/** One-based fence end for both ramp sides, independent of the prepared artwork. */
+export function rampFenceEnd(connected: Connections, options?: FenceOptions): 2 | 4 | undefined;
 export function selectDeck<T>(state: Deck<T>, type: DeckType, direction: number,
-  connected: Connections, has: HasTrack): Record<"foundation" | "structure" | "plates" |
+  connected: Connections, has: HasTrack, options?: FenceOptions): Record<"foundation" | "structure" | "plates" |
     "metals" | "fence" | "foreground", T[]> | undefined;
-export function selectTransition<T>(state: Transition<T>, connected?: Connections):
+export function selectTransition<T>(state: Transition<T>, connected?: Connections, options?: FenceOptions):
   {object: T[]} | (RampFence<T> & {path: T[]; upper: T[]; front: T[]; back: T[]}) | undefined;

@@ -93,7 +93,7 @@ measurement or coordinates. Legacy `variation` is zero-based. Body results
 cover the requested five pieces only. Whole-family checks also report
 unsupported attachments such as endings and fences.
 
-### Settled elevated rails offline
+### Elevated rails offline
 
 Serve the standalone `./rails/elevated` export alongside the viewer. Use the
 prototype **type** for geometry and the exact pack's **name** for artwork.
@@ -109,8 +109,28 @@ Cache those tables by pack revision. At draw time supply `selectDeck` with
 the two known connections and a relative same-layer track lookup by type.
 Return `undefined` from the lookup when side-track coverage is incomplete.
 `selectTransition` uses downhill then uphill connectivity. Unknown connections
-produce no selection. A support requires no connections. These rules use the
-settled scene after redraw. First-draw fences can differ.
+produce no selection. A support requires no connections.
+
+The default is the settled scene after redraw. For a first-draw preview,
+pass a final `{mode: "first-draw", earlier: [true, false]}` argument to
+`fenceSections`, `selectDeck`, `rampFenceEnd` or `selectTransition`. Both
+connection pairs are front then back. Pass the full physical connections
+and query the full elevated neighbourhood in either mode. For each end,
+set `earlier` if any connected neighbour drew earlier. For a blueprint use
+smaller world Y, then smaller X for a tie. An unknown pair or an earlier
+neighbour on a disconnected end gives no selection. The same crossing and
+turnout geometry applies in both modes. A perpendicular track through the
+centre clears the fences. An adjacent segment can still have a short cap.
+
+Only the fences depend on earlier visibility. For example, a ramp joined
+at both ends with just its downhill neighbour drawn uses fence end 4 on
+both sides and has no buffers. After redraw it uses end 2 and still has
+no buffers. `rampFenceEnd(connected, options)` gives that one-based index
+without preparing artwork. `fenceSections` returns the two sides in spatial
+column order. Both helpers are independent of the pack's render passes.
+Keep off-grid clipping in the preview application. Reuse the same artwork
+tables across modes. If caching selections, include the mode, connections,
+earlier flags and relevant nearby tracks.
 
 Keep the returned lists in order. Draw ramp rear before ground trains, object
 and supports after them, upper between deck structure and plates, back before
