@@ -79,6 +79,8 @@ export async function service(url: string, token: string) {
     await client.declare("map", {required: [{kind: "original", path: "__base__/a.png", capped: true}]});
     const selected = client.forPack("clusterio.default");
     const current = await selected.snapshot();
+    const profile = await current.railProfile();
+    savedRail(profile);
     await (await selected.snapshot({capped: true})).getInventory(["technology"]);
     const images = await current.batch([
       {kind: "icon", category: "item", name: "iron-plate"},

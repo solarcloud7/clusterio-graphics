@@ -1,3 +1,5 @@
+import {isDeepStrictEqual} from "node:util";
+import {profileGap} from "../rails/index.js";
 import {limits} from "../reader/internal.js";
 import {signalQuery} from "../reader/selection.js";
 import {uniqueIcons} from "../images/core.js";
@@ -51,6 +53,18 @@ function pinned(io, info, current, onError, {capped} = {}) {
     return output;
   }
 
+  async function railProfile() {
+    const profile = await io.request(base + "/rail-profile", "POST");
+    // A revision identifies the retained mod trees. The selection additionally
+    // knows the ZIP pins that supplied those trees, which may be repacked.
+    const pinned = info.definitionIdentity;
+    const mods = pinned?.mods?.map(({name, version}) => ({name, version}));
+    if (profileGap(profile) || profile.revision !== revision ||
+      !isDeepStrictEqual(profile.definitionIdentity, {...pinned, mods}) ||
+      (profile.rows.length && !sha(profile.captureDigest))) throw conflict("Unexpected rail profile");
+    return {...profile, definitionIdentity: structuredClone(pinned)};
+  }
+
   async function getIcon(query) {
     if (query.source !== undefined && query.source !== "enhanced") throw new TypeError("Unknown icon source");
     return (await batch([{...query, kind: "icon", capped}]))[0].image;
@@ -93,7 +107,7 @@ function pinned(io, info, current, onError, {capped} = {}) {
   }
   return Object.freeze({
     name, revision, identity: generation, packId, definitionIdentity: info.definitionIdentity,
-    batch: queries => batch(queries), getIcon, listIcons, getInventory, isCurrent,
+    batch: queries => batch(queries), railProfile, getIcon, listIcons, getInventory, isCurrent,
     async assertCurrent() { if (!await isCurrent()) throw new Error("Stale asset snapshot"); },
     getSignalIcon: signal => getIcon(signalQuery(signal)),
     async getLayers(query) { return (await batch([{...query, kind: "sprite"}]))[0]; },

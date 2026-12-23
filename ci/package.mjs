@@ -85,7 +85,7 @@ try {
     "packages/service/test/clients.test.js", "packages/asset-library/test/client.test.js", "test/contracts/chat-relay.test.js",
     "packages/plugin/test/load.test.js", "packages/plugin/test/graphics.test.js"];
   for (const path of [...tests, "contracts/asset-service.v1.json", "test/types/consumer.mts", "test/fixtures/chat-relay-v1.json",
-    "test/fixtures/installation.mjs", "test/fixtures/lifecycle.mjs", "test/fixtures/startup.mjs",
+    "test/fixtures/installation.mjs", "test/fixtures/lifecycle.mjs", "test/fixtures/rails.mjs", "test/fixtures/startup.mjs",
     "test/fixtures/open-chat-relay.mjs", "packages/plugin/test/artwork-fixture.mjs", "packages/plugin/test/status-fixtures.mjs"]) await copy(path);
   pnpm(workspace, ["run", "test:types"]);
   execFileSync(process.execPath, ["--test", ...tests], {cwd: workspace, stdio: "inherit"});

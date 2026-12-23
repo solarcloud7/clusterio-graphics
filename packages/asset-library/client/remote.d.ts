@@ -1,3 +1,4 @@
+import type {RailProfile} from "../rails/index.js";
 import type {AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, Signal} from "../index.js";
 import type {Readable} from "node:stream";
 
@@ -138,6 +139,8 @@ export interface ServiceSnapshot extends ServiceReader {
   readonly revision: string;
   readonly packId?: number;
   readonly definitionIdentity: DefinitionIdentity;
+  /** Explicitly request ground rail data. The first request may run a private measurement. */
+  railProfile(): Promise<RailProfile & {definitionIdentity: DefinitionIdentity}>;
   /** Both checks contact the service. A failed connection rejects. */
   isCurrent(): Promise<boolean>;
   assertCurrent(): Promise<void>;

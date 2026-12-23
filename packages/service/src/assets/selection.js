@@ -13,6 +13,12 @@ export function sourceFile(pack, path) {
   return entry;
 }
 
+export function checkRegion(entry, {left, top, width, height}) {
+  check([left, top, width, height].every(Number.isSafeInteger) && left >= 0 && top >= 0 &&
+    width > 0 && height > 0 && left + width <= entry.png.width && top + height <= entry.png.height,
+  "Frame outside original");
+}
+
 export function validateQuery(query, family = false) {
   check(query && ["icon", "sprite", "original"].includes(query.kind), "Invalid asset kind");
   check(query.capped === undefined || query.kind === "icon" && typeof query.capped === "boolean", "Invalid icon size limit");
@@ -104,10 +110,7 @@ export function planAsset(pack, query, match) {
   }
   function add(role, path, transform) {
     const entry = sourceFile(pack, path);
-    const {left, top, width, height} = transform.region;
-    check([left, top, width, height].every(Number.isSafeInteger) && left >= 0 && top >= 0 &&
-      width > 0 && height > 0 && left + width <= entry.png.width && top + height <= entry.png.height,
-    "Frame outside original");
+    checkRegion(entry, transform.region);
     layers.push({role, order: order++, path, entry, ...transform});
   }
   try {

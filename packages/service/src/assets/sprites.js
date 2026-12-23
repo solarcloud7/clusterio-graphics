@@ -4,7 +4,7 @@ import {check} from "../storage/store.js";
 const compass = ["north", "north-northeast", "northeast", "east-northeast",
   "east", "east-southeast", "southeast", "south-southeast", "south", "south-southwest",
   "southwest", "west-southwest", "west", "west-northwest", "northwest", "north-northwest"];
-const railway = [["stone_path_background", "stone_path_lower"], ["stone_path", "stone_path"],
+export const railway = [["stone_path_background", "stone_path_lower"], ["stone_path", "stone_path"],
   ["ties", "tie"], ["backplates", "screw"], ["metals", "metal"]];
 const own = (object, key) => object && Object.hasOwn(object, key) ? object[key] : undefined;
 
@@ -35,7 +35,24 @@ function align(table, state, fallback) {
   return row[index(state.alignment, count, "alignment")];
 }
 
-function frame(sprite, state, options) {
+// An empty reverse slot is a Factorio alias only on these two ground types.
+// A concrete modded row always wins, even when it has an unsupported layout.
+export function railPicture(pictures, type, requested) {
+  let bodyDirection = requested;
+  const slot = own(pictures, compass[requested]);
+  if (slot && Object.hasOwn(slot, "alias")) {
+    bodyDirection = compass.indexOf(slot.alias);
+  } else if (slot && Object.keys(slot).length === 0 && requested >= 8 &&
+    (type === "straight-rail" || type === "half-diagonal-rail")) {
+    bodyDirection -= 8;
+  }
+  const row = own(pictures, compass[bodyDirection]);
+  check(bodyDirection >= 0 && bodyDirection % 2 === 0 && row && !Object.hasOwn(row, "alias") &&
+    Object.keys(row).length, "Unsupported rail direction or alias");
+  return {row, bodyDirection};
+}
+
+export function frame(sprite, state, options) {
   check(sprite?.filename && !sprite.stripes && !sprite.filenames && !sprite.apply_runtime_tint,
     "Unsupported sprite definition");
   const width = sprite.width ?? (Array.isArray(sprite.size) ? sprite.size[0] : sprite.size);
