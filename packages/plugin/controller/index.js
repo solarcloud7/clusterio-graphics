@@ -5,6 +5,7 @@ import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {GraphicsCommand} from "../index.js";
 import {attachStatus} from "./status.js";
 import {attachArtwork} from "./artwork.js";
+import {itemReader} from "./items.js";
 import {describePack} from "./pack.js";
 
 // Check an answer before any upload or publication depends on it. Only an initial acquisition has no revision.
@@ -40,9 +41,14 @@ export default async function setupController({controller, plugin, logger}, {
   // Sources absent from the current publication.
   let absent = [];
   let current, publication, session, endpoint, timer, stopped = false;
-  const clearArtwork = attachArtwork(controller, () => stopped ? undefined : session);
+  const pack = () => controller.modPacks.get(principal());
+  const items = itemReader(() => ({job: current, pack: pack(), publication: catalog(principal())}),
+    // Someone looking at icons never withdraws them from the consumers. The next synchronization decides that.
+    value => openSnapshot(value, () => {}));
+  changes.add(items.clear);
+  const clearArtwork = attachArtwork(controller, () => stopped ? undefined : session, items);
 
-  attachStatus(controller, () => stopped ? {} : {client: session, job: current, pack: controller.modPacks.get(principal())});
+  attachStatus(controller, () => stopped ? {} : {client: session, job: current, pack: pack()});
 
   function notify(listeners, value) {
     const failed = error => logger.warn("Asset Library listener failed. " + error.message);
@@ -68,7 +74,7 @@ export default async function setupController({controller, plugin, logger}, {
   // Withdraw the publication for a synchronization or a reader alike. Replacing the job stops a pending
   // synchronization. The next one holds back partial artwork, or every retry would publish and withdraw it again.
   function reject(error) {
-    current = {...current, busy: false, held: true, state: failureState(error), detail: error.message};
+    current = {...current, busy: false, held: true, state: failureState(error), detail: error.message, error};
     revoke();
     schedule();
   }
@@ -177,6 +183,7 @@ export default async function setupController({controller, plugin, logger}, {
     if (error.local && job.partial) publish(job, job.partial);
     if (!error.local || !publication) job.state = "waiting";
     job.detail = error.message;
+    job.error = error;
   }
 
   function refresh(force = false) {
@@ -222,6 +229,36 @@ export default async function setupController({controller, plugin, logger}, {
     });
   }
 
+  async function openSnapshot(value, withdraw) {
+    if (!value || value !== catalog(value.packId)) throw new Error("Stale asset publication");
+    const client = session, job = current;
+    // A late failure cannot affect a newer publication or connection.
+    const observe = (read, disproves = isRejection) => async (...args) => {
+      try { return await read(...args); } catch (error) {
+        if (!stopped && publication === value && session === client && disproves(error)) withdraw(error);
+        throw error;
+      }
+    };
+    const icon = read => observe(async query => {
+      const image = await read(query);
+      return image && Object.freeze({...image, toPNG: observe(image.toPNG), toRGBA: observe(image.toRGBA)});
+    });
+    // This reads the selection itself, so any failure but an outage counts, as in a synchronization.
+    // Afterwards one unusable image says nothing about the selection.
+    const snapshot = await observe(async () => {
+      const result = await client.forPack(job.name).snapshot({capped: true});
+      verify({...result, generation: result.identity}, job,
+        {generation: value.fingerprint, revision: value.revision});
+      return result;
+    }, error => !isOutage(error))();
+    if (value !== catalog(value.packId)) throw new Error("Stale asset publication");
+    return Object.freeze({
+      definitionIdentity: snapshot.definitionIdentity,
+      getIcon: icon(snapshot.getIcon), getSignalIcon: icon(snapshot.getSignalIcon),
+      listIcons: observe(snapshot.listIcons), getInventory: observe(snapshot.getInventory),
+    });
+  }
+
   hooks.modPacksUpdated.attach(plugin.name, async packs => {
     if (packs.some(pack => pack.id === principal())) refresh();
   });
@@ -254,34 +291,6 @@ export default async function setupController({controller, plugin, logger}, {
       changes.add(listener);
       return () => { changes.delete(listener); };
     },
-    async openSnapshot(value) {
-      if (!value || value !== catalog(value.packId)) throw new Error("Stale asset publication");
-      const client = session, job = current;
-      // A late failure cannot affect a newer publication or connection.
-      const observe = (read, disproves = isRejection) => async (...args) => {
-        try { return await read(...args); } catch (error) {
-          if (!stopped && publication === value && session === client && disproves(error)) reject(error);
-          throw error;
-        }
-      };
-      const icon = read => observe(async query => {
-        const image = await read(query);
-        return image && Object.freeze({...image, toPNG: observe(image.toPNG), toRGBA: observe(image.toRGBA)});
-      });
-      // This reads the selection itself, so any failure but an outage counts, as in a synchronization.
-      // Afterwards one unusable image says nothing about the selection.
-      const snapshot = await observe(async () => {
-        const result = await client.forPack(job.name).snapshot({capped: true});
-        verify({...result, generation: result.identity}, job,
-          {generation: value.fingerprint, revision: value.revision});
-        return result;
-      }, error => !isOutage(error))();
-      if (value !== catalog(value.packId)) throw new Error("Stale asset publication");
-      return Object.freeze({
-        definitionIdentity: snapshot.definitionIdentity,
-        getIcon: icon(snapshot.getIcon), getSignalIcon: icon(snapshot.getSignalIcon),
-        listIcons: observe(snapshot.listIcons), getInventory: observe(snapshot.getInventory),
-      });
-    },
+    openSnapshot: value => openSnapshot(value, reject),
   };
 }

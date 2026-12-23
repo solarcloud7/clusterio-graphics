@@ -16,11 +16,15 @@ The selection's `lastConfirmedAt` records the last selection or reconciliation o
 
 The plugin has no host entry, private host message, rendering worker or catalog transfer queue. Retire `graphics.host_id`, `graphics.data_directory`, `graphics.executable` and `graphics.cache_directory` when upgrading. Keep any existing offline catalogs until their consumers have migrated. Do not enable two build paths for the same selection.
 
-## Browse original artwork
+## Browse items and original artwork
+
+Open **Asset Library** at `/asset-library`. **Items** lists the icons of the controller's default pack by name. It is the first view unless no pack is selected. Every typed word has to match, and spaces, hyphens and underscores count as the same, so `iron plate` finds `iron-plate`. A category filter narrows the list. Opening an item shows its icon larger with its category, size and pack revision. **Files** browses every imported source by path. Opening a file shows the picture first, then its facts and the result of the read. How the read was checked stays closed until somebody opens it.
+
+The controller reads icons through one snapshot of its current publication and drops it when the publication changes. The page then loads the new list, or says why there is none. An open page notices a change at its next request. A failed or missing icon on this page never withdraws the publication, not even after HTTP 401, 403 or 409. The next synchronization decides that. One message carries at most eight icons of up to 80 KiB each. A connection can have four of these requests in progress, and all connections together 32.
 
 Grant `graphics.browse` only to operators allowed to read PNGs from **every retained installation and mod**, including unassigned sources. This permission is separate from `graphics.manage` and disabled by default. The controller authenticates to the service. The browser receives no service credentials.
 
-To test with no default pack, use a separate empty service and [import a single mod](service.md#import-a-mod-without-a-pack). Configure the URL and controller token, build the plugin and open **Asset Library** at `/asset-library`. Listing files reads metadata. Opening a supported PNG or fetching it again requests fresh bytes through the shared client. A successful check should show one original read, zero definition runs, zero decodes and zero transformations. Damage should fail the next read, even if the previous image displayed successfully.
+To test with no default pack, use a separate empty service and [import a single mod](service.md#import-a-mod-without-a-pack). Configure the URL and controller token, build the plugin and open the page. Without a pack it starts with **Files**. Listing files reads metadata. Opening a supported PNG or fetching it again requests fresh bytes through the shared client. A successful check should show one original read, zero definition runs, zero decodes and zero transformations. Damage should fail the next read, even if the previous image displayed successfully.
 
 Each large PNG travels in bounded messages on the authorized control connection. Unfinished transfers expire after 30 seconds of inactivity and are discarded if the controller changes service or shuts down. The next read rechecks the original.
 
@@ -50,7 +54,7 @@ New image requests fail during an outage. If the generation and revision still m
 
 ## Dashboard access
 
-Grant `graphics.browse` to open `/asset-library`, browse source files and read original artwork. Add `graphics.status` to view the client inventory and the controller selection on that page. Both permissions default to off. Neither grants `graphics.manage`.
+Grant `graphics.browse` to open `/asset-library`, find the selected pack's items, browse source files and read original artwork. Add `graphics.status` to view the client inventory and the controller selection on that page. Both permissions default to off. Neither grants `graphics.manage`.
 
 A refresh reads saved observations. It never launches Factorio, rechecks coverage or decodes artwork. `resolved` means definitions are available with no checked needs. `ready` requires checks with no required gaps. Applications appear only when they declare needs for this selection. Two applications can each show one check for the same asset while the overall count stays at one.
 

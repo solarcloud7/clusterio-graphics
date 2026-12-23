@@ -1,11 +1,21 @@
 import {ArtworkRequest} from "../index.js";
+import {pictureLoader} from "./pictures.js";
 
 // The controller holds the service credential. The web page gets only
-// source summaries, PNG metadata and the bytes it explicitly requested.
+// source summaries, item names, PNG metadata and the pictures it asked for.
 export function artworkClient(control) {
   async function send(data) {
     const reply = await control.send(new ArtworkRequest(data));
-    if (reply.error !== undefined) throw new Error(reply.error);
+    if (reply.error !== undefined) throw Object.assign(new Error(reply.error), {state: reply.state});
+    return reply;
+  }
+
+  // One list at a time, however fast somebody types.
+  let last = Promise.resolve();
+  function listItems({search, category, offset, limit, snapshot}) {
+    const reply = last.then(() => send({action: "items", search, offset, limit,
+      ...(category && {category}), ...(snapshot && {snapshot})}));
+    last = reply.catch(() => {});
     return reply;
   }
 
@@ -39,6 +49,7 @@ export function artworkClient(control) {
   return Object.freeze({
     listSources: async () => (await send({action: "sources"})).sources,
     listArtwork: (id, {search = "", offset = 0, limit = 100} = {}) => send({action: "list", id, search, offset, limit}),
-    getSourceOriginal,
+    getSourceOriginal, listItems,
+    pictures: pictureLoader(async (snapshot, items) => (await send({action: "pictures", snapshot, items})).pictures),
   });
 }
