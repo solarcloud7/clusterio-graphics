@@ -43,7 +43,7 @@ try {
       const runtime = /^(README\.md|package\.json|[\w-]+\.(js|d\.ts))$/.test(path);
       const web = pkg === "plugin" && /^dist\/web\/(manifest\.json|static\/[\w-]+\.js(\.map)?)$/.test(path);
       const scene = pkg === "capture" && ["control.lua", "upperRegular-line.json"].includes(path);
-      const client = pkg === "asset-library" && /^(client|reader|images|offline)\/[\w-]+\.(js|d\.ts)$/.test(path);
+      const client = pkg === "asset-library" && /^(client|reader|images|offline|rails)\/[\w-]+\.(js|d\.ts)$/.test(path);
       const controller = pkg === "plugin" && /^(controller\/[\w-]+\.js|web\/[\w-]+\.(js|jsx|css))$/.test(path);
       const service = pkg === "service" && (path === "src/definitions/rail-ids.lua" ||
         /^(cli|src(\/(acquisition|api|assets|definitions|storage|packs|processing))?)\/[\w-]+\.js$/.test(path));
@@ -62,7 +62,8 @@ try {
   }
 
   for (const path of ["asset-library/index.d.ts", "asset-library/provider.js", "plugin/controller/index.js",
-    "asset-library/client/remote.js", "service/cli/main.js", "service/src/index.js"]) {
+    "asset-library/client/remote.js", "asset-library/rails/index.js", "asset-library/rails/index.d.ts",
+    "service/src/definitions/rail-ids.lua", "service/cli/main.js", "service/src/index.js"]) {
     assert.ok((await stat(join(workspace, "packages", path))).size > 0, path);
   }
   const web = join(workspace, "packages/plugin/dist/web");
@@ -77,7 +78,8 @@ try {
   assert.equal(plugin.controllerEntrypoint, "controller/index.js");
   assert.equal((await bundle.get("./package.json")).version, versions.get("@solarcloud7/clusterio-graphics"));
 
-  const tests = ["test/connection.test.js", "test/cache.test.js", "test/capture.test.js", "test/definitions.test.js", "test/chat-relay.test.js",
+  const tests = ["packages/asset-library/test/rails.test.js", "packages/service/test/rail-profile.test.js",
+    "test/connection.test.js", "test/cache.test.js", "test/capture.test.js", "test/definitions.test.js", "test/chat-relay.test.js",
     "test/end-to-end/service.test.js", "test/end-to-end/cli.test.js", "test/contracts/service.test.js",
     "test/end-to-end/artwork.test.js", "packages/plugin/test/artwork.test.js", "packages/plugin/test/status.test.js",
     "packages/service/test/clients.test.js", "packages/asset-library/test/client.test.js", "test/contracts/chat-relay.test.js",

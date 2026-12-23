@@ -1,3 +1,10 @@
+import {groundColumns, profileGap, uniformColumns, type RailProfile} from "@solarcloud7/clusterio-asset-library/rails";
+
+export function savedRail(profile: RailProfile) {
+  return profileGap(profile) ?? groundColumns(profile, {type: "straight-rail", name: "tram",
+    direction: 8, x: -47, y: -47});
+}
+
 import {AssetLibrary, pixelDigestV1, type AssetContext, type AssetPack} from "@solarcloud7/clusterio-asset-library";
 
 async function preview(pack: AssetPack) {

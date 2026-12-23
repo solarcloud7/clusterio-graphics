@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {hash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
-import {groundColumns, profileGap, ruleVersion, uniformColumns} from "../rails/index.js";
+import {groundColumns, profileGap, ruleVersion, uniformColumns} from "@solarcloud7/clusterio-asset-library/rails";
 
 const types = ["straight-rail", "half-diagonal-rail", "curved-rail-a", "curved-rail-b"];
 const pieces = ["stone_path_background", "stone_path", "ties", "backplates", "metals"];
@@ -48,11 +48,12 @@ function sweep(profile, left, top) {
 }
 const digest = rows => hash("sha256", rows.join(""));
 
-test("distant selections reproduce the 55,296 markers captured in Factorio 2.1.25", () => {
-  // The 2.1.8 capture measured the same IDs and columns, so this one digest covers both builds.
-  assert.equal(digest(sweep(stock(), -170032, 240064)),
-    "9724164418a37bb36b378e10110f6475788ecd47b638fb13ed1177f22c30573e");
-});
+for (const [game, build, checksum] of [["2.1.8", 86744, "382047733"], ["2.1.25", 88022, "4281504388"]]) {
+  test("distant selections reproduce the 55,296 markers captured in Factorio " + game, () => {
+    assert.equal(digest(sweep(pack("a", build, checksum, 34), -170032, 240064)),
+      "9724164418a37bb36b378e10110f6475788ecd47b638fb13ed1177f22c30573e");
+  });
+}
 
 test("two packs with the same artwork select different columns near the origin", () => {
   const first = sweep(stock(), -48, -48), second = sweep(modded(), -48, -48);

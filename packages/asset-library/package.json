@@ -34,6 +34,8 @@
     "offline/sources.js",
     "offline/textures.js",
     "provider.js",
+    "rails/index.d.ts",
+    "rails/index.js",
     "reader/catalog.js",
     "reader/internal.js",
     "reader/selection.js"
@@ -41,7 +43,8 @@
   "exports": {
     ".": "./index.js",
     "./provider": "./provider.js",
-    "./offline": "./offline/index.js"
+    "./offline": "./offline/index.js",
+    "./rails": "./rails/index.js"
   },
   "dependencies": {
     "pngjs": "7.0.0",
