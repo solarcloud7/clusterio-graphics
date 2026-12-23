@@ -99,8 +99,9 @@ export async function registry(release, keys = libraries) {
   const result = {};
   for (const key of keys) {
     const {name} = release.packages[key];
-    const response = await fetch("https://registry.npmjs.org/" + name.replace("/", "%2f"), {redirect: "error"});
-    assert.ok(response.ok, `${name} returned HTTP ${response.status}. Check registry access and first staging.`);
+    const response = await fetch("https://registry.npmjs.org/" + name.replace("/", "%2f"), {redirect: "error",
+      headers: {"Cache-Control": "no-cache"}});
+    assert.ok(response.ok, `${name} returned HTTP ${response.status}. Check public registry access.`);
     result[key] = await response.json();
   }
   return result;
@@ -114,6 +115,7 @@ export function published({packages, version, channel}, key, info) {
   assert.equal(record.name, pkg.name);
   assert.equal(record.version, version);
   assert.equal(record.dist.integrity, pkg.integrity, `Integrity mismatch for ${pkg.name}`);
+  assert.equal(record.dist.shasum, pkg.shasum, `SHASUM mismatch for ${pkg.name}`);
   assert.equal(info["dist-tags"][channel], version, `Check the ${channel} tag for ${pkg.name}`);
   return true;
 }

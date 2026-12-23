@@ -1,10 +1,17 @@
 # Release Clusterio Asset Library
 
-Only `@solarcloud7/clusterio-asset-library` is eligible for npm. The workspace root and Clusterio plugin stay private. The [published package](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library) has a [verified stage-only publisher](https://github.com/solarcloud7/clusterio-graphics/actions/runs/50722683899). For a normal update, use [the release steps](#release-a-subsequent-version). Registration applies only to a new package name.
+Pushing a new version tag on a reviewed commit in `main` history authorizes a public npm release. Only `@solarcloud7/clusterio-asset-library` is published. The workspace root, service and Clusterio plugin stay private. The [source repository](https://github.com/solarcloud7/clusterio-graphics) is public.
 
-## Prepare the archive
+## Before the first direct release
 
-Use a clean checkout of the intended commit, Node 24.22.3, pnpm 11.25.0, npm 11.19.1 and tar. Run from the workspace root.
+1. Retire the old workflow. Check npm for outstanding submissions, let any earlier publication jobs finish and delete the repository Actions variable `ASSET_LIBRARY_PUBLISH`. Merge the new workflow into `main` before granting direct publication.
+2. Protect `v*` tags with an active GitHub tag ruleset. Restrict creation to release maintainers and prevent updates and deletion. Protect changes to release workflows on `main`. A tag can run the workflow from the tagged commit, so control who can create the tag.
+3. In the GitHub environment `npm-publish`, choose **Selected branches and tags**. Replace the `main` branch rule with a **Tag** rule for `v*`. Allow no branches. A branch named like a version must never have access.
+4. In the [npm package settings](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library), configure the [trusted publisher](https://docs.npmjs.com/trusted-publishers/) for GitHub Actions. Use owner `solarcloud7`, repository `clusterio-graphics`, workflow file `publish.yml` and environment `npm-publish`. Enable direct `npm publish`. Leave separate dist-tag management disabled. No stored npm credential is needed. The workflow requests provenance so a consumer can trace the exact npm archive to the source and GitHub run.
+
+## Verify a candidate
+
+Set the library version in the reviewed PR. From a clean release checkout use Node 24.22.3, pnpm 11.25.0, npm 11.19.1 and tar. Substitute the intended version throughout.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -12,43 +19,19 @@ pnpm run release:prepare
 node ci/release.mjs v0.5.0
 ```
 
-Preparation runs the tests, builds the plugin and standardizes the gzip OS byte to match Linux CI before testing the packed workspace. It saves the exact tested `asset-library.tgz` and `release.json` in ignored `dist/asset-library/`. The last command checks the archive against the tag, file list, dependencies, SHA-512 integrity and npm SHASUM without consulting the public registry. Compare both hashes with the package job on the same source. Stop on any failed step or mismatch. Keep those files together through approval.
+The package job standardizes the gzip OS byte before testing the packed workspace. The tested archive and manifest are `dist/asset-library/asset-library.tgz` and `dist/asset-library/release.json`. Compare the SHA-512 integrity and npm SHASUM with the PR package job. Stop on any mismatch. For paired consumer verification, use [the Chat Relay checks](chat-relay.md) with a compatible trusted checkout.
 
-## Register the package once
+## Authorize a release
 
-Keep `ASSET_LIBRARY_PUBLISH` unset during registration. An authorized maintainer must sign in to npm with access to the `solarcloud7` scope. Check the package page and pending submissions before each command. [First staging](https://docs.npmjs.com/staged-publishing/) creates a publicly visible `0.0.0-stage` placeholder. The real package contents become public upon approval. Review the files and obtain permission for those public changes first.
+After merge, confirm the exact reviewed commit on `origin/main` and check that the version is unused. Release one version at a time. Create a new tag such as `v0.5.0` on that commit and push only that tag. Stable releases use `latest`. Versions such as `v0.6.0-beta.1` use their own `alpha`, `beta` or `rc` channel. A tag must match the packed library version.
 
-1. Stage the tested archive from the repository root.
+1. [Publish Clusterio Asset Library](../.github/workflows/publish.yml) accepts newly created version tags in the upstream repository. It calls [CI](../.github/workflows/ci.yml) with read access for the same syntax, types, standalone, controller and package checks as a PR. A PR, branch push or manual CI run has no publishing job.
+2. CI checks ancestry and uploads one tested archive and its manifest for 30 days. Both release jobs download that artifact by ID. Each verifies the tag object and commit, membership in `main` history, package name, version, exact files, dependencies and checksums. Neither rebuilds the library.
+3. Only the npm job has OIDC permission. It refuses a channel downgrade, publishes the verified tarball directly with provenance, then checks the public package name, version, channel, SHA-512 and SHASUM. While npm metadata propagates it retries only reads.
+4. Only the GitHub release job has write access to repository contents. It rechecks npm, attaches the same tarball to a draft, verifies the uploaded size and SHA-256, and publishes the release. Prereleases are marked accordingly.
 
-   ```sh
-   npm stage publish ./dist/asset-library/asset-library.tgz --ignore-scripts --access=public --tag latest --provenance=false --registry=https://registry.npmjs.org/
-   ```
+## Recover an interrupted run
 
-2. Compare the exact name, version, channel and SHASUM with `release.json` in npm **Staged Packages**. Approve with 2FA and wait for the public metadata check.
+Open the original tag run and choose **Re-run failed jobs**. An existing npm version with matching hashes and channel skips publication. A conflicting version or changed tag stops the run. If npm accepted the package but the job lost the response, wait for the public metadata to appear before retrying. To compare it with a locally verified candidate, run `node ci/release.mjs v0.5.0 --check-public`.
 
-   ```sh
-   node ci/release.mjs v0.5.0 --check-public
-   ```
-
-3. Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for the library. Select GitHub Actions, owner `solarcloud7`, repository `clusterio-graphics`, workflow filename `publish.yml` and environment `npm-publish`. Permit only `npm stage publish`. Leave direct publishing disabled. No long-lived npm token is needed. The source repository is private, so provenance generation is disabled.
-4. After the matching version tag has passed CI, use the manual `finalize` operation below. A matching public version qualifies immediately. A locally staged package awaiting approval must be handled on npm before enabling automation.
-
-### Check the trusted publisher
-
-After configuring npm, dispatch **Publish Clusterio Asset Library** on `main` with `check-publisher` and no tag. A read-only job prepares a fresh tested archive. A separate job in `npm-publish` runs `npm stage publish --dry-run` for the tarball. It requires a positive OIDC exchange for the new name because an anonymous dry run can exit successfully. It discards verbose output and prints only the package and result. This rehearsal creates no reservation, staging request or release.
-
-## Release a subsequent version
-
-1. Change the library version in the same PR. Run [`pnpm run test:relay`](../README.md#verify-a-candidate) on the intended release tree and compare its printed integrity with the package job. This local check needs the trusted paired Chat Relay checkout. Use a tag such as `v1.2.3`, `v1.2.3-alpha.1`, `v1.2.3-beta.1` or `v1.2.3-rc.1`. Stable versions use `latest`. Prereleases use the corresponding `alpha`, `beta` or `rc` channel.
-2. After merging, check that no manual stages are pending. To opt in, set the GitHub Actions repository variable `ASSET_LIBRARY_PUBLISH` to the exact upcoming tag, including the `v`. Create that tag on the reviewed commit in `main` history. Only one tag is active at a time.
-3. [Tag CI](../.github/workflows/ci.yml) tests the package and retains the tested tarball and manifest for 30 days. [Publish Clusterio Asset Library](../.github/workflows/publish.yml) runs from `main` when the selected tag CI succeeds, and checks again every 15 minutes subject to GitHub scheduling delays. Pull requests have no staging permissions.
-4. Approve the library on npm after comparing the version, channel and SHASUM with the job summary.
-5. The workflow checks the public name, version, channel and SHA-512 integrity before creating one GitHub release with links and checksums. **Delete the repository variable** under Settings → Secrets and variables → Actions → Variables after finalization, or run `gh variable delete ASSET_LIBRARY_PUBLISH --repo solarcloud7/clusterio-graphics`. This stops scheduled jobs from allocating runners for the finished tag.
-
-## Status and recovery
-
-From Actions, dispatch **Publish Clusterio Asset Library** on `main`. Enter the tag and optionally the numeric artifact ID from its successful CI run. The default `status` operation only reads state. `stage-asset-library` and `finalize` each perform a single eligible operation. They use the original CI bytes and recheck the tag and public registry. A tag move, failed CI, expired artifact, wrong integrity or channel downgrade stops the release. For an expired artifact, rerun **all** jobs of the original tag CI run and compare checksums before continuing.
-
-[OIDC cannot list pending stages](https://docs.npmjs.com/cli/v11/commands/npm-stage/). Before each submission, a separate job creates a unique repository label such as `npm-stage-asset-library-v1.2.3`. A duplicate label prevents another attempt. This job has issue write access and no npm identity. Only staging and the manual `check-publisher` rehearsal can request OIDC tokens. Only finalization has contents write access.
-
-If a stage fails or its result is uncertain, clear the opt-in variable and wait for in-flight runs to finish. Inspect npm Staged Packages and the public version. Approve an existing correct submission or wait for registry propagation. Only after confirming there is **no** pending or published version, remove that single reservation label and start a new manual dispatch with the confirmation box checked. Job reruns cannot resubmit. Leave successful reservations intact. Never reuse a published version with different bytes.
+If only the GitHub job failed, retry that job. It resumes a matching draft and reuses an already verified attachment. It can replace an empty upload placeholder. A conflicting release or asset requires inspection. If the artifact has expired, re-run all jobs on the original tag and compare the checksums again. Never move a tag or replace a published version with different bytes.
