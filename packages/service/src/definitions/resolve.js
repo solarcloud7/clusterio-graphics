@@ -99,7 +99,7 @@ export function definitions(store, sources, {run, timeoutMs} = {}) {
     }
     const {definitionIdentity, prototypes, defines, dumpPath} = pack;
     return use({directory: store.root, game: game.game, executable: join(install, game.binary),
-      mods: definitionIdentity.mods, roots, settings: record.pins.settings && Buffer.from(record.pins.settings, "base64"),
+      mods: definitionIdentity.mods, builtins: game.builtins, roots, settings: record.pins.settings && Buffer.from(record.pins.settings, "base64"),
       definitions: {definitionIdentity, prototypes, defines, dumpPath}, attachMods: dir => materializer.attach(mods, dir)});
   }
 

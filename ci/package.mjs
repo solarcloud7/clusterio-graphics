@@ -45,7 +45,8 @@ try {
       const scene = pkg === "capture" && ["control.lua", "upperRegular-line.json"].includes(path);
       const client = pkg === "asset-library" && /^(client|reader|images|offline)\/[\w-]+\.(js|d\.ts)$/.test(path);
       const controller = pkg === "plugin" && /^(controller\/[\w-]+\.js|web\/[\w-]+\.(js|jsx|css))$/.test(path);
-      const service = pkg === "service" && /^(cli|src(\/(acquisition|api|assets|definitions|storage|packs|processing))?)\/[\w-]+\.js$/.test(path);
+      const service = pkg === "service" && (path === "src/definitions/rail-ids.lua" ||
+        /^(cli|src(\/(acquisition|api|assets|definitions|storage|packs|processing))?)\/[\w-]+\.js$/.test(path));
       assert.ok(runtime || web || scene || client || controller || service, `Unexpected file in ${pkg}: ${path}`);
     }
     if (libraries.includes(pkg)) await writeFile(archive, normalizeGzip(await readFile(archive)));
