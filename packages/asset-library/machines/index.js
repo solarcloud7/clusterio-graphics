@@ -148,10 +148,12 @@ export function machinePicture(prototype, options = {}) {
     const scale = sprite.scale ?? 1;
     if (!vector(own) || !Number.isFinite(scale) || scale <= 0) return gap(path, "invalid-transform");
     const shift = [own[0] + context.offset[0], own[1] + context.offset[1]];
-    const width = Math.round(source.rect.width * scale * resolution);
-    const height = Math.round(source.rect.height * scale * resolution);
-    const x = Math.round(shift[0] * 32 * resolution - width / 2);
-    const y = Math.round(shift[1] * 32 * resolution - height / 2);
+    const w = source.rect.width * scale * resolution, h = source.rect.height * scale * resolution;
+    const width = Math.round(w), height = Math.round(h);
+    // Odd generator and boiler cells keep their half-pixel extent until placement.
+    // Existing graphics-set layers are centred on the rounded destination.
+    const x = Math.round(shift[0] * 32 * resolution - (context.sourceCentre ? w : width) / 2);
+    const y = Math.round(shift[1] * 32 * resolution - (context.sourceCentre ? h : height) / 2);
     if (!positive(width) || !positive(height) || !Number.isSafeInteger(x) || !Number.isSafeInteger(y)) {
       return gap(path, "invalid-transform");
     }
