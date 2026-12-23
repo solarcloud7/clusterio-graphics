@@ -98,8 +98,15 @@ the definition run. Only a control script is added. The service verifies the
 build, edition, mod checksums and prototype checksum before retaining the
 observed entity positions under `rail-ids-v1` in the service directory.
 
-Concurrent callers share one run. A failed run produces measurement gaps and
-can be retried. A damaged evidence record also gives gaps. Restore a verified
+The service runs one Factorio process at a time. Definition dumps and rail
+measurements share a queue. Requests for the same revision share one measurement.
+Cached results remain available while another pack runs.
+
+After a failed measurement, the service returns the same gaps for that revision
+for 60 seconds. The next explicit request can retry. Restarting the service
+clears this cooldown. Verified measurements survive a restart.
+
+A damaged evidence record also gives gaps. Restore a verified
 backup or move the affected revision's record aside with the service stopped
 before requesting a new measurement. The record is independent of the
 disposable prepared images. A layout gap concerns one heading. Keep the
