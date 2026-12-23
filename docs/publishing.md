@@ -32,6 +32,8 @@ After merge, confirm the exact reviewed commit on `origin/main` and check that t
 
 ## Recover an interrupted run
 
+npm can take a few minutes to show an accepted version. After upload, the job checks public registry metadata every ten seconds for up to eight minutes. These retries only read metadata. They never submit the archive again.
+
 Open the original tag run and choose **Re-run failed jobs**. An existing npm version with matching hashes and channel skips publication. A conflicting version or changed tag stops the run. If npm accepted the package but the job lost the response, wait for the public metadata to appear before retrying. To compare it with a locally verified candidate, run `node ci/release.mjs v0.5.0 --check-public`.
 
 If only the GitHub job failed, retry that job. It resumes a matching draft and reuses an already verified attachment. It can replace an empty upload placeholder. A conflicting release or asset requires inspection. If the artifact has expired, re-run all jobs on the original tag and compare the checksums again. Never move a tag or replace a published version with different bytes.

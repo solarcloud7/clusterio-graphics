@@ -236,3 +236,19 @@ test("a partial GitHub release resumes from the matching draft and verified tarb
   entry.body = "someone else's release";
   await assert.rejects(run(), /conflicting/);
 });
+
+test("registry visibility can take eight minutes and propagation retries are read-only", async () => {
+  for (const visibleAt of [120_000, 475_000, Infinity]) {
+    let elapsed = 0, writes = 0, reads = 0;
+    const read = async () => {
+      reads++;
+      return elapsed >= visibleAt ? metadata("asset-library") : metadata();
+    };
+    const result = publish(release, read, () => writes++, async ms => { elapsed += ms; }, () => elapsed);
+    if (visibleAt === Infinity) await assert.rejects(result, /visible/);
+    else await result;
+    assert.equal(writes, 1);
+    assert.ok(reads > 2);
+    assert.equal(elapsed, Math.min(480_000, Math.ceil(visibleAt / 10_000) * 10_000));
+  }
+});

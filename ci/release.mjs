@@ -103,7 +103,7 @@ export async function registry(release, keys = libraries) {
   for (const key of keys) {
     const {name} = release.packages[key];
     const response = await fetch("https://registry.npmjs.org/" + name.replace("/", "%2f"), {redirect: "error",
-      headers: {"Cache-Control": "no-cache"}});
+      signal: AbortSignal.timeout(15_000), headers: {"Cache-Control": "no-cache"}});
     assert.ok(response.ok, `${name} returned HTTP ${response.status}. Check public registry access.`);
     result[key] = await response.json();
   }
