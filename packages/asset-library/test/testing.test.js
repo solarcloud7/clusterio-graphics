@@ -27,7 +27,7 @@ test("the test kit follows a publication, an outage, a withdrawal and the end of
   assert.deepEqual(await pack.status(), {packId: 7, state: "unavailable", available: false, reason: "Nothing is published."});
   kit.publish([plate]);
   const before = await pack.snapshot();
-  assert.equal((await pack.status()).state, "ready");
+  assert.equal((await pack.status()).state, "resolved");
   kit.interrupt();
   before.assertCurrent();
   assert.deepEqual(await pack.status(), {packId: 7, state: "waiting", available: true, reason: "fetch failed"});

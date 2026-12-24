@@ -7,10 +7,9 @@ import {limits} from "./internal.js";
  * @param {{category?: string, type?: string, name?: string, source?: string}} query
  */
 function lookup(reader, query) {
-  const {category, name, source} = checked(query);
+  const {category, name} = iconQuery(query);
   let {type} = query;
   if ((type === undefined) === (category === undefined)) throw invalid("Specify either type or category");
-  if (source !== undefined && source !== "enhanced") throw invalid("Unknown icon source");
   if (!reader || typeof name !== "string" || !name) return undefined;
   if (category !== undefined) {
     if (typeof category !== "string") return undefined;
@@ -21,8 +20,14 @@ function lookup(reader, query) {
   if (pixels) return fromPixels(pixels, "enhanced");
 }
 
-export function checked(query) {
+function checked(query) {
   if (!query || typeof query !== "object") throw invalid("Expected a query with a name");
+  return query;
+}
+
+export function iconQuery(query) {
+  const {source} = checked(query);
+  if (source !== undefined && source !== "enhanced") throw invalid("Unknown icon source");
   return query;
 }
 

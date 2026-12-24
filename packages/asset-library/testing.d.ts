@@ -32,8 +32,11 @@ export interface TestLibrary {
   publish(icons: readonly TestIcon[]): void;
   /** Take all icons away. */
   withdraw(options?: {state?: PackState; reason?: string}): void;
-  /** Let every read fail while the icons stay published, as during an outage of the service. */
-  interrupt(error?: Error): void;
+  /** Let every read fail as if the service gave this error. The default is an outage, during which the icons stay
+   *  published and pixels that were downloaded before stay readable. An error with the `status` 401, 403 or 409
+   *  is a refusal, and the next read takes all icons away. */
+  interrupt(error?: Error & {status?: number}): void;
+  /** Let the service answer again. Icons that a refusal took away are published again. */
   restore(): void;
   /** Stop the controller. */
   stop(): Promise<void>;

@@ -3,7 +3,7 @@ import {pipeRuleVersion} from "../pipes/index.js";
 import {format, isDeepStrictEqual} from "node:util";
 import {profileGap} from "../rails/index.js";
 import {digest, limits} from "../reader/internal.js";
-import {checked, signalQuery} from "../reader/selection.js";
+import {iconQuery, signalQuery} from "../reader/selection.js";
 import {uniqueIcons} from "../images/core.js";
 import {failure, invalid} from "../errors.js";
 import {segment, sha, transport} from "./transport.js";
@@ -102,8 +102,7 @@ function pinned(io, info, current, report, options) {
     Object.entries(pipe.pictures).map(([name, layers]) => [name, withImages(layers)]))}));
 
   async function getIcon(query) {
-    if (checked(query).source !== undefined && query.source !== "enhanced") throw invalid("Unknown icon source");
-    return (await batch([{...query, kind: "icon", capped}]))[0].image;
+    return (await batch([{...iconQuery(query), kind: "icon", capped}]))[0].image;
   }
 
   async function listIcons(category) {

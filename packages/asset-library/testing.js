@@ -1,8 +1,10 @@
 // A library in memory for the tests of other programs. It takes the place of the Asset Library plugin.
-// Lookup, digests, snapshots and freshness are the same code as in production.
-import {coded, failure, invalid} from "./errors.js";
+// Lookup, digests, snapshots and freshness are the same code as in production. What the service and the plugin add is
+// repeated here in short. test/contracts/kit.test.js compares both with the real ones.
+import {segment} from "./client/transport.js";
+import {coded, failure, hasCode, invalid, networkCode, statusCode} from "./errors.js";
 import {createReader, digest, layout, limits} from "./reader/internal.js";
-import {createSnapshot} from "./reader/selection.js";
+import {createSnapshot, iconQuery, signalQuery} from "./reader/selection.js";
 
 const game = "2.1.25";
 const identity = {
@@ -38,55 +40,102 @@ function hook() {
   };
 }
 
+// The service refuses these before it looks for the icon.
+function accept({type, category, name}) {
+  const valid = text => typeof text === "string" && !!text && text.length <= 512;
+  const refuse = message => failure("REQUEST_REFUSED", message, {status: 400});
+  if (!(type === undefined ? valid(category) : category === undefined && valid(type))) throw refuse("Specify either type or category");
+  if (!valid(name)) throw refuse("Expected asset name");
+}
+
+/** @type {Set<unknown>} */
+const outages = new Set(["UNREACHABLE", "TIMEOUT", "SERVICE_UNAVAILABLE", "SERVICE_FAILED"]);
+/** @type {Set<unknown>} */
+const refusals = new Set(["UNAUTHORIZED", "FORBIDDEN", "CONFLICT", "INCOMPATIBLE_SERVICE"]);
+const failureStates = {INCOMPATIBLE_SERVICE: "incompatible", FORBIDDEN: "failed"};
+
 /** @type {typeof import("./testing.js").createTestLibrary} */
 export function createTestLibrary({icons = [], packId = 1} = {}) {
-  const listeners = new Set(), warnings = [];
-  let publication, reader, state, failed;
+  const listeners = new Set(), warnings = [], downloaded = new Set();
+  let catalog, publication, state, failed;
 
-  function change(next) {
+  // A new object is a new publication, even with the same pictures.
+  function change(next, available) {
     state = next;
-    failed = undefined;
+    publication = available ? Object.freeze({packId, revision: catalog.revision, fingerprint: catalog.revision}) : undefined;
     for (const listener of [...listeners]) listener(packId);
   }
 
   function publish(icons) {
-    const next = open(icons);
-    reader = next.reader;
-    // A new object is a new publication, even with the same pictures.
-    publication = Object.freeze({packId, revision: next.revision, fingerprint: next.revision});
-    change({state: "ready", detail: ""});
+    catalog = open(icons);
+    failed = undefined;
+    change({state: "resolved", detail: ""}, true);
   }
 
   function withdraw({state = "failed", reason = "Withdrawn by the test."} = {}) {
-    publication = reader = undefined;
-    change({state, detail: reason});
+    catalog = failed = undefined;
+    change({state, detail: reason}, false);
   }
 
-  // Published artwork stays approved during an outage, but nothing new can be read.
   function interrupt(error = failure("UNREACHABLE", "fetch failed")) {
-    failed = typeof error.code === "string" ? error : coded("UNREACHABLE", error);
+    failed = hasCode(error) ? error : coded(error.status ? statusCode(error.status) : networkCode(error) ?? "UNREACHABLE", error);
   }
 
-  function restore() { failed = undefined; }
+  function restore() {
+    failed = undefined;
+    if (catalog && !publication) change({state: "resolved", detail: ""}, true);
+  }
 
   async function openSnapshot(value) {
-    const snapshot = createSnapshot({reader, packId, identity: value?.revision, assertCurrent() {
+    // Artwork stays approved during an outage. A refusal withdraws it.
+    function reach(withdraws = refusals.has(failed?.code) || failed?.status === 409) {
+      if (!failed) return;
+      if (withdraws && value === publication) change({state: failureStates[failed.code] ?? "waiting", detail: failed.message}, false);
+      throw failed;
+    }
+    const snapshot = createSnapshot({reader: catalog?.reader, packId, identity: value?.revision, assertCurrent() {
       if (!value || value !== publication) throw failure("STALE", "Stale asset publication");
     }});
-    const read = method => async query => {
-      if (failed) throw failed;
-      return snapshot[method](query);
-    };
-    if (failed) throw failed;
-    return Object.freeze({definitionIdentity: snapshot.definitionIdentity, getIcon: read("getIcon"),
-      getSignalIcon: read("getSignalIcon"), listIcons: read("listIcons"), getInventory: read("getInventory")});
+    snapshot.assertCurrent();
+    reach(!outages.has(failed?.code));
+
+    // The pixels are downloaded when they are first used, and kept from then on.
+    function picture(image) {
+      const download = read => async () => {
+        const key = digest(image.width + ":" + digest(await image.toRGBA()));
+        if (!downloaded.has(key)) reach();
+        downloaded.add(key);
+        return read();
+      };
+      return image && Object.freeze({...image, toPNG: download(image.toPNG), toRGBA: download(image.toRGBA)});
+    }
+    async function getIcon(query) {
+      iconQuery(query);
+      reach();
+      accept(query);
+      return picture(await snapshot.getIcon(query));
+    }
+    return Object.freeze({definitionIdentity: snapshot.definitionIdentity, getIcon,
+      getSignalIcon: async signal => getIcon(signalQuery(signal)),
+      async listIcons(category) {
+        segment(category);
+        reach();
+        return snapshot.listIcons(category);
+      },
+      async getInventory(categories) {
+        for (const category of new Set(categories)) {
+          segment(category);
+          reach();
+        }
+        return snapshot.getInventory(categories);
+      }});
   }
 
   const library = {
     principal: () => packId,
     catalog: id => id === packId ? publication : undefined,
     status: id => ({packId: id, ...(id !== packId ? {state: "unavailable", detail: "Only the controller default is selected"}
-      : failed ? {state: "waiting", detail: failed.message} : state)}),
+      : outages.has(failed?.code) ? {state: "waiting", detail: failed.message} : state)}),
     onCatalogChanged(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

@@ -162,7 +162,7 @@ These [four test cases](../../test/selection.test.js) use `await pack.getIcon({c
 
 ## Test your program
 
-Use the test kit instead of a library that you write yourself. It runs the code of this package with generated pictures, so your tests notice when something you use changes. It needs no Clusterio, service or Factorio. This test covers the [controller example above](#read-from-a-controller-plugin):
+Use the test kit instead of a library that you write yourself. It runs the code of this package with generated pictures, so your tests notice when something you use changes. Its answers and errors are [compared with the real plugin and service](../../test/contracts/kit.test.js). It needs no Clusterio, service or Factorio. This test covers the [controller example above](#read-from-a-controller-plugin):
 
 ```js
 import assert from "node:assert/strict";
@@ -196,7 +196,8 @@ test("the preview follows the artwork", async () => {
 | `plugin` | What the Asset Library plugin returns, for tests that have their own list of plugins |
 | `publish(icons)` | Replaces all icons, as after a change of the default mod pack |
 | `withdraw({state, reason})` | Takes all icons away. `pack.status()` then gives this state and reason |
-| `interrupt(error)`, `restore()` | Lets every read fail while the icons stay published, as during an outage |
+| `interrupt(error)` | Lets every read fail, by default as during an outage. The icons stay published, and pixels that were downloaded before stay readable. An error with the `status` 403 is a refusal of the service, so the next read takes all icons away |
+| `restore()` | Ends that. Icons that a refusal took away are published again |
 | `warnings` | What reached the log |
 | `stop()` | Stops the controller, which closes your connection |
 
