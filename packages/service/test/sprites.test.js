@@ -59,3 +59,11 @@ test("whole sprites retain verified layers and identify unsupported attachments"
   assert.deepEqual(gaps.map(g => g.role), ["pipe_covers", "pipe_covers_frozen"]);
   assert.deepEqual(plan({picture: sprite}, {}).gaps, []);
 });
+
+test("a sprite that is a glow and a light is ordinary artwork, as everywhere in the library", () => {
+  const flags = [{}, {draw_as_glow: true}, {draw_as_light: true}, {draw_as_glow: true, draw_as_light: true},
+    {draw_as_shadow: true, draw_as_glow: true}];
+  const {layers, gaps} = plan({animation: {layers: flags.map(flag => ({...sprite, ...flag}))}}, {});
+  assert.deepEqual(layers.map(l => l.role), ["body", "body", "light", "body", "shadow"]);
+  assert.deepEqual(gaps, []);
+});

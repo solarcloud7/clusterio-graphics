@@ -14,11 +14,13 @@ test("the example in the README returns a tight picture and names what is missin
   const warn = t.mock.method(console, "warn", () => {});
   const drawn = [], draw = ({filename, region, tint, blend}, x, y) => drawn.push([filename, region.left, tint, blend, x, y]);
   const animation = {north: sprite(), east: {layers: [sprite({x: 8, shift: [-1, 0]}), sprite({filename: "lamp.png", tint: [1, 0, 0], draw_as_glow: true, blend_mode: "additive"})]}};
-  const working_visualisations = [{always_draw: true, secondary_draw_order: -1, animation: sprite({filename: "base.png"})}];
+  const working_visualisations = [{always_draw: true, secondary_draw_order: -1, animation: sprite({filename: "base.png"})},
+    {always_draw: true, apply_tint: "status", animation: sprite({filename: "status.png", draw_as_glow: true})}];
   assert.deepEqual(drawMachine({graphics_set: {animation, working_visualisations}, panel: sprite()}, draw), {width: 80, height: 16});
   assert.deepEqual(drawn, [["base.png", 0, [1, 1, 1, 1], "normal", 64, 0], ["a.png", 8, [1, 1, 1, 1], "normal", 0, 0],
     ["lamp.png", 0, [1, 0, 0, 1], "additive", 64, 0]]);
-  assert.deepEqual(warn.mock.calls.map(({arguments: [, ...what]}) => what), [["panel", "unsupported-artwork"]]);
+  assert.deepEqual(warn.mock.calls.map(({arguments: [, ...what]}) => what), [["panel", "unsupported-artwork"],
+    ["graphics_set.working_visualisations[1].animation", "status"]]);
   assert.equal(drawMachine({}, draw), undefined);
 });
 

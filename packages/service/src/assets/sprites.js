@@ -1,4 +1,4 @@
-import {color, sheetCell, sheetOf} from "@solarcloud7/clusterio-asset-library/offline";
+import {color, layerRole, sheetCell, sheetOf} from "@solarcloud7/clusterio-asset-library/offline";
 import {check} from "../storage/store.js";
 
 const compass = ["north", "north-northeast", "northeast", "east-northeast",
@@ -110,7 +110,7 @@ export function spriteLayers(prototype, state, layer, gap, type = prototype.type
     const layers = source?.layers ? Object.values(source.layers) : [source];
     check(layers.length && (count += layers.length) <= 256, "Invalid sprite layer count");
     for (const sprite of layers) {
-      const part = sprite?.draw_as_shadow ? "shadow" : sprite?.draw_as_light ? "light" : role;
+      const kind = layerRole(sprite ?? {}), part = kind === "shadow" || kind === "light" ? kind : role;
       try {
         const transform = frame(sprite, state, typeof options === "function" ? options(sprite) : options);
         layer(part, sprite.filename, {...transform, section: role});

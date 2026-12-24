@@ -79,7 +79,12 @@ export function drawMachine(prototype, drawLayer) {
   const {layers, gaps, bounds} = machinePicture(prototype, {direction: 4});
   for (const {path, reason} of gaps) console.warn("Missing in the picture:", path, reason);
   if (!bounds) return;
-  for (const layer of layers) drawLayer(layer, bounds.anchorX + layer.x, bounds.anchorY + layer.y);
+  for (const layer of layers) {
+    // The game picks this color while it runs, such as red or green for a lamp. In white it would be wrong.
+    const color = layer.applyTint ?? layer.recipeTint ?? layer.moduleTint;
+    if (color) console.warn("Left out without its color:", layer.path, color);
+    else drawLayer(layer, bounds.anchorX + layer.x, bounds.anchorY + layer.y);
+  }
   return {width: bounds.width, height: bounds.height};
 }
 ```
@@ -114,9 +119,20 @@ that doesn't exist, returns no layers, and `gaps` only says why.
 | `enabledVisuals` | Names of optional parts to show, such as the pipes of a foundry |
 
 To draw other things between the layers, compare their `renderLayer` in
-`renderLayers`, Factorio's own list from back to front. Colors that depend on the
-game stay yours: `runtimeTint`, `recipeTint`, `applyTint`, `moduleTint` and
-`tintAsOverlay` say where one is used. Machines are at rest: the doors of a silo are
+`renderLayers`, Factorio's own list from back to front.
+
+Colors that depend on the game stay yours. A layer with `applyTint`, `recipeTint` or
+`moduleTint` is finished only when you multiply it by that color too:
+
+| Field | Where the color comes from |
+| --- | --- |
+| `applyTint: "status"` | `status_colors` in the same graphics set of the prototype, such as `idle` or `working` |
+| Other `applyTint` | The ore, the fluid or the visual state, as its name says |
+| `recipeTint` | `crafting_machine_tint` of the recipe |
+| `moduleTint` | `beacon_tint` of the installed module. Without a module it is `no_modules_tint` of the graphics set. Its default is "no color", so leave the layer out then |
+
+`runtimeTint` marks the color of the player or force, and `tintAsOverlay` says how to
+apply it. Machines are at rest: the doors of a silo are
 closed and the slots of a beacon are empty. The crane of an agricultural tower is a
 gap, because the game places its parts in three dimensions.
 
