@@ -30,6 +30,7 @@ export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 10
   async function request(path, method = "GET", value, binary = false, metadata) {
     check();
     const headers = {authorization: "Bearer " + token};
+    /** @type {RequestInit} */
     const options = {method, headers, redirect: "error", signal: AbortSignal.any([
       shutdown.signal, AbortSignal.timeout(timeoutMs)])};
     if (value !== undefined) {
@@ -40,6 +41,7 @@ export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 10
     stats.requests++;
     const response = await fetch(base + path, options);
     if (!response.ok) {
+      /** @type {any} */
       const reason = await response.json().catch(() => undefined);
       const message = typeof reason?.error === "string" && reason.error;
       throw Object.assign(new Error(message || "Asset service request failed"), {status: response.status});
@@ -60,13 +62,13 @@ export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 10
     }
     const chunks = [];
     let size = 0;
-    for await (const chunk of response.body) {
+    for await (const chunk of response.body ?? []) {
       size += chunk.length;
       if (size > 64 * 1024 ** 2) throw new Error("Asset response too large");
       chunks.push(chunk);
     }
     const bytes = Buffer.concat(chunks);
-    return isImage ? bytes : JSON.parse(bytes);
+    return isImage ? bytes : JSON.parse(bytes.toString());
   }
 
   function validate({sha256, width, height, size}) {

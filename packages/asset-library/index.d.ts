@@ -59,9 +59,18 @@ export interface AssetConnection {
   close(): Promise<void>;
 }
 
+export interface AssetHook {
+  attach(name: string, handler: (...args: any[]) => any): unknown;
+  detach(name: string): unknown;
+}
+
+/** What Clusterio passes to a controller plugin. Only the parts that the library uses are listed. */
 export interface AssetContext {
   logger?: {warn(message: string): unknown};
   controller: {
+    /** The connection follows these events and closes with the controller. */
+    hooks?: {readonly [event in "modPacksUpdated" | "instancesUpdated" | "instanceStatusChanged"
+      | "controllerConfigFieldChanged" | "instanceConfigFieldChanged" | "shutdown"]?: AssetHook};
     modPacks: {get(id: number): unknown};
     instances: {get(id: number): unknown};
     config: {get(field: string): unknown};
@@ -95,6 +104,7 @@ export interface DefinitionOptions {
 export interface DefinitionIdentity {
   game: string;
   build: number;
+  edition?: "full" | "steam" | "headless";
   checksums: Record<string, string>;
   prototypeChecksum: string;
   mods: readonly ModPin[];

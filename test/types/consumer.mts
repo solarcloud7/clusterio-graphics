@@ -137,3 +137,17 @@ export async function signal(prototype: Record<string, unknown>) {
   return [alignment.alignmentOffset0, alignment.alignmentIndex0,
     selectSignal(table, {...placement, color: "blue"})?.["elevated-rail-screw"]];
 }
+
+import {factorioBuild, limits, textureSize} from "@solarcloud7/clusterio-asset-library/offline";
+import {digest, readPublication} from "@solarcloud7/clusterio-asset-library/provider";
+
+export async function buildTools(log: string, bytes: Buffer, directory: string) {
+  const build: number | undefined = factorioBuild(log)?.build;
+  const {width} = textureSize(bytes);
+  const {fingerprint} = await readPublication(directory, {packId: 42, revision: "example"});
+  return [build, width > limits.item, fingerprint === digest(bytes)];
+}
+
+export function detached(context: AssetContext) {
+  context.controller.hooks?.shutdown?.detach("example");
+}

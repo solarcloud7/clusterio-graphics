@@ -27,8 +27,8 @@ function requireIconLimits(supported) {
     {code: "INCOMPATIBLE_SERVICE"});
 }
 
-function pinned(io, info, current, onError, {capped} = {}) {
-  const {name, revision, generation, packId} = info;
+function pinned(io, info, current, onError, options) {
+  const {name, revision, generation, packId} = info, capped = options?.capped;
   if (!sha(revision)) throw conflict("Asset selection unavailable");
   if (capped) requireIconLimits(info.iconLimits === true);
   const base = "revisions/" + revision, selection = {revision, generation, opened: io.next()};
@@ -149,6 +149,10 @@ function monitor(status, pollMs, onError) {
 
 // A direct service session has no controller dependencies. A pinned read
 // remains valid across selection changes. Freshness is an explicit round trip.
+/**
+ * @param {import("./remote.js").ServiceOptions} options
+ * @returns {import("./remote.js").AssetService}
+ */
 export function connectService(options) {
   const {pollMs = 5000, onError = () => {}} = options;
   if (!Number.isSafeInteger(pollMs) || pollMs <= 0) throw new Error("Invalid poll interval");
@@ -200,7 +204,7 @@ export function connectService(options) {
     listSources: () => io.request("sources"),
     async listArtwork(id, {search = "", offset = 0, limit = 100} = {}) {
       if (!sha(id)) throw new Error("Invalid source identity");
-      const query = new URLSearchParams({search, offset, limit});
+      const query = new URLSearchParams({search, offset: String(offset), limit: String(limit)});
       const page = await io.request("sources/" + id + "/artwork?" + query);
       if (page.id !== id || page.offset !== offset || !Array.isArray(page.files) || page.files.length > limit) {
         throw new Error("Unexpected artwork page");
@@ -211,7 +215,8 @@ export function connectService(options) {
     declare: (name, value) => value === null ? io.request(application(name), "DELETE") :
       io.request(application(name), "PUT", value),
     inspect: spec => io.request("inspect", "POST", spec),
-    select: (name, spec, {packId, expected} = {}) => io.request(selection(name), "POST", {spec, packId, expected}),
+    select: (name, spec, options) =>
+      io.request(selection(name), "POST", {spec, packId: options?.packId, expected: options?.expected}),
     retry: (name, generation) => io.request(selection(name) + "/retry", "POST", {generation}),
     remove: (name, expected) => io.request(selection(name) +
       (expected === undefined ? "" : "?" + new URLSearchParams({expected})), "DELETE"),

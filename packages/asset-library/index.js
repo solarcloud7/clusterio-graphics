@@ -1,5 +1,6 @@
 import {join} from "node:path";
 import {connect} from "./client/connection.js";
+// @ts-expect-error The type file beside it holds only public types. This function is reached through AssetLibrary.
 import {connectService} from "./client/remote.js";
 import {openCatalog} from "./reader/catalog.js";
 import {createPack, createSnapshot} from "./reader/selection.js";
