@@ -5,7 +5,7 @@ import {natural} from "./frames.js";
 const flag = value => typeof value === "boolean";
 const allowed = {
   direction: [value => [0, 4, 8, 12].includes(value), "invalid-direction"],
-  resolution: [value => Number.isFinite(value) && value > 0, "invalid-resolution"],
+  pixelsPerTile: [value => Number.isFinite(value) && value > 0, "invalid-pixels-per-tile"],
   frame: [natural, "invalid-frame"],
   waypoint: [natural, "invalid-waypoint"],
   state: [value => typeof value === "string", "invalid-state"],

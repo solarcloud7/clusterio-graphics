@@ -43,7 +43,7 @@ test("a sequence spans stripe rectangles and reports a missing physical cell", (
       {filename: "b.png", width_in_frames: 1, height_in_frames: 2, x: 3, y: 2}]}});
   const first = machinePicture(body).layers[0];
   assert.equal(first.filename, "b.png");
-  assert.deepEqual(first.rect, {x: 3, y: 12, width: 8, height: 10});
+  assert.deepEqual(first.region, {left: 3, top: 12, width: 8, height: 10});
   assert.equal(machinePicture(body, {frame: 1}).layers[0].filename, "a.png");
   assert.equal(machinePicture(body, {frame: 2}).gaps[0].reason, "invalid-stripes");
 });
@@ -106,8 +106,8 @@ test("directional body and recipe mask retain independent frame crops and a comm
   assert.deepEqual(names(result), ["shell.png", "fluid.png"]);
   assert.deepEqual(result.excluded.map(e => e.reason), ["direction", "shadow", "activity"]);
   const [shell, mask] = result.layers;
-  assert.deepEqual([shell.frame, shell.x, shell.y, shell.width, shell.height], [0, 26, -24, 12, 16]);
-  assert.deepEqual(mask.rect, {x: 14, y: 19, width: 12, height: 16});
+  assert.deepEqual([shell.region.left, shell.x, shell.y, shell.width, shell.height], [0, 26, -24, 12, 16]);
+  assert.deepEqual(mask.region, {left: 14, top: 19, width: 12, height: 16});
   assert.equal(mask.recipeTint, "primary");
   assert.equal(mask.tintAsOverlay, true);
   assert.deepEqual([mask.x, mask.y], [-38, 8]);
@@ -131,7 +131,7 @@ test("a state filter selects every matching structural part, independent of decl
   const result = machinePicture(prototype, {state: "turn", frame: 7});
   assert.deepEqual(result.gaps, []);
   assert.deepEqual(names(result), ["base.png", "b.png", "rail.png"]);
-  assert.deepEqual(result.layers[1].rect, {x: 12, y: 0, width: 12, height: 16});
+  assert.deepEqual(result.layers[1].region, {left: 12, top: 0, width: 12, height: 16});
   assert.equal(machinePicture(prototype, {state: "other"}).gaps[0].reason, "invalid-state");
 });
 
@@ -149,7 +149,7 @@ test("drill machinery uses authored positions, first waypoint, stopped wheels an
   assert.deepEqual(pick.gaps, []);
   assert.deepEqual(names(pick), ["gantry.png", "carriage.png"]);
   assert.deepEqual(pick.layers[1].shift, [0, -1.125]);
-  assert.deepEqual(pick.layers[1].rect, {x: 60, y: 32, width: 12, height: 16});
+  assert.deepEqual(pick.layers[1].region, {left: 60, top: 32, width: 12, height: 16});
   assert.equal(pick.layers[1].y, -80);
   assert.deepEqual(pick.excluded.map(e => e.reason), ["transition", "direction", "light-source"]);
   assert.equal(machinePicture(machine(graphics), {direction: 8, waypoint: 1}).layers[1].y, 0);
@@ -163,7 +163,7 @@ test("a structure keeps authored placement and order hints without any port or p
     connections_graphics: [{pictures: sprite("port")}], working_light_pictures: sprite("lamp"),
     working_visualisations: [{...working(sprite("under")), secondary_draw_order: -1, west_secondary_draw_order: -2}]}),
     fluid_boxes: [{pipe_covers: {west: sprite("cover")}}]};
-  const result = machinePicture(prototype, {direction: 12, resolution: 1});
+  const result = machinePicture(prototype, {direction: 12, pixelsPerTile: 32});
   assert.deepEqual(result.gaps, []);
   assert.deepEqual(names(result), ["under.png", "casing.png", "glow.png"]);
   assert.equal(result.layers[0].secondaryDrawOrder, -2);
@@ -177,7 +177,7 @@ test("a visual-only mod can reuse one generated sheet at the same shift with dis
   const a = machinePicture(prototype);
   assert.deepEqual(a.gaps, []);
   assert.deepEqual(a, machinePicture({...prototype, name: "unrelated"}));
-  assert.deepEqual(a.layers.map(({rect: r}) => pixels.slice(r.y, r.y + r.height).map(row => row.slice(r.x, r.x + r.width))),
+  assert.deepEqual(a.layers.map(({region: r}) => pixels.slice(r.top, r.top + r.height).map(row => row.slice(r.left, r.left + r.width))),
     [[[3, 4], [7, 8]], [[1, 2], [5, 6]]]);
 });
 
@@ -225,7 +225,7 @@ test("each unsupported structural layer is located and valid siblings survive wi
     assert.deepEqual(missing.layers, []);
     assert.equal(missing.bounds, null);
   }
-  for (const options of [{direction: 1}, {resolution: 0}, {frame: -1}]) {
+  for (const options of [{direction: 1}, {pixelsPerTile: 0}, {frame: -1}]) {
     const bad = machinePicture(prototype, options);
     assert.ok(bad.gaps.length);
     assert.deepEqual(bad.layers, []);

@@ -7,7 +7,7 @@ const sprite = (id, options) => ({filename: id + ".png", size: 2, scale: 0.5, ..
 test("generator placement uses the source centre before rounding a half-pixel destination", () => {
   const animation = sprite("rotor", {size: [9, 8], shift: [0.0234375, 0]});
   const prototype = {type: "generator", pictures: {north: {animation}}};
-  const {layers: [part]} = machinePicture(prototype, {resolution: 1});
+  const {layers: [part]} = machinePicture(prototype, {pixelsPerTile: 32});
   assert.deepEqual([part.width, part.x], [5, -1]);
 });
 const paths = items => items.map(item => item.path);
@@ -20,12 +20,12 @@ test("lab selects the idle or active animation and crops the requested cell of a
   const idle = machinePicture(lab, {frame: 1});
   assert.deepEqual(idle.gaps, []);
   assert.deepEqual(paths(idle.layers), ["off_animation"]);
-  const {x, width} = idle.layers[0].rect;
+  const {left: x, width} = idle.layers[0].region;
   assert.deepEqual(pixels.map(row => row.slice(x, x + width)), [[3, 4], [7, 8]]);
   const running = machinePicture(lab, {active: true, frame: 1});
   assert.deepEqual(running.gaps, []);
   assert.deepEqual(paths(running.layers), ["on_animation.layers[0]", "on_animation.layers[1]"]);
-  assert.deepEqual(running.layers.map(l => l.frame), [1, 0]);
+  assert.deepEqual(running.layers.map(l => l.region.left), [2, 0]);
   assert.deepEqual(running.excluded.map(e => e.reason).sort(), ["activity", "light", "shadow"]);
 });
 

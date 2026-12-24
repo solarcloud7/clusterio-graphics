@@ -12,10 +12,12 @@ test("the example in the README returns a tight picture and names what is missin
   assert.equal(line, 'import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";');
   const drawMachine = new Function("machinePicture", rest.join("\n").replace("export function", "return function"))(machinePicture);
   const warn = t.mock.method(console, "warn", () => {});
-  const drawn = [], draw = ({filename, rect, tint}, x, y) => drawn.push([filename, rect.x, tint, x, y]);
-  const animation = {north: sprite(), east: {layers: [sprite({x: 8, shift: [-1, 0]}), sprite({filename: "b.png", tint: [1, 0, 0]})]}};
-  assert.deepEqual(drawMachine({graphics_set: {animation}, panel: sprite()}, draw), {width: 80, height: 16});
-  assert.deepEqual(drawn, [["a.png", 8, [1, 1, 1, 1], 0, 0], ["b.png", 0, [1, 0, 0, 1], 64, 0]]);
+  const drawn = [], draw = ({filename, region, tint, blend}, x, y) => drawn.push([filename, region.left, tint, blend, x, y]);
+  const animation = {north: sprite(), east: {layers: [sprite({x: 8, shift: [-1, 0]}), sprite({filename: "lamp.png", tint: [1, 0, 0], draw_as_glow: true, blend_mode: "additive"})]}};
+  const working_visualisations = [{always_draw: true, secondary_draw_order: -1, animation: sprite({filename: "base.png"})}];
+  assert.deepEqual(drawMachine({graphics_set: {animation, working_visualisations}, panel: sprite()}, draw), {width: 80, height: 16});
+  assert.deepEqual(drawn, [["base.png", 0, [1, 1, 1, 1], "normal", 64, 0], ["a.png", 8, [1, 1, 1, 1], "normal", 0, 0],
+    ["lamp.png", 0, [1, 0, 0, 1], "additive", 64, 0]]);
   assert.deepEqual(warn.mock.calls.map(({arguments: [, ...what]}) => what), [["panel", "unsupported-artwork"]]);
   assert.equal(drawMachine({}, draw), undefined);
 });

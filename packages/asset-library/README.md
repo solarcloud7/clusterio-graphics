@@ -65,8 +65,8 @@ prototype from the same pack as your textures.
 ```js
 import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
 
-// `drawLayer` is yours: cut `rect` out of `filename`, multiply it by `tint`, and draw it at x and y,
-// `width` by `height` pixels large.
+// `drawLayer` is yours: cut `region` out of the file `filename`, multiply it by `tint`, and draw it with `blend`
+// at x and y, `width` by `height` pixels large. The layers come from back to front.
 export function drawMachine(prototype, drawLayer) {
   const {layers, gaps, bounds} = machinePicture(prototype, {direction: 4});
   for (const {path, reason} of gaps) console.warn("Missing in the picture:", path, reason);
@@ -88,23 +88,24 @@ Every texture of the prototype ends up in exactly one place:
 - `gaps` are parts that couldn't be selected, also unknown ones from a mod. The
   layers beside them stay usable. The picture is complete when `gaps` is empty.
 
-Each entry has the `path` in the prototype and a `reason`. `exclusionReasons`
-and `gapReasons` list all reasons. An invalid or misspelled option, or a graphics set
+Each entry has a `path`, which is a place in the prototype and not a file, and a
+`reason`. `exclusionReasons` and `gapReasons` list all reasons. Later versions can
+add some. An invalid or misspelled option, or a graphics set
 that doesn't exist, returns no layers, and `gaps` only says why.
 
 | Option | Meaning |
 | --- | --- |
 | `direction` | 0 north (default), 4 east, 8 south or 12 west |
-| `resolution` | Pixels for each tile, divided by 32. The default is 2 |
+| `pixelsPerTile` | The size of the output. The default is 64, like most original pictures |
 | `frame` | Steps since the start of the animation, from 0. Each layer starts over after its own `frames` steps |
 | `active` | `true` shows the running instead of the idle animation. Effects such as smoke and fire stay excluded |
 | `state`, `waypoint` | A visual state by its name, and a stop of a drill's head. The default is the first one |
 | `wet`, `flipped` | `true` selects another graphics set of the prototype: `wet_mining_graphics_set`, `graphics_set_flipped` or `wet_mining_graphics_set_flipped`. Check that it exists first, because most machines have no flipped set and mirroring the picture would be wrong |
 | `enabledVisuals` | Names of optional parts to show, such as the pipes of a foundry |
 
-Layers come from back to front. To draw other things in between, compare their
-`renderLayer` in `renderLayers`, Factorio's own list from back to front. Colors that
-depend on the game stay yours: `runtimeTint`, `recipeTint`, `applyTint` and
+To draw other things between the layers, compare their `renderLayer` in
+`renderLayers`, Factorio's own list from back to front. Colors that depend on the
+game stay yours: `runtimeTint`, `recipeTint`, `applyTint`, `moduleTint` and
 `tintAsOverlay` say where one is used. Machines are at rest: the doors of a silo are
 closed and the slots of a beacon are empty. The crane of an agricultural tower is a
 gap, because the game places its parts in three dimensions.

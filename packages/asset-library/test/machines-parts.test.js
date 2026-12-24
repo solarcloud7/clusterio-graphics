@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {exclusionReasons, gapReasons, machinePicture, renderLayers} from "@solarcloud7/clusterio-asset-library/machines";
+import {applyTints, exclusionReasons, gapReasons, machinePicture, recipeTints, renderLayers} from "@solarcloud7/clusterio-asset-library/machines";
 import {layerRoles} from "@solarcloud7/clusterio-asset-library/pipes";
 import {fates, unmentioned} from "../../../test/fixtures/machine-parts.mjs";
 
@@ -169,7 +169,7 @@ const reasons = {
   "ambiguous-empty-style": beacon({use_for_empty_slots: true}, {use_for_empty_slots: true}), "empty-layers": set({animation: {layers: []}}),
   "invalid-animation": body({run_mode: "sideways"}), "invalid-crane": [{type: "agricultural-tower"}], "invalid-direction": [{}, {direction: 2}],
   "invalid-door": silo({robot_door: 1}), "invalid-flag": [{}, {wet: 1}], "invalid-frame": [{}, {frame: -1}], "invalid-options": [{}, null], "invalid-geometry": body({width: 9}),
-  "invalid-order": drawn({secondary_draw_order: 0.5}), "invalid-origin": body({x: -8}), "invalid-resolution": [{}, {resolution: 0}],
+  "invalid-order": drawn({secondary_draw_order: 0.5}), "invalid-origin": body({x: -8}), "invalid-pixels-per-tile": [{}, {pixelsPerTile: 0}],
   "invalid-roles": [{}, {roles: ["shade"]}], "invalid-sequence": body({frame_sequence: [2]}), "invalid-state": [{graphics_set: {}}, {state: "x"}],
   "invalid-stripes": set({animation: {size: 8, stripes: [{}]}}), "invalid-tint": body({tint: ["red", 0, 0]}), "invalid-transform": body({scale: 0}),
   "invalid-visuals": [{}, {enabledVisuals: "x"}], "invalid-waypoint": [{}, {waypoint: 0.5}], "missing-body": [{icon: "a.png"}],
@@ -197,4 +197,6 @@ test("the type declarations contain the same words as the lists", () => {
   assert.deepEqual([...layerRoles, ...words("exclusionReasons")], exclusionReasons);
   assert.deepEqual(words("gapReasons"), gapReasons);
   assert.deepEqual(words("renderLayers"), renderLayers);
+  assert.deepEqual(words("recipeTints"), recipeTints);
+  assert.deepEqual(words("applyTints"), applyTints);
 });

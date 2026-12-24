@@ -10,7 +10,7 @@ function stripeCell(stripes, index, {width, height}) {
   for (const stripe of stripes) {
     const {filename, width_in_frames: columns, height_in_frames: rows, x = 0, y = 0} = stripe ?? {};
     if (!positive(columns) || !positive(rows) || !natural(x) || !natural(y) || typeof filename !== "string" || !filename) return;
-    if (cell < columns * rows) return {filename, ...sheetCell({x, y, width, height}, cell, columns)};
+    if (cell < columns * rows) return {filename, region: sheetCell({x, y, width, height}, cell, columns)};
     cell -= columns * rows;
   }
 }
@@ -38,7 +38,7 @@ function cycle({frame_count: count = 1, frame_sequence: sequence, run_mode: mode
   return {index: sequence ? sequence[position] - 1 : position, frames: once * repeats, count};
 }
 
-// Returns the file and rectangle of one step, or the reason why they aren't known.
+// Returns the file and region of one step, or the reason why they aren't known.
 export function crop(sprite, step) {
   const played = cycle(sprite, step);
   if (typeof played === "string") return played;
@@ -48,12 +48,12 @@ export function crop(sprite, step) {
   if (size !== undefined && (width !== sheet.width || height !== sheet.height)) return "invalid-geometry";
   const columns = sprite.line_length || count;
   if (![sheet.width, sheet.height, columns].every(positive)) return "invalid-geometry";
-  const found = (filename, {left: x, top: y, width, height}) => natural(x + width) && natural(y + height)
-    ? {filename, frame: index, frames, rect: {x, y, width, height}} : "invalid-geometry";
+  const found = (filename, region) => natural(region.left + region.width) && natural(region.top + region.height)
+    ? {filename, region, frames} : "invalid-geometry";
   if (sprite.stripes !== undefined) {
     if (sprite.filename || sprite.filenames) return "unsupported-layout";
     const cell = stripeCell(sprite.stripes, index, sheet);
-    return cell ? found(cell.filename, cell) : "invalid-stripes";
+    return cell ? found(cell.filename, cell.region) : "invalid-stripes";
   }
   let {filename} = sprite, cell = index;
   if (sprite.filenames !== undefined) {

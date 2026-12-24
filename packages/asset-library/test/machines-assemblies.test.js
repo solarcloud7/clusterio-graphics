@@ -34,8 +34,8 @@ test("a crafting frame cannot advance launch or delivery animations on a silo wi
     arm_03_front_animation: strip, robot_door: {animation: strip}, satellite_animation: strip,
   }), {frame: 1});
   assert.deepEqual(result.gaps, []);
-  const cells = Object.fromEntries(result.layers.map(({path, rect}) =>
-    [path, pixels.map(row => row.slice(rect.x, rect.x + rect.width))]));
+  const cells = Object.fromEntries(result.layers.map(({path, region: {left, width}}) =>
+    [path, pixels.map(row => row.slice(left, left + width))]));
   const first = [[1, 2], [5, 6]];
   assert.deepEqual(cells, {
     "robot_door.animation": first, arm_01_back_animation: first, arm_02_right_animation: [[3, 4], [7, 8]],

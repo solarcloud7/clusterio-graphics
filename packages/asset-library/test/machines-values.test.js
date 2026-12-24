@@ -13,6 +13,8 @@ test("a documented \"none\" is a value like any other", () => {
   // A color of the recipe wins over the other one.
   const [both] = machinePicture(visual({apply_recipe_tint: "tertiary", apply_tint: "status"})).layers;
   assert.deepEqual([both.recipeTint, both.applyTint], ["tertiary", undefined]);
+  assert.deepEqual(machinePicture(visual({apply_recipe_tint: "sixth"})).gaps, [{path: "graphics_set.working_visualisations[0].animation", reason: "invalid-tint"}]);
+  assert.equal(machinePicture(visual({apply_tint: "primary"})).gaps[0].reason, "invalid-tint");
   assert.equal(machinePicture(visual({effect: "uranium-glow"})).gaps[0].reason, "unsupported-visual");
 });
 
@@ -37,7 +39,7 @@ test("a still picture doesn't move because of values that only animations have",
     const {layers, gaps} = machinePicture(prototype, {frame: 3, roles: ["body", "shadow"]});
     assert.deepEqual(gaps, [], name);
     const layer = layers.at(-1);
-    assert.deepEqual([layer.rect.x, layer.rect.y, layer.frames, layer.animationSpeed], [0, 0, 1, 1], name);
+    assert.deepEqual([layer.region.left, layer.region.top, layer.frames, layer.animationSpeed], [0, 0, 1, 1], name);
   }
 });
 
@@ -53,4 +55,13 @@ test("options that mean nothing are refused with their name", () => {
     assert.deepEqual(machinePicture(prototype, options).layers, []);
   }
   assert.equal(machinePicture(prototype, {wet: false, active: undefined, state: undefined}).layers.length, 1);
+});
+
+test("a module tint of a beacon has its own name, and only for the parts that use it", () => {
+  const part = apply_tint => ({apply_tint, animation: sprite()});
+  const tints = apply_module_tint => machinePicture({type: "beacon", graphics_set: {apply_module_tint, animation_list: [part(true), part(false)],
+    module_visualisations: [{use_for_empty_slots: true, slots: [[{has_empty_slot: true, apply_module_tint: "quaternary", pictures: sprite()}]]}]}})
+    .layers.map(({moduleTint, applyTint}) => [moduleTint, applyTint]);
+  assert.deepEqual(tints("secondary"), [["secondary", undefined], [undefined, undefined], ["quaternary", undefined]]);
+  assert.deepEqual(tints("none")[0], [undefined, undefined]);
 });

@@ -15,7 +15,7 @@ test("animation list bodies default to visible even when idle playback is disabl
   const picture = machinePicture(device, {frame: 3});
   assert.deepEqual(picture.gaps, []);
   assert.deepEqual(files(picture), ["shell.png", "glow.png"]);
-  assert.deepEqual(picture.layers[0].rect, {x: 2, y: 2, width: 2, height: 2});
+  assert.deepEqual(picture.layers[0].region, {left: 2, top: 2, width: 2, height: 2});
   assert.deepEqual(picture.excluded.map(item => item.reason), ["shadow"]);
   assert.deepEqual(files(machinePicture(device, {roles: ["body", "shadow"]})), ["shell.png", "shadow.png"]);
 });
@@ -41,7 +41,7 @@ test("empty slot layers take the first variation independently of animation and 
   assert.deepEqual(picture.layers.slice(0, 4).map(l => [l.renderLayer, l.secondaryDrawOrder]),
     [["floor-mechanics", 0], ["lower-object", 0], ["object", -2], ["object", 0]]);
   const pixels = [[1, 1, 2, 2, 3, 3, 4, 4], [1, 1, 2, 2, 3, 3, 4, 4]];
-  for (const {rect: {x, width}} of picture.layers.filter(l => l.filename === "socket.png")) {
+  for (const {region: {left: x, width}} of picture.layers.filter(l => l.filename === "socket.png")) {
     assert.deepEqual(pixels.map(row => row.slice(x, x + width)), [[1, 1], [1, 1]]);
   }
   assert.deepEqual(picture.excluded.map(item => item.path), ["graphics_set.animation_list[2]",
@@ -102,6 +102,6 @@ test("a striped working visual alone supplies the body across the last short she
     const picture = machinePicture(machine, {frame});
     assert.deepEqual(picture.gaps, []);
     assert.deepEqual(files(picture), [file]);
-    assert.deepEqual(picture.layers[0].rect, {x, y, width: 2, height: 4});
+    assert.deepEqual(picture.layers[0].region, {left: x, top: y, width: 2, height: 4});
   }
 });

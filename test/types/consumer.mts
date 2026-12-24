@@ -138,7 +138,8 @@ export async function signal(prototype: Record<string, unknown>) {
     selectSignal(table, {...placement, color: "blue"})?.["elevated-rail-screw"]];
 }
 
-import {machinePicture, type ExclusionReason, type GapReason, type MachineOptions} from "@solarcloud7/clusterio-asset-library/machines";
+import type {LayerStyle} from "@solarcloud7/clusterio-asset-library/pipes";
+import {machinePicture, renderLayers, type ExclusionReason, type GapReason, type MachineOptions} from "@solarcloud7/clusterio-asset-library/machines";
 
 export function machine(prototype: Record<string, unknown>, options: MachineOptions = {flipped: false, enabledVisuals: []}) {
   const {layers, gaps, excluded, bounds} = machinePicture(prototype, {...options, roles: ["body", "shadow"]});
@@ -149,7 +150,13 @@ export function machine(prototype: Record<string, unknown>, options: MachineOpti
   if (reason === "conections") return;
   // @ts-expect-error So is a misspelled role.
   machinePicture(prototype, {roles: ["shade"]});
-  return layers.map(({role, filename, rect, x, y, tint: [red]}) => ({role, filename, rect, x: x + bounds.anchorX, y: y + bounds.anchorY, red}));
+  // @ts-expect-error And a misspelled option.
+  machinePicture(prototype, {fliped: true});
+  // @ts-expect-error A render layer is one of Factorio's.
+  if (layers[0].renderLayer === "objects") return;
+  const style: LayerStyle = layers[0], between = renderLayers.indexOf(layers[0].renderLayer) < renderLayers.indexOf("item-in-inserter-hand");
+  if (between && style.tint[3] < 1) return;
+  return layers.map(({role, filename, region, x, y, tint: [red]}) => ({role, filename, region, x: x + bounds.anchorX, y: y + bounds.anchorY, red}));
 }
 
 import {beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";

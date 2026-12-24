@@ -39,7 +39,7 @@ export function extras(selection) {
       if (item.always_draw === false) return exclude(path, "activity");
       visit(item.animation, path + ".animation", {
         renderLayer: item.render_layer ?? "object", order: item.secondary_draw_order ?? 0,
-        applyTint: item.apply_tint ? set.apply_module_tint : undefined,
+        tints: {module: item.apply_tint ? set.apply_module_tint : undefined},
       });
     });
   }
@@ -49,6 +49,7 @@ export function extras(selection) {
     if (!layer.has_empty_slot) return exclude(path, "modules");
     emptyPicture(layer.pictures, path + ".pictures", {
       renderLayer: layer.render_layer ?? "object", order: layer.secondary_draw_order ?? 0,
+      tints: {module: layer.apply_module_tint},
     }, selection);
   }
 

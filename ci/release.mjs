@@ -30,6 +30,7 @@ const files = [
   "machines/order.js",
   "machines/reasons.js",
   "machines/special.js",
+  "machines/tints.js",
   "offline/cache.js",
   "offline/definitions.js",
   "offline/exporter.js",

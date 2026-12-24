@@ -20,7 +20,7 @@ test("fusion uses the requested directional animation, independent of connection
     assert.deepEqual(result.gaps, []);
     assert.deepEqual(files(result), [side + ".png"]);
     assert.equal(result.layers[0].renderLayer, "higher-object-under");
-    assert.deepEqual(result.layers[0].rect, {x: 8, y: 3, width: 4, height: 3});
+    assert.deepEqual(result.layers[0].region, {left: 8, top: 3, width: 4, height: 3});
     const path = "graphics_set." + side + "_graphics_set.";
     assert.equal(excluded(result)[path + "fluid_input_graphics"], "connections");
     assert.equal(excluded(result)[path + "working_light"], "activity");
@@ -108,10 +108,10 @@ test("collector underbody uses cardinal cells independently of animation time", 
     assert.deepEqual(result.gaps, []);
     assert.deepEqual(files(result), ["lower.png", "middle.png", "top.png"]);
     const [lower, middle] = result.layers;
-    assert.equal(pixels[lower.rect.y][lower.rect.x], [0, 4, 24, 28][i]);
+    assert.equal(pixels[lower.region.top][lower.region.left], [0, 4, 24, 28][i]);
     assert.deepEqual(lower.shift, [0.5, 2]);
-    assert.equal(middle.frame, [0, 6, 4, 2][i]);
-    assert.equal(result.layers[2].frame, 6);
+    assert.equal(middle.region.left, [0, 24, 16, 8][i]);
+    assert.equal(result.layers[2].region.left, 24);
     assert.deepEqual(result.excluded.map(e => e.reason).sort(), Array(6).fill("activity"));
   }
 });
@@ -138,7 +138,7 @@ test("collector split files, symmetric views and unsupported layouts keep their 
   ]}, animation: sprite("top")});
   const result = machinePicture(collector, {direction: 12});
   assert.deepEqual(files(result), ["b.png", "symmetric.png", "top.png"]);
-  assert.deepEqual(result.layers[0].rect, {x: 8, y: 0, width: 8, height: 8});
-  assert.equal(result.layers[1].frame, 1);
+  assert.deepEqual(result.layers[0].region, {left: 8, top: 0, width: 8, height: 8});
+  assert.equal(result.layers[1].region.left, 4);
   assert.deepEqual(result.gaps.map(g => g.path), [2, 3].map(i => "graphics_set.below_ground_pictures.layers[" + i + "]"));
 });

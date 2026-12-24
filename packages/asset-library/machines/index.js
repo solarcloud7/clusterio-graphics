@@ -7,9 +7,11 @@ import {crop, positive, still} from "./frames.js";
 import {hasArt, leftovers} from "./leftovers.js";
 import {optionGaps} from "./options.js";
 import {drawingOrder, renderLayers} from "./order.js";
+import {tints} from "./tints.js";
 import {color, layerRole} from "../images/layers.js";
 
 export {renderLayers} from "./order.js";
+export {applyTints, recipeTints} from "./tints.js";
 export {exclusionReasons, gapReasons} from "./reasons.js";
 
 const sides = ["north", "east", "south", "west"];
@@ -18,7 +20,6 @@ const record = value => value !== null && typeof value === "object" && !Array.is
 const pair = v => Array.isArray(v) ? v : [v?.x, v?.y];
 const zero = [0, 0];
 const vector = v => v.length === 2 && Number.isFinite(v[0]) && Number.isFinite(v[1]);
-const named = value => value === "none" ? undefined : value;
 const present = (obj, key) => Object.hasOwn(obj, key);
 const parts = ["structure", "picture", "base_visualisation"];
 const fields = new Set([...parts, "animation", "idle_animation", "working_visualisations",
@@ -53,7 +54,7 @@ export function machinePicture(prototype, options = {}) {
   const layers = [], gaps = optionGaps(options), excluded = [];
   const result = () => ({layers: drawingOrder(layers), bounds: bounds(layers), gaps, excluded});
   if (gaps.length) return result();
-  const {direction = 0, frame = 0, resolution = 2, waypoint = 0, roles = ["body", "glow"]} = options;
+  const {direction = 0, frame = 0, pixelsPerTile = 64, waypoint = 0, roles = ["body", "glow"]} = options;
   const gap = (path, reason) => gaps.push({path, reason});
   const exclude = (path, reason) => excluded.push({path, reason});
   const root = (options.wet ? "wet_mining_graphics_set" : "graphics_set") + (options.flipped ? "_flipped" : "");
@@ -90,19 +91,20 @@ export function machinePicture(prototype, options = {}) {
     const source = crop(sprite, context.frame ?? frame);
     if (typeof source === "string") return gap(path, source);
     const tint = color(sprite.tint);
-    if (!tint.every(Number.isFinite)) return gap(path, "invalid-tint");
+    const chosen = tints(context.tints ?? {});
+    if (!chosen || !tint.every(Number.isFinite)) return gap(path, "invalid-tint");
     const animationSpeed = (context.clock ?? sprite).animation_speed ?? 1;
     if (!Number.isFinite(animationSpeed) || animationSpeed <= 0) return gap(path, "invalid-animation");
     const own = pair(sprite.shift ?? zero);
     const scale = sprite.scale ?? 1;
     if (!vector(own) || !Number.isFinite(scale) || scale <= 0) return gap(path, "invalid-transform");
     const shift = [own[0] + context.offset[0], own[1] + context.offset[1]];
-    const w = source.rect.width * scale * resolution, h = source.rect.height * scale * resolution;
+    const w = source.region.width * scale * pixelsPerTile / 32, h = source.region.height * scale * pixelsPerTile / 32;
     const width = Math.round(w), height = Math.round(h);
     // Odd generator and boiler cells keep their half-pixel extent until placement.
     // Existing graphics-set layers are centred on the rounded destination.
-    const x = Math.round(shift[0] * 32 * resolution - (context.sourceCentre ? w : width) / 2);
-    const y = Math.round(shift[1] * 32 * resolution - (context.sourceCentre ? h : height) / 2);
+    const x = Math.round(shift[0] * pixelsPerTile - (context.sourceCentre ? w : width) / 2);
+    const y = Math.round(shift[1] * pixelsPerTile - (context.sourceCentre ? h : height) / 2);
     if (!positive(width) || !positive(height) || !Number.isSafeInteger(x) || !Number.isSafeInteger(y)) {
       return gap(path, "invalid-transform");
     }
@@ -111,7 +113,7 @@ export function machinePicture(prototype, options = {}) {
     layers.push({path, role, ...source, frames, animationSpeed, scale, shift, x, y, width, height,
       renderLayer: context.renderLayer, secondaryDrawOrder: context.order, blend,
       tint, tintAsOverlay: !!sprite.tint_as_overlay, runtimeTint: !!sprite.apply_runtime_tint,
-      recipeTint: context.recipeTint, applyTint: context.applyTint});
+      ...chosen});
   }
 
   function visit(node, path, context = base) {
@@ -186,14 +188,13 @@ export function machinePicture(prototype, options = {}) {
       delta = pair(set.shift_animation_waypoints?.[side]?.[waypoint]);
       if (!vector(delta)) return gap(path, "invalid-waypoint");
     }
-    const recipeTint = named(v.apply_recipe_tint);
     visit(v[key], path + "." + key, {
       offset: [offset[0] + delta[0], offset[1] + delta[1]],
       // These frames follow the way between two stops, not the clock.
       frame: v.frame_based_on_shift_animation_progress ? 0 : undefined,
       renderLayer: v.render_layer ?? "object",
       order: v[side + "_secondary_draw_order"] ?? v.secondary_draw_order ?? 0,
-      recipeTint, applyTint: recipeTint ? undefined : named(v.apply_tint),
+      tints: {recipe: v.apply_recipe_tint, apply: v.apply_tint},
     });
   }
 

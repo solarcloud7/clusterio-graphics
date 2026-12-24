@@ -8,7 +8,7 @@ const picture = (animation, options) => machinePicture({graphics_set: {animation
 const cells = (animation, steps) => Array.from({length: steps}, (_, frame) => {
   const {layers, gaps} = picture(animation, {frame});
   assert.deepEqual(gaps, []);
-  return layers.length === 1 ? layers[0].rect.x / 10 : layers.map(({rect}) => rect.x / 10);
+  return layers.length === 1 ? layers[0].region.left / 10 : layers.map(({region}) => region.left / 10);
 });
 
 test("the run mode decides the order of the frames, and the cycle starts over at its end", () => {
@@ -41,16 +41,16 @@ test("the shadow of a collector uses the cell of its direction at every step", (
   for (const [i, x] of [0, 228, 456, 684].entries()) for (let frame = 0; frame < 16; frame++) {
     const {layers, gaps} = machinePicture(prototype, {direction: i * 4, frame, roles: ["body", "shadow"]});
     assert.deepEqual(gaps, []);
-    assert.deepEqual([layers[1].frame, layers[1].rect], [i, {x, y: 0, width: 228, height: 252}]);
-    assert.equal(layers[0].frame, frame);
+    assert.deepEqual(layers[1].region, {left: x, top: 0, width: 228, height: 252});
+    assert.deepEqual(layers[0].region, {left: frame % 4 * 8, top: Math.floor(frame / 4) * 8, width: 8, height: 8});
   }
 });
 
 test("a frame is found in the right line of the right file", () => {
   // Zero, like a missing line length, means one line.
-  assert.deepEqual(picture(sprite({frame_count: 5, line_length: 0}), {frame: 4}).layers[0].rect, {x: 40, y: 0, width: 10, height: 20});
+  assert.deepEqual(picture(sprite({frame_count: 5, line_length: 0}), {frame: 4}).layers[0].region, {left: 40, top: 0, width: 10, height: 20});
   const files = {width: 10, height: 20, x: 3, y: 5, filenames: ["a.png", "b.png"], line_length: 4, lines_per_file: 2, frame_count: 15};
-  const at = frame => { const [{filename, rect}] = picture(files, {frame}).layers; return [filename, rect.x, rect.y]; };
+  const at = frame => { const [{filename, region}] = picture(files, {frame}).layers; return [filename, region.left, region.top]; };
   assert.deepEqual([at(7), at(8), at(14)], [["a.png", 33, 25], ["b.png", 3, 5], ["b.png", 23, 25]]);
   for (const odd of [{filenames: ["a.png"]}, {slice: 8}, {lines_per_file: undefined}, {filename: "c.png"}]) {
     assert.ok(picture({...files, ...odd}, {frame: 14}).gaps.length, JSON.stringify(odd));
@@ -58,7 +58,7 @@ test("a frame is found in the right line of the right file", () => {
 });
 
 test("the first cell is at `position` only when x and y are both zero", () => {
-  const corner = options => { const {rect: {x, y}} = picture(sprite(options)).layers[0]; return [x, y]; };
+  const corner = options => { const {region: {left, top}} = picture(sprite(options)).layers[0]; return [left, top]; };
   assert.deepEqual(corner({position: [30, 40]}), [30, 40]);
   assert.deepEqual(corner({x: 0, y: 0, position: {x: 30, y: 40}}), [30, 40]);
   assert.deepEqual(corner({x: 10, position: [30, 40]}), [10, 0]);
@@ -85,13 +85,13 @@ test("the first layer sets the pace of all layers, and a parked part has a singl
     assert.equal(picture(sprite(odd)).gaps[0].reason, "invalid-animation", JSON.stringify(odd));
   }
   assert.deepEqual(machinePicture({type: "rocket-silo", arm_01_back_animation: sprite({frame_count: 8})}, {frame: 5}).layers
-    .map(({frame, frames}) => [frame, frames]), [[0, 1]]);
+    .map(({region, frames}) => [region.left, frames]), [[0, 1]]);
 });
 
 test("the wheels of a drill that stands at a stop don't turn with the animation", () => {
   const wheels = {always_draw: true, animated_shift: true, frame_based_on_shift_animation_progress: true, animation: sprite({frame_count: 3})};
   const prototype = {graphics_set: {animation: sprite({frame_count: 3}), working_visualisations: [wheels]}};
-  assert.deepEqual(machinePicture(prototype, {frame: 2}).layers.map(({frame, frames}) => [frame, frames]), [[2, 3], [0, 1]]);
+  assert.deepEqual(machinePicture(prototype, {frame: 2}).layers.map(({region, frames}) => [region.left, frames]), [[20, 3], [0, 1]]);
 });
 
 test("a glow is offered as such, because Factorio draws it like a body and as a light", () => {
