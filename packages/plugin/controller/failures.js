@@ -1,15 +1,23 @@
+import {errorCodes} from "@solarcloud7/clusterio-asset-library";
+
 // What can fail, as the log names it.
 export const areas = Object.freeze(["synchronization", "status", "items", "files", "inventory", "pack", "connection",
   "process", "download", "account test"]);
 
-// Text from packs, settings and other programs reaches the log. A line break in it would look like another entry.
-export const oneLine = text => String(text).replace(/[\p{Cc}\u2028\u2029]+/gu, " ").slice(0, 4000);
+// Text from packs, settings and other programs reaches the log and the page. A line break in it would look like
+// another entry. Anything can be thrown, and some of it can't even be turned into text.
+const unknown = "Unknown error";
+function safely(read) {
+  try { return read(); } catch { return unknown; }
+}
+export const oneLine = value => safely(() => String(value).replace(/[\p{Cc}\u2028\u2029]+/gu, " ").slice(0, 4000));
 export const quote = value => oneLine(JSON.stringify(value) ?? value).slice(0, 100);
 // Only the trace of an unexpected error has several lines.
-export const trace = error => error?.stack ? [oneLine(error.message), ...error.stack.split("\n").filter(line => /^ +at /.test(line))].join("\n") : oneLine(error);
+const trace = error => safely(() => error.stack
+  ? [oneLine(error.message), ...error.stack.split("\n").filter(line => /^ +at /.test(line))].join("\n") : oneLine(error));
 
 export function tidy(logger) {
-  const write = level => (text, error) => logger[level](oneLine(text) + (error ? "\n" + trace(error) : ""));
+  const write = level => (text, ...errors) => logger[level]([oneLine(text), ...errors.map(trace)].join("\n"));
   return {error: write("error"), warn: write("warn"), audit: write("audit"), info: write("info")};
 }
 
@@ -21,28 +29,31 @@ const networkErrors = new Set(["ECONNREFUSED", "ECONNRESET", "ECONNABORTED", "EP
   "ENETUNREACH", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT",
   "UND_ERR_BODY_TIMEOUT"]);
 
-export const isOutage = ({status, name, cause}) =>
-  status >= 500 || status === 408 || status === 429 || name === "TimeoutError" || networkErrors.has(cause?.code);
-export const isRejection = ({status, code}) => [401, 403, 409].includes(status) || code === "INCOMPATIBLE_SERVICE";
-export const isTimeout = ({name, cause}) =>
-  name === "TimeoutError" || ["UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"].includes(cause?.code);
+export const isOutage = error => error?.status >= 500 || error?.status === 408 || error?.status === 429
+  || error?.name === "TimeoutError" || networkErrors.has(error?.cause?.code);
+export const isRejection = error => [401, 403, 409].includes(error?.status) || error?.code === "INCOMPATIBLE_SERVICE";
+export const isTimeout = error => error?.name === "TimeoutError"
+  || ["UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"].includes(error?.cause?.code);
 // There was no answer at all. The library is stopped, too slow or not trusted.
-export const isUnanswered = error => isTimeout(error) || error instanceof TypeError && !!error.cause;
+export const isUnanswered = error => isTimeout(error) || error?.code === "UNREACHABLE";
 
 // An error whose message was written for the page.
-export const plain = message => Object.assign(new Error(message), {reason: message});
+export const plain = message => Object.assign(new Error(message), {reason: oneLine(message)});
+
+// Why the library couldn't prepare a pack. A dump that isn't JSON would show a part of itself.
+export const unprepared = text => /(valid|end of|after|in) JSON\b/.test(text) ? "The data that Factorio wrote for this mod pack can't be read." : oneLine(text);
 
 // For the log. A failed fetch says why only in its cause.
-export function describeError({message, cause}) {
-  const why = cause && (cause.code ?? cause.message);
+export function describeError(error) {
+  const message = oneLine(error?.message ?? unknown), {cause} = error ?? {}, why = cause && oneLine(cause.code ?? cause.message ?? unknown);
   return why && !message.includes(why) ? message + " (" + why + ")" : message;
 }
 
 // For the page and other plugins. The text of the service stays in the log.
 export function explain(error) {
-  const {reason, code, status, message} = error;
-  if (reason) return reason;
-  if (code === "INCOMPATIBLE_SERVICE") return message;
+  const {reason, code, status, message} = error ?? {};
+  if (reason) return oneLine(reason);
+  if (code === "INCOMPATIBLE_SERVICE") return oneLine(message);
   if (isTimeout(error)) return "The Asset Library took too long to answer.";
   if (isUnanswered(error)) return "The controller could not reach the Asset Library.";
   if (status === 401) return "The Asset Library doesn't accept the controller's token.";
@@ -88,10 +99,10 @@ export function failureLog(logger) {
   return {
     tell,
     failed(area, error, operation = area) {
-      const {reason, status, local, code} = error, key = describeError(error), outage = isOutage(error) && !status;
+      const {reason, status, local, code} = error ?? {}, key = describeError(error), outage = isOutage(error) && !status;
       if (status || local) answered();
       if (outage && [...told.values()].some(failure => failure.outage && !failure.again)) return;
-      const expected = isUnanswered(error) || reason || status || code === "INCOMPATIBLE_SERVICE";
+      const expected = reason || status || errorCodes.includes(code);
       tell(area, "Asset Library " + area + " failed. " + key, {key, outage, operation, unexpected: expected ? undefined : error});
     },
     // Only call this after an answer of the library, never for one that was already here.

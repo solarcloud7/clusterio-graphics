@@ -59,15 +59,15 @@ export async function supplyMods({client, store, missing = [], mods, live}) {
       continue;
     }
     const stream = file.createReadStream();
-    let broken;
-    // A lost connection can leave the stream unread.
-    stream.on("error", error => { broken = error; });
     try {
       await client.upload(pin, stream);
       supplied = true;
     } catch (error) {
-      // A disk that fails while the file is sent looks like a failed request. Neither says anything about the next file.
-      if (broken?.syscall === "read" && !isOutage(error)) failed.push({name, version, flaw: "unreadable", cause: broken.code});
+      // Neither a file that can't be read to its end nor a refused one says anything about the next file.
+      // A lost connection also breaks off the reading, but that is an outage.
+      if (error.code === "INVALID_ARGUMENT" && !isOutage(error)) {
+        failed.push({name, version, flaw: "unreadable", cause: error.cause?.code ?? error.message});
+      }
       else if (error.status === 400) failed.push({name, version, flaw: "damaged", cause: error.message});
       else throw error;
     } finally { stream.destroy(); }

@@ -1,6 +1,6 @@
 import {exportName} from "@solarcloud7/factorio-asset-service/packs";
 import {ExportRequest, isUnread} from "../index.js";
-import {describeError, explain, plain} from "./failures.js";
+import {describeError, explain, oneLine, plain, unprepared} from "./failures.js";
 import {missingMods} from "./mods.js";
 import {patiently} from "./patience.js";
 
@@ -49,7 +49,8 @@ export function exporter({controller, logger, audit, connection, describe, suppl
       throw plain(found.find(isUnread)?.reason ?? "Download Factorio " + game + " first.");
     }
     if (problem && missing.length) throw problem;
-    if (!revision) throw plain(error ?? (missingMods(missing) || "The export didn't finish."));
+    if (error) throw Object.assign(plain(error), {reason: unprepared(error)});
+    if (!revision) throw plain(missingMods(missing) || "The export didn't finish.");
     return result;
   }
 
@@ -74,7 +75,7 @@ export function exporter({controller, logger, audit, connection, describe, suppl
     if (!connection().client) return {error: "The Asset Library isn't running."};
     try {
       if (!describe(pair)) return {error: "This mod pack no longer exists."};
-    } catch (error) { return {error: error.message}; }
+    } catch (error) { return {error: oneLine(error.message)}; }
     audit(src, "started an export of mod pack " + pair.packId + " with Factorio " + pair.version + ".");
     // The status reports the rest.
     start(pair).catch(() => {});

@@ -17,7 +17,7 @@ import {archive, image, sha} from "../../../test/fixtures/installation.mjs";
 import {settings as expectedSettings, startupKey} from "../../../test/fixtures/startup.mjs";
 import {listen, openService} from "../../service/src/index.js";
 import setupController from "../controller/index.js";
-import {failureLog, tidy} from "../controller/failures.js";
+import {explain, failureLog, isOutage, isRejection, tidy} from "../controller/failures.js";
 import {describePack} from "../controller/pack.js";
 import {recorder} from "./artwork-fixture.mjs";
 import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, ExportRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
@@ -674,8 +674,8 @@ test("a repair keeps partial artwork through an outage and follows the same reje
   await f.wait(1);
   await f.service.declare("chat", {required: [item]});
   const id = sha(image([77]));
-  await rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
-  const paint = await readFile(f.roots.paint);
+  const damage = () => rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  await damage();
   const publication = f.provider.catalog(1);
   const {fetch} = globalThis;
   const upload = answer => (url, options) => options.method === "PUT" ? answer(url, options) : fetch(url, options);
@@ -706,12 +706,13 @@ test("a repair keeps partial artwork through an outage and follows the same reje
     await interrupt(t, f, upload(answer), state);
     assert.equal(changed.mock.callCount(), 0);
     detach();
-    // A missing local file by itself leaves the other artwork usable.
-    await rm(f.roots.paint);
+    // The next answer begins with a published pack that has the same damage.
     await f.command({action: "rebuild", packId: 1});
-    await f.wait(1, "incomplete");
-    assert.equal(f.provider.status(1).available, true);
-    await writeFile(f.roots.paint, paint);
+    await f.wait(1, "ready");
+    await damage();
+    await f.command({action: "rebuild", packId: 1});
+    await f.wait(1, "ready");
+    await damage();
   }
 });
 
@@ -1028,6 +1029,82 @@ test("consumers learn about each repaired mod file, also when another one is sti
   mock.restore();
   assert.equal(published.mock.callCount(), 1);
   assert.ok(f.provider.catalog(2));
+});
+
+test("artwork of a replaced build goes away as soon as the library has moved on to a new selection", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const changed = t.mock.fn(), generation = "a".repeat(64);
+  t.after(f.provider.onCatalogChanged(changed));
+  // The library has another build of the same version and lost the mod, whose file here is damaged.
+  const answer = rewrite((value, url, {method}) => method === "GET" ? {...value, outdated: true}
+    : {name: value.name, packId: value.packId, generation, phase: "acquiring", missing: [{kind: "archive", ...f.paint}]});
+  await writeFile(f.roots.paint, "not a mod");
+  await interrupt(t, f, answer, "waiting");
+  assert.equal(f.provider.status(1).detail, "The mod file paint 1.0.0 is damaged.");
+  assert.equal(f.provider.catalog(1), undefined);
+  assert.equal(changed.mock.callCount(), 1);
+});
+
+test("text of a mod or a broken dump stays on one line everywhere it is shown", async t => {
+  let output = "";
+  const f = await environment(t, async (binary, args, options) => {
+    if (output instanceof Error) throw output;
+    await simulateFactorio(binary, args, options);
+    await writeFile(join(options.cwd, "script-output", "data-raw-dump.json"), output);
+  });
+  const texts = async () => {
+    const rows = (await f.libraryStatus()).exports;
+    return [f.provider.status(1).detail, rows.find(({packId}) => packId === 2)?.reason];
+  };
+  let option = 0;
+  const attempt = async text => {
+    output = text;
+    f.packs.get(1).settings.startup.set("option", {value: ++option});
+    f.packs.get(2).settings.startup.set("option", {value: ++option});
+    await f.hooks.modPacksUpdated.invoke([f.packs.get(1)]);
+    await f.wait(1, "failed");
+    await f.request(ExportRequest, {packId: 2, version: game});
+    await t.waitFor(async () => assert.equal((await f.libraryStatus()).exports.find(({packId}) => packId === 2)?.state, "failed"), {timeout: 5000});
+    return texts();
+  };
+  await f.wait(1, "failed");
+  for (const text of ["", "Private\nwords", "{\"a\": 1} Private", "{Private"]) {
+    assert.deepEqual(await attempt(text), Array(2).fill("The data that Factorio wrote for this mod pack can't be read."), text);
+  }
+  assert.deepEqual(await attempt(new Error("Mod paint failed\n2026-01-01 [error] Forged")), Array(2).fill("Mod paint failed 2026-01-01 [error] Forged"));
+});
+
+test("any thrown value can be logged and explained", () => {
+  const silent = {get message() { throw new Error("No message"); }, get stack() { throw new Error("No stack"); }};
+  const odd = [undefined, null, 5, "text", {}, {stack: 5}, {message: 5}, Object.create(null), {message: Object.create(null)}, {cause: {code: 5}},
+    {reason: Object.create(null)}, Symbol("odd")];
+  for (const error of odd) {
+    const {log, logger} = recorder(), out = tidy(logger);
+    out.error("Asset Library listener failed.", error);
+    failureLog(out).failed("synchronization", error);
+    assert.equal(log.length, 2);
+    for (const [, text] of log) assert.match(text, /^Asset Library /);
+    assert.equal(typeof explain(error), "string");
+    assert.ok(!isOutage(error) && !isRejection(error));
+  }
+  const {log, logger} = recorder();
+  tidy(logger).error("Asset Library listener failed.", silent);
+  assert.deepEqual(log, [["error", "Asset Library listener failed.\nUnknown error"]]);
+});
+
+test("a listener that throws something odd doesn't end the controller or stop the others", async t => {
+  const f = await environment(t), heard = t.mock.fn();
+  await f.wait(1);
+  for (const error of [{stack: 5}, Object.create(null), undefined]) {
+    t.after(f.provider.onCatalogChanged(() => { throw error; }));
+    t.after(f.provider.onCatalogChanged(async () => { throw error; }));
+  }
+  t.after(f.provider.onCatalogChanged(heard));
+  await f.choose(2);
+  await f.wait(2);
+  assert.equal(heard.mock.callCount(), 2);
+  assert.equal(f.log.filter(([level, text]) => level === "error" && text.startsWith("Asset Library listener failed.")).length, 12);
 });
 
 test("the answer after an upload is checked like the first one", async t => {
@@ -1385,15 +1462,22 @@ test("a repair after a reader's rejection stays hidden until it succeeds", async
   const {fetch} = globalThis;
   await interrupt(t, f, (url, options) => options.method === "PUT" ? respond(403)() : fetch(url, options), "failed");
   assert.equal(changed.mock.callCount(), 0);
-  // The controller lacks only this file. The other artwork is usable again.
+  // The library accepts the controller again, but the controller lacks a good file for the repair.
   const paint = await readFile(f.roots.paint);
-  await rm(f.roots.paint);
-  await f.command({action: "rebuild", packId: 1});
-  await f.wait(1, "incomplete");
-  assert.equal(f.provider.status(1).available, true);
+  for (const [spoil, reason] of [[() => rm(f.roots.paint), "missing"], [() => writeFile(f.roots.paint, "not a mod"), "damaged"]]) {
+    await spoil();
+    for (let i = 0; i < 2; i++) {
+      await f.command({action: "rebuild", packId: 1});
+      await f.wait(1, "waiting");
+      assert.equal(f.provider.status(1).detail, "The mod file paint 1.0.0 is " + reason + ".");
+      assert.equal(f.provider.status(1).available, false);
+    }
+  }
+  assert.equal(changed.mock.callCount(), 0);
   await writeFile(f.roots.paint, paint);
   await f.command({action: "rebuild", packId: 1});
   await f.wait(1, "ready");
+  assert.equal(changed.mock.callCount(), 1);
 });
 
 test("a rejection while an archive is being opened stops its upload and closes the file", async t => {
@@ -1437,7 +1521,7 @@ function rewrite(change, seen = []) {
     seen.push(options.method);
     const response = await fetch(url, options);
     if (!/\/selections\/[^/]+(\/retry)?$/.test(url)) return response;
-    return Response.json(change(await response.json(), url));
+    return Response.json(change(await response.json(), url, options));
   };
 }
 

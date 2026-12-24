@@ -6,7 +6,7 @@ import {attachStatus} from "./status.js";
 import {attachArtwork} from "./artwork.js";
 import {instanceChoices} from "./choices.js";
 import {exporter} from "./exports.js";
-import {describeError, explain, failureLog, isOutage, isRejection, tidy} from "./failures.js";
+import {describeError, explain, failureLog, isOutage, isRejection, oneLine, tidy, unprepared} from "./failures.js";
 import {itemReaders} from "./items.js";
 import {missingMods, supplyMods} from "./mods.js";
 import {describePack} from "./pack.js";
@@ -110,7 +110,7 @@ export default async function setupController({controller, plugin, logger: outpu
   });
 
   function notify(listeners, value) {
-    const failed = error => logger.error("Asset Library listener failed.", error ?? "Unknown error");
+    const failed = error => logger.error("Asset Library listener failed.", error);
     for (const listener of [...listeners]) {
       try { Promise.resolve(listener(value)).catch(failed); } catch (error) { failed(error); }
     }
@@ -138,7 +138,7 @@ export default async function setupController({controller, plugin, logger: outpu
   }
 
   // Withdraw the publication for a synchronization or a reader alike. Replacing the job stops a pending
-  // synchronization. The next one holds back partial artwork, or every retry would publish and withdraw it again.
+  // synchronization. The next one holds back partial artwork.
   function reject(error) {
     current = {...current, busy: false, held: true, state: failureState(error), detail: explain(error), error};
     schedule();
@@ -169,7 +169,7 @@ export default async function setupController({controller, plugin, logger: outpu
     else failures.forget("pack");
     job.state = result.phase;
     job.error = undefined;
-    job.detail = result.error ?? (absence(result.missing) || (result.gaps?.length ? result.gaps.length + " coverage gaps" : ""));
+    job.detail = result.error ? unprepared(result.error) : (absence(result.missing) || (result.gaps?.length ? result.gaps.length + " coverage gaps" : ""));
     if (!result.revision) {
       job.detail ||= "The mod pack is being prepared.";
       return announce(withdraw(job.detail));
@@ -199,11 +199,11 @@ export default async function setupController({controller, plugin, logger: outpu
       publication: {revision, fingerprint: revision, open: async () => client.openRevision(revision, {capped: true})}};
   }
 
-  // A repair can still fail while other layers are already usable.
+  // A repair can still fail while other layers are already usable. After a refusal nothing comes back before the
+  // repair has succeeded, or every retry would publish and withdraw it again.
   function offer(job, result) {
     if (!result.revision || !result.missing?.length) return;
-    if (job.held) job.partial = result;
-    else publish(job, result);
+    if (!job.held) publish(job, result);
   }
 
   async function synchronize(job) {
@@ -233,6 +233,8 @@ export default async function setupController({controller, plugin, logger: outpu
     if (!live()) return;
     verify(result, job, keep ? before : undefined);
     offer(job, result);
+    // The library works on a new selection that has nothing to show yet. The old artwork doesn't belong to it.
+    if (publication && publication.fingerprint !== result.generation && !result.revision) announce(withdraw(absence(result.missing)));
     const {supplied, problem} = await supply(client, result, mods, live);
     if (!live()) return;
     if (supplied) {
@@ -251,8 +253,6 @@ export default async function setupController({controller, plugin, logger: outpu
     failures.failed("synchronization", error);
     if (!error.local && !isOutage(error)) return announce(reject(error));
     // The inputs are unchanged, or refresh would have revoked them. Keep the last verified publication.
-    // If only this controller lacks a file, the rest of the selection stays usable.
-    if (error.local && job.partial) publish(job, job.partial);
     if (!error.local || !publication) job.state = "waiting";
     job.detail = explain(error);
     job.error = error;
@@ -281,7 +281,7 @@ export default async function setupController({controller, plugin, logger: outpu
       if (!spec) detail = "No default mod pack is set in Clusterio.";
       if (!url || !token) detail = setup();
     } catch (error) {
-      detail = error.message;
+      detail = oneLine(error.message);
       unpinned = error.code === "UNPINNED";
     }
     // A library this plugin runs gets another port and token at each start. Its artwork stays the same.
