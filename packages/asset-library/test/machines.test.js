@@ -165,7 +165,7 @@ test("a structure keeps authored placement and order hints without any port or p
     fluid_boxes: [{pipe_covers: {west: sprite("cover")}}]};
   const result = machinePicture(prototype, {direction: 12, resolution: 1});
   assert.deepEqual(result.gaps, []);
-  assert.deepEqual(names(result), ["under.png", "casing.png"]);
+  assert.deepEqual(names(result), ["under.png", "casing.png", "glow.png"]);
   assert.equal(result.layers[0].secondaryDrawOrder, -2);
   assert.deepEqual(result.bounds, {width: 6, height: 8, anchorX: 3, anchorY: 4});
 });

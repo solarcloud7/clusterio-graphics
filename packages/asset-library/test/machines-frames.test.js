@@ -96,8 +96,10 @@ test("the wheels of a drill that stands at a stop don't turn with the animation"
 });
 
 test("a glow is offered as such, because Factorio draws it like a body and as a light", () => {
-  const lamp = {layers: [sprite(), sprite({draw_as_glow: true, blend_mode: "additive"}), sprite({draw_as_light: true})]};
-  assert.deepEqual(picture(lamp).excluded.map(({reason}) => reason), ["glow", "light"]);
+  const lamp = {layers: [sprite(), sprite({draw_as_glow: true, draw_as_light: true, blend_mode: "additive"}), sprite({draw_as_light: true}),
+    sprite({draw_as_shadow: true, draw_as_glow: true})]};
+  assert.deepEqual(picture(lamp).layers.map(({role}) => role), ["body", "glow"]);
+  assert.deepEqual(picture(lamp).excluded.map(({reason}) => reason), ["light", "shadow"]);
   assert.deepEqual(picture(lamp, {roles: ["body", "glow", "light"]}).layers.map(({role, blend}) => [role, blend]),
     [["body", "normal"], ["glow", "additive"], ["light", "normal"]]);
   // A body that isn't simply drawn on top would look wrong.

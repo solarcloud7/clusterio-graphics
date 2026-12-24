@@ -1,8 +1,7 @@
+import {layerRole} from "@solarcloud7/clusterio-asset-library/offline";
 import {check} from "../storage/store.js";
 import {sourceFile} from "./selection.js";
 import {frame} from "./sprites.js";
-
-const roleOf = sprite => sprite.draw_as_shadow ? "shadow" : sprite.draw_as_light ? "light" : sprite.draw_as_glow ? "glow" : "body";
 
 // The layers of one picture, from back to front. Factorio ignores everything beside `layers`.
 export function layersOf(pack, picture, options = {}) {
@@ -11,7 +10,7 @@ export function layersOf(pack, picture, options = {}) {
   return sprites.map(sprite => {
     check(sprite && !sprite.layers, "Unsupported sprite definition");
     const {region, scale, shift, tint, blend} = frame(sprite, {}, options), entry = sourceFile(pack, sprite.filename);
-    return {sprite, entry, region, style: {role: roleOf(sprite), scale, shift, tint, blend},
+    return {sprite, entry, region, style: {role: layerRole(sprite), scale, shift, tint, blend},
       source: {path: sprite.filename, sha256: entry.sha256, size: entry.size, ...entry.png}};
   });
 }

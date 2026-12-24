@@ -49,7 +49,7 @@ export interface MachineOptions {
   flipped?: boolean;
   /** Names of optional working visuals enabled by the application. */
   enabledVisuals?: readonly string[];
-  /** What to return as layers. Defaults to `["body"]`. The others are listed in `excluded`. */
+  /** What to return as layers. Defaults to `["body", "glow"]`, the ordinary artwork. The others are listed in `excluded`. */
   roles?: readonly LayerRole[];
 }
 

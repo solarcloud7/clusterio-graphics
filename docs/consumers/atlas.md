@@ -64,7 +64,7 @@ const frame = beltFrame(belt, {tick, x, y});
 const {parts, unknown} = beltParts(belt, {direction: 4, shape: "straight", inputs: 0, outputs: 1, frame});
 for (const {offset, layers} of parts) {
   for (const {role, region, scale, shift, tint, blend, image} of layers) {
-    if (role === "body") draw(image, region, {x: x + offset[0] + shift[0], y: y + offset[1] + shift[1], scale, tint, blend});
+    if (role === "body" || role === "glow") draw(image, region, {x: x + offset[0] + shift[0], y: y + offset[1] + shift[1], scale, tint, blend});
   }
 }
 
@@ -73,7 +73,7 @@ const layers = pipes[0].pictures[pipePicture({north: true, east: false, south: t
 ```
 
 - `beltParts` returns the parts from back to front. An open end reaches onto the next tile, `offset` tiles away.
-- Each part and each pipe picture has layers from back to front. Most have one. A mod can add a colored one, so apply `tint` and `blend`. Only the role `body` is ordinary artwork. The others are `shadow`, `light` and `glow`.
+- Each part and each pipe picture has layers from back to front. Most have one. A mod can add a colored one, so apply `tint` and `blend`. The roles `body` and `glow` are ordinary artwork. The game draws a glow once more as a light. The other roles are `shadow` and `light`.
 - Give `inputs` and `outputs` only when they are known. Otherwise the end is listed in `unknown`, and Atlas decides.
 - The rules need no network and no Node, so a page can load `belts/index.js` and `pipes/index.js`. Keep the two folders beside each other.
 - Without `tick`, a belt shows its first frame. Turbo belts use the other half of their frames on every second tile.

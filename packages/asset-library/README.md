@@ -81,8 +81,8 @@ To draw on a map, add `x` and `y` to the centre of the entity instead.
 Every texture of the prototype ends up in exactly one place:
 
 - `layers` are drawn. Each has a `role`, a word from the same list as for belts
-  and pipes. Only `body` is returned unless you ask for others, such as
-  `roles: ["body", "shadow"]`. Draw a `glow` or `light` with its `blend`.
+  and pipes. You get `body` and `glow`, the ordinary artwork. Ask for more with
+  `roles: ["body", "glow", "shadow"]`. The game draws a `glow` once more as a light.
 - `excluded` are known parts that this picture doesn't show, such as a frozen
   patch, another direction or a pipe connection.
 - `gaps` are parts that couldn't be selected, also unknown ones from a mod. The

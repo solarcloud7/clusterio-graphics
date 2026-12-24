@@ -92,9 +92,9 @@ test("every texture of every kind of machine becomes a layer or is named with th
     const picture = machinePicture(prototype, {...options, roles: layerRoles});
     const wrong = fates(prototype, picture).filter(({file, fate}) => file.replace(/-\d+\.png$/, "") !== fate);
     assert.deepEqual(wrong, [], type);
-    // The same parts are only named, not drawn, when an application wants nothing but the body.
+    // Shadows and lights are only named, not returned, unless an application asks for them.
     for (const {file, fate} of fates(prototype, machinePicture(prototype, options))) assert.equal(fate, file.replace(/-\d+\.png$/, ""), type);
-    assert.deepEqual(machinePicture(prototype, options).layers.map(({role}) => role).filter(role => role !== "body"), []);
+    assert.deepEqual(machinePicture(prototype, options).layers.map(({role}) => role).filter(role => role !== "body" && role !== "glow"), []);
   }
 });
 
@@ -154,7 +154,7 @@ const beacon = (...styles) => [{type: "beacon", graphics_set: {animation_list: [
 const reasons = {
   // Exclusions
   body: [{graphics_set: {animation: sprite()}}, {roles: ["shadow"]}], shadow: body({draw_as_shadow: true}), light: body({draw_as_light: true}),
-  glow: body({draw_as_glow: true, draw_as_light: true}), activity: drawn({always_draw: false}), connections: [{fluid_box: sprite()}],
+  glow: [{graphics_set: {animation: sprite({draw_as_glow: true})}}, {roles: ["body"]}], activity: drawn({always_draw: false}), connections: [{fluid_box: sprite()}],
   direction: set({animation: {north: sprite(), east: sprite()}}), fluid: [{type: "offshore-pump", graphics_set: {fluid_animation: sprite()}}],
   "fog-mask": drawn({north_fog_mask: {}}), frozen: [{frozen_patch: sprite()}], "ground-effect": [{integration_patch: sprite()}],
   icon: [{icon: "a.png"}], ignored: set({animation: {layers: [sprite()], filename: "b.png"}}), interface: [{radius_visualisation_picture: sprite()}],

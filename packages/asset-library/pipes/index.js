@@ -1,7 +1,7 @@
 // The picture of a pipe for each combination of connected sides. The names are Factorio's own.
 export const pipeRuleVersion = 1;
 
-// What a layer of a belt or pipe is. Only a body is ordinary artwork.
+// What a layer is. A body is ordinary artwork. So is a glow, which the game then draws once more as a light.
 export const layerRoles = Object.freeze(["body", "shadow", "light", "glow"]);
 
 // North counts 1, east 2, south 4 and west 8.

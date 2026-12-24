@@ -6,7 +6,7 @@ import {assemblies} from "./assemblies.js";
 import {crop, natural, positive} from "./frames.js";
 import {hasArt, leftovers} from "./leftovers.js";
 import {drawingOrder, renderLayers} from "./order.js";
-import {color} from "../images/layers.js";
+import {color, layerRole} from "../images/layers.js";
 import {layerRoles} from "../pipes/index.js";
 
 export {renderLayers} from "./order.js";
@@ -19,8 +19,6 @@ const pair = v => Array.isArray(v) ? v : [v?.x, v?.y];
 const zero = [0, 0];
 const vector = v => v.length === 2 && Number.isFinite(v[0]) && Number.isFinite(v[1]);
 const present = (obj, key) => Object.hasOwn(obj, key);
-// Only one of the three can be true. The order is Factorio's.
-const roleOf = sprite => sprite.draw_as_shadow ? "shadow" : sprite.draw_as_glow ? "glow" : sprite.draw_as_light ? "light" : "body";
 const parts = ["structure", "picture", "base_visualisation"];
 const fields = new Set([...parts, "animation", "idle_animation", "working_visualisations",
   "states", "status_colors", "default_recipe_tint", "recipe_not_set_tint", "default_fuel_glow_color",
@@ -51,7 +49,7 @@ function bounds(layers) {
 }
 
 export function machinePicture(prototype, options = {}) {
-  const {direction = 0, frame = 0, resolution = 2, waypoint = 0, roles = ["body"]} = options;
+  const {direction = 0, frame = 0, resolution = 2, waypoint = 0, roles = ["body", "glow"]} = options;
   const layers = [], gaps = [], excluded = [];
   const result = () => ({layers: drawingOrder(layers), bounds: bounds(layers), gaps, excluded});
   const gap = (path, reason) => gaps.push({path, reason});
@@ -81,9 +79,9 @@ export function machinePicture(prototype, options = {}) {
   }
 
   function place(sprite, path, context) {
-    const role = context.role ?? roleOf(sprite), blend = sprite.blend_mode ?? "normal";
+    const role = context.role ?? layerRole(sprite), blend = sprite.blend_mode ?? "normal";
     if (!roles.includes(role)) return exclude(path, role);
-    // Lights are added to a finished picture, so whoever asks for them reads `blend`. A body is just drawn.
+    // Only a glow or light may come with another blend. How a body or shadow with one looks isn't documented.
     if ((blend !== "normal" && (role === "body" || role === "shadow")) || sprite.premul_alpha === false ||
         sprite.invert_colors || sprite.apply_special_effect ||
         (Array.isArray(sprite.flags) && sprite.flags.includes("mask") && !sprite.apply_runtime_tint)) {

@@ -14,9 +14,9 @@ test("animation list bodies default to visible even when idle playback is disabl
   ]});
   const picture = machinePicture(device, {frame: 3});
   assert.deepEqual(picture.gaps, []);
-  assert.deepEqual(files(picture), ["shell.png"]);
+  assert.deepEqual(files(picture), ["shell.png", "glow.png"]);
   assert.deepEqual(picture.layers[0].rect, {x: 2, y: 2, width: 2, height: 2});
-  assert.deepEqual(picture.excluded.map(item => item.reason), ["shadow", "glow"]);
+  assert.deepEqual(picture.excluded.map(item => item.reason), ["shadow"]);
   assert.deepEqual(files(machinePicture(device, {roles: ["body", "shadow"]})), ["shell.png", "shadow.png"]);
 });
 

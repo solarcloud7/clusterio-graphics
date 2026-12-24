@@ -6,6 +6,10 @@ export function color(value) {
   return [0, 0, 0, unit].map((missing, i) => Math.max(0, Math.min(1, (rgba[i] ?? missing) / unit)));
 }
 
+// What a sprite is for. Only one of the three can be true, and Factorio looks at them in this order.
+export const layerRole = sprite =>
+  sprite.draw_as_shadow ? "shadow" : sprite.draw_as_glow ? "glow" : sprite.draw_as_light ? "light" : "body";
+
 // Where the first cell of a sprite is in its file, and how large each cell is.
 export function sheetOf({x, y, position, width, height, size}) {
   // Factorio reads `position` only when both `x` and `y` are 0.
