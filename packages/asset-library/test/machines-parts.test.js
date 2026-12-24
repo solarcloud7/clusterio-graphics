@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {exclusionReasons, gapReasons, machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
+import {exclusionReasons, gapReasons, machinePicture, renderLayers} from "@solarcloud7/clusterio-asset-library/machines";
 import {layerRoles} from "@solarcloud7/clusterio-asset-library/pipes";
 import {fates, unmentioned} from "../../../test/fixtures/machine-parts.mjs";
 
@@ -177,7 +177,7 @@ const reasons = {
   "missing-graphics": [{}, {wet: true}], "unsupported-artwork": [{panel: sprite()}],
   "unsupported-crane-geometry": [{type: "agricultural-tower", crane: {parts: [{}]}}], "unsupported-effect": body({blend_mode: "additive"}),
   "unsupported-files": set({animation: {size: 8, filenames: ["a.png"]}}), "unsupported-group": set({panel: {}}), "unsupported-layer": set({animation: 1}),
-  "unsupported-layout": body({variation_count: 2}), "unsupported-repeat": body({frame_count: 3, run_mode: "forward-then-backward", repeat_count: 2}),
+  "unsupported-layout": body({variation_count: 2}), "unsupported-render-layer": drawn({render_layer: "x"}), "unsupported-repeat": body({frame_count: 3, run_mode: "forward-then-backward", repeat_count: 2}),
   "unsupported-visual": drawn({effect: "flicker"}),
 };
 
@@ -196,4 +196,5 @@ test("the type declarations contain the same words as the lists", () => {
   const words = name => new RegExp("const " + name + ": readonly \\[([^\\]]*)\\]").exec(types)[1].match(/"[^"]+"/g).map(JSON.parse);
   assert.deepEqual([...layerRoles, ...words("exclusionReasons")], exclusionReasons);
   assert.deepEqual(words("gapReasons"), gapReasons);
+  assert.deepEqual(words("renderLayers"), renderLayers);
 });

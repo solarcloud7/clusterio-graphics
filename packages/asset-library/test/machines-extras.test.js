@@ -37,9 +37,9 @@ test("empty slot layers take the first variation independently of animation and 
   ]});
   const picture = machinePicture(device, {frame: 3, active: true});
   assert.deepEqual(picture.gaps, []);
-  assert.deepEqual(files(picture), ["base.png", "mast.png", "socket.png", "empty.png", "socket.png", "detail.png"]);
+  assert.deepEqual(files(picture), ["base.png", "socket.png", "empty.png", "socket.png", "detail.png", "mast.png"]);
   assert.deepEqual(picture.layers.slice(0, 4).map(l => [l.renderLayer, l.secondaryDrawOrder]),
-    [["floor-mechanics", 0], ["object", 4], ["lower-object", 0], ["object", -2]]);
+    [["floor-mechanics", 0], ["lower-object", 0], ["object", -2], ["object", 0]]);
   const pixels = [[1, 1, 2, 2, 3, 3, 4, 4], [1, 1, 2, 2, 3, 3, 4, 4]];
   for (const {rect: {x, width}} of picture.layers.filter(l => l.filename === "socket.png")) {
     assert.deepEqual(pixels.map(row => row.slice(x, x + width)), [[1, 1], [1, 1]]);
@@ -84,8 +84,8 @@ test("named directional and fixed visuals select only requested outlets", () => 
     const options = {direction: 4, enabledVisuals: ["outlet"]};
     assert.deepEqual(files(machinePicture(machine)), ["core.png"]);
     const east = machinePicture(machine, options);
-    assert.deepEqual(files(east), ["core.png", "east.png"]);
-    assert.equal(east.layers[1].secondaryDrawOrder, -10);
+    assert.deepEqual(files(east), ["east.png", "core.png"]);
+    assert.equal(east.layers[0].secondaryDrawOrder, -10);
     assert.deepEqual(files(machinePicture(machine, {enabledVisuals: ["inlet"]})), ["core.png", "all.png"]);
   }
 });

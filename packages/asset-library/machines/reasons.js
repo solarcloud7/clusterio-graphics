@@ -12,4 +12,4 @@ export const gapReasons = Object.freeze(["ambiguous-empty-style", "empty-layers"
   "invalid-resolution", "invalid-roles", "invalid-sequence", "invalid-state", "invalid-stripes", "invalid-tint",
   "invalid-transform", "invalid-visuals", "invalid-waypoint", "missing-body", "missing-direction", "missing-file",
   "missing-graphics", "unsupported-artwork", "unsupported-crane-geometry", "unsupported-effect", "unsupported-files",
-  "unsupported-group", "unsupported-layer", "unsupported-layout", "unsupported-repeat", "unsupported-visual"]);
+  "unsupported-group", "unsupported-layer", "unsupported-layout", "unsupported-render-layer", "unsupported-repeat", "unsupported-visual"]);

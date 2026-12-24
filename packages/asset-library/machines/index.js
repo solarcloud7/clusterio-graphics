@@ -5,9 +5,11 @@ import {special} from "./special.js";
 import {assemblies} from "./assemblies.js";
 import {crop, natural, positive} from "./frames.js";
 import {hasArt, leftovers} from "./leftovers.js";
+import {drawingOrder, renderLayers} from "./order.js";
 import {color} from "../images/layers.js";
 import {layerRoles} from "../pipes/index.js";
 
+export {renderLayers} from "./order.js";
 export {exclusionReasons, gapReasons} from "./reasons.js";
 
 const sides = ["north", "east", "south", "west"];
@@ -51,7 +53,7 @@ function bounds(layers) {
 export function machinePicture(prototype, options = {}) {
   const {direction = 0, frame = 0, resolution = 2, waypoint = 0, roles = ["body"]} = options;
   const layers = [], gaps = [], excluded = [];
-  const result = () => ({layers, bounds: bounds(layers), gaps, excluded});
+  const result = () => ({layers: drawingOrder(layers), bounds: bounds(layers), gaps, excluded});
   const gap = (path, reason) => gaps.push({path, reason});
   const exclude = (path, reason) => excluded.push({path, reason});
   const root = (options.wet ? "wet_mining_graphics_set" : "graphics_set") + (options.flipped ? "_flipped" : "");
@@ -87,7 +89,8 @@ export function machinePicture(prototype, options = {}) {
         (Array.isArray(sprite.flags) && sprite.flags.includes("mask") && !sprite.apply_runtime_tint)) {
       return gap(path, "unsupported-effect");
     }
-    if (typeof context.renderLayer !== "string" || !Number.isSafeInteger(context.order)) return gap(path, "invalid-order");
+    if (!renderLayers.includes(context.renderLayer)) return gap(path, "unsupported-render-layer");
+    if (!Number.isSafeInteger(context.order)) return gap(path, "invalid-order");
     if ((sprite.direction_count ?? 1) !== 1 || (sprite.variation_count ?? 1) !== 1) {
       return gap(path, "unsupported-layout");
     }

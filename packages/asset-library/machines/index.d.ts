@@ -12,8 +12,25 @@ export const gapReasons: readonly ["ambiguous-empty-style", "empty-layers", "inv
   "invalid-resolution", "invalid-roles", "invalid-sequence", "invalid-state", "invalid-stripes", "invalid-tint",
   "invalid-transform", "invalid-visuals", "invalid-waypoint", "missing-body", "missing-direction", "missing-file",
   "missing-graphics", "unsupported-artwork", "unsupported-crane-geometry", "unsupported-effect", "unsupported-files",
-  "unsupported-group", "unsupported-layer", "unsupported-layout", "unsupported-repeat", "unsupported-visual"];
+  "unsupported-group", "unsupported-layer", "unsupported-layout", "unsupported-render-layer", "unsupported-repeat", "unsupported-visual"];
 export type GapReason = (typeof gapReasons)[number];
+
+/** Factorio's render layers from back to front, for an application that draws other things in between. */
+export const renderLayers: readonly ["zero", "background-transitions", "under-tiles", "decals", "above-tiles",
+  "ground-layer-1", "ground-layer-2", "ground-layer-3", "ground-layer-4", "ground-layer-5",
+  "lower-radius-visualization", "radius-visualization", "transport-belt-integration", "resource", "building-smoke",
+  "rail-stone-path-lower", "rail-stone-path", "rail-tie", "decorative", "ground-patch", "ground-patch-higher",
+  "ground-patch-higher2", "rail-chain-signal-metal", "rail-screw", "rail-metal", "remnants", "floor",
+  "transport-belt", "transport-belt-endings", "floor-mechanics-under-corpse", "corpse", "floor-mechanics", "item",
+  "transport-belt-reader", "lower-object", "transport-belt-circuit-connector", "lower-object-above-shadow",
+  "lower-object-overlay", "object-under", "object", "cargo-hatch", "higher-object-under", "higher-object-above",
+  "train-stop-top", "item-in-inserter-hand", "above-inserters", "wires", "under-elevated",
+  "elevated-rail-stone-path-lower", "elevated-rail-stone-path", "elevated-rail-tie", "elevated-rail-screw",
+  "elevated-rail-metal", "elevated-rail-above-metal", "elevated-lower-object", "elevated-object",
+  "elevated-higher-object", "fluid-visualization", "wires-above", "entity-info-icon", "entity-info-icon-above",
+  "explosion", "projectile", "smoke", "air-object", "air-entity-info-icon", "light-effect", "selection-box",
+  "higher-selection-box", "collision-selection-box", "arrow", "cursor"];
+export type RenderLayer = (typeof renderLayers)[number];
 
 export interface MachineOptions {
   direction?: 0 | 4 | 8 | 12;
@@ -57,7 +74,7 @@ export interface MachineLayer {
   y: number;
   width: number;
   height: number;
-  renderLayer: string;
+  renderLayer: RenderLayer;
   secondaryDrawOrder: number;
   /** Factorio's blend mode. Always "normal" for a body or shadow. */
   blend: string;
@@ -70,6 +87,7 @@ export interface MachineLayer {
 }
 
 export interface MachinePicture {
+  /** From back to front. */
   layers: MachineLayer[];
   bounds: {width: number; height: number; anchorX: number; anchorY: number} | null;
   gaps: {path: string; reason: GapReason}[];

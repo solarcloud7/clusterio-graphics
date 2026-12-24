@@ -102,8 +102,8 @@ doesn't exist, returns no layers, and `gaps` only says why.
 | `wet`, `flipped` | `true` selects the graphics set that the prototype has for it |
 | `enabledVisuals` | Names of optional parts to show, such as the pipes of a foundry |
 
-Layers are in the order of the prototype. Sort them by `renderLayer`, and within
-one by `secondaryDrawOrder`, when other things are drawn between them. Colors that
+Layers come from back to front. To draw other things in between, compare their
+`renderLayer` in `renderLayers`, Factorio's own list from back to front. Colors that
 depend on the game stay yours: `runtimeTint`, `recipeTint`, `applyTint` and
 `tintAsOverlay` say where one is used. Machines are at rest: the doors of a silo are
 closed and the slots of a beacon are empty. The crane of an agricultural tower is a
