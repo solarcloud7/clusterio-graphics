@@ -8,11 +8,15 @@ import test from "node:test";
 import {ControllerConfigSetFieldRequest, ControllerConfigSetPropRequest} from "@clusterio/lib";
 import {Value} from "@sinclair/typebox/value";
 import {chromium} from "playwright";
-import {ArtworkRequest, ClientDownloadRequest, GameFolderRequest, LibraryStatusRequest} from "../index.js";
+import {announcer} from "../controller/events.js";
+import {partsOf} from "../controller/status.js";
+import {ArtworkRequest, ClientDownloadRequest, GameFolderRequest, LibraryStatusEvent, LibraryStatusRequest} from "../index.js";
 import {icon} from "./artwork-fixture.mjs";
-import {buildSite, local, serve} from "./dashboard-site.mjs";
+import {cluster} from "./cluster.mjs";
+import {buildSite, local, serve, subscriptions} from "./dashboard-site.mjs";
 import {statusFixtures} from "./status-fixtures.mjs";
 import {client, pack, status} from "./status-replies.mjs";
+import {megabytes} from "../web/format.js";
 import {statusView} from "../web/status-view.js";
 
 test("artwork is chosen, downloaded, exported and viewed from one table", {timeout: 60_000}, async t => {
@@ -26,6 +30,7 @@ test("artwork is chosen, downloaded, exported and viewed from one table", {timeo
   const at = "2026-12-22T19:44:14.440Z";
   const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
   page.setDefaultTimeout(3_000);
+  // Only a timer that starts after this can be stopped later.
   await page.clock.install();
   const problems = [];
   page.on("pageerror", error => problems.push(error.stack));
@@ -33,8 +38,21 @@ test("artwork is chosen, downloaded, exported and viewed from one table", {timeo
   const items = Array.from({length: 40}, (_, i) => ({category: "item", type: "item", name: "part-" + i, available: i !== 3}));
   let artwork = false;
 
-  let asked = 0, reply, open = 0, most = 0, started = [], exported = [], viewed = [], answer = {}, saved = [], refuse, checked = [], checkedAs = {}, exporting = false, moved = [], movedAs = {};
+  const {open, controller} = cluster();
+  let reply, refuseStatus = false, subscribed = [], started = [], exported = [], viewed = [], answer = {}, saved = [], refuse, checked = [], checkedAs = {}, exporting = false, moved = [], movedAs = {};
+  // The controller announces its state after each action.
+  const events = announcer(controller, LibraryStatusEvent, () => {});
+  const announce = () => reply && events.set(partsOf(reply));
+  const tab = open(), subscribe = subscriptions(page, tab.control);
   await page.exposeFunction("controllerSend", async (data, permission) => {
+    try { return await answerTo(data, permission); } finally { announce(); }
+  });
+  async function answerTo(data, permission) {
+    if (permission === "subscribe") {
+      subscribed.push(data[0]);
+      if (refuseStatus) throw new Error("Permission denied");
+      return data[0].endsWith(":LibraryStatusEvent") && subscribe(data);
+    }
     if (permission === ArtworkRequest.permission) {
       if (data.action === "sources") return {sources: []};
       if (data.action === "items") viewed.push(data.pair);
@@ -69,25 +87,21 @@ test("artwork is chosen, downloaded, exported and viewed from one table", {timeo
       saved.push([data.field, data.prop, data.value].filter(value => value !== undefined));
       return undefined;
     }
-    assert.equal(permission, LibraryStatusRequest.permission);
-    assert.deepEqual(data, {});
-    asked++;
-    most = Math.max(most, ++open);
-    try { return await (typeof reply === "function" ? reply() : reply); }
-    finally { open--; }
-  });
+    throw new Error("Unexpected request with " + permission);
+  }
   const panel = page.getByRole("region", {name: "Library status"});
   const section = name => panel.locator(`[data-section="${name}"]`);
-  // The page looks for changes at once when its tab is shown again.
-  const refresh = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   const show = async (value, text) => {
     reply = value;
-    await refresh();
+    announce();
     await panel.getByText(text).first().waitFor();
   };
   const screenshot = name => page.screenshot({path: join(local, "status-" + name + ".png"), fullPage: true});
   const app = (name, coverage) => ({name, coverage: {state: "complete", checked: 214, requiredGaps: 0, optionalGaps: 0, ...coverage}});
-  const visit = (...permissions) => page.goto(url + "/asset-library?permissions=" + permissions.join(","));
+  const visit = (...permissions) => {
+    announce();
+    return page.goto(url + "/asset-library?permissions=" + permissions.join(","));
+  };
 
   const viewer = [ArtworkRequest.permission, LibraryStatusRequest.permission];
   const manager = [...viewer, ClientDownloadRequest.permission];
@@ -121,13 +135,14 @@ test("artwork is chosen, downloaded, exported and viewed from one table", {timeo
   };
   const picked = async name => (await row(name).locator(".ant-select").allInnerTexts()).map(text => text.trim().split("\n")[0]);
 
-  await t.test("browsing alone never asks for the status", async () => {
+  await t.test("browsing alone never asks for the status, not even after a new connection", async () => {
     reply = status();
     await visit(ArtworkRequest.permission);
     await page.getByRole("tab", {name: "Files"}).waitFor();
-    await refresh();
-    await page.clock.runFor(10_000);
-    assert.deepEqual([await panel.count(), asked], [0, 0]);
+    await page.evaluate(() => { window.connection.change("close"); window.connection.change("connect"); });
+    await page.getByRole("tab", {name: "Files"}).waitFor();
+    await t.waitFor(() => assert.ok(subscribed.length > 1));
+    assert.deepEqual([await panel.count(), [...new Set(subscribed)]], [0, ["asset_library:ArtworkChangedEvent"]]);
   });
 
   await t.test("an account is tested before it is saved, and its token never stays in the page", async () => {
@@ -231,12 +246,10 @@ test("artwork is chosen, downloaded, exported and viewed from one table", {timeo
     assert.equal(await beta.getByRole("progressbar").getAttribute("aria-valuenow"), "50");
     await screenshot("progress");
     for (const [phase, text] of [["checking", "Checking the download"], ["unpacking", "Unpacking"], ["verifying", "Checking the installed files"]]) {
-      reply = done({downloads: downloads({current: job({version: "2.0.76", phase})})});
-      await page.clock.runFor(2_500);
-      await beta.getByText(text).waitFor();
+      await show(done({downloads: downloads({current: job({version: "2.0.76", phase})})}), text);
     }
     reply = done({clients: [installed, client({id: "old", version: "2.0.76"})]});
-    await page.clock.runFor(2_500);
+    announce();
     await beta.getByRole("img", {name: "Factorio 2.0.76 is installed"}).waitFor();
     assert.deepEqual([await beta.getByRole("progressbar").count(), await button("Export artwork for Beta").isEnabled()], [0, true]);
   });
@@ -250,7 +263,7 @@ test("artwork is chosen, downloaded, exported and viewed from one table", {timeo
     assert.deepEqual(exported.splice(0), [{packId: 13, version: "2.0.76"}]);
     exporting = false;
     reply = done({...both, exports: [made(), old]});
-    await page.clock.runFor(2_500);
+    announce();
     await row("Beta").getByText(/^Exported /).waitFor();
     viewed = [];
     await button("View artwork for Beta").click();
@@ -350,47 +363,62 @@ test("artwork is chosen, downloaded, exported and viewed from one table", {timeo
   });
 
   await t.test("service problems are shown at once, and starting is noticed by itself", async () => {
+    events.forget();
     reply = {schema: 1, ok: false, code: "unreachable", reason: "Start the service."};
     await visit(...admin);
-    await show({schema: 1, ok: false, code: "unreachable", reason: "Start the service."}, "can't be reached");
+    await panel.getByText("can't be reached").waitFor();
     assert.equal(await panel.locator("[data-section]").count(), 0);
-    await show(() => { throw new Error("Permission denied"); }, "Couldn't load the library status");
     await show({schema: 1, ok: false, code: "not_configured", reason: "The Asset Library is starting."}, "The Asset Library is starting.");
     reply = done();
-    await page.clock.runFor(10_000);
+    announce();
     await row("default").waitFor();
+    assert.equal(await panel.getByText("The Asset Library is starting.").count(), 0);
   });
 
-  await t.test("the page keeps itself up to date, one request at a time", async () => {
+  await t.test("a refused subscription says so, and works once the permission is there", async () => {
+    refuseStatus = true;
+    await visit(...admin);
+    await panel.getByText("Couldn't load the library status").waitFor();
+    refuseStatus = false;
+    await page.evaluate(permissions => window.connection.allow(permissions), admin);
+    await row("default").waitFor();
+    assert.equal(await panel.getByText("Couldn't load the library status").count(), 0);
+    assert.match(problems.splice(0).join(), /Permission denied/);
+  });
+
+  await t.test("every change arrives while the browser's clock stands still", async () => {
     await show(done(), "Exported");
-    let before = asked;
-    assert.equal(await page.getByRole("button", {name: "Refresh"}).count(), 0);
-    // Finished work is checked calmly, and a change appears without a click.
-    for (let i = 0; i < 3; i++) await page.clock.runFor(10_000);
-    assert.ok(asked - before >= 1 && asked - before <= 3, "Asked " + (asked - before) + " times in 30 seconds");
-    reply = done({exports: [made({state: "changed"})]});
-    await page.clock.runFor(10_500);
-    await row("default").getByText(/^Pack changed since/).waitFor();
+    await page.clock.pauseAt(Date.now() + 60_000);
+    const beta = row("Beta");
+    for (const received of [250_000_000, 1_250_000_000]) {
+      await show(done({downloads: downloads({current: job({version: "2.0.76", received})})}), megabytes(received) + " of");
+    }
+    await show(done({downloads: downloads({current: job({version: "2.0.76", phase: "unpacking"})})}), "Unpacking");
     await show(done({exports: [made({state: "working"})]}), "Exporting…");
-    let release;
-    reply = () => new Promise(resolve => { release = () => resolve(done()); });
-    before = asked;
-    await page.clock.runFor(2_500);
-    await refresh();
-    await refresh();
-    await page.clock.runFor(60_000);
-    assert.equal(asked, before + 1);
-    reply = Promise.resolve(done());
-    release();
-    await row("default").getByText(/^Exported /).waitFor();
-    assert.deepEqual([asked, most], [before + 2, 1]);
+    await show(done({exports: [made({state: "changed"})]}), /^Pack changed since/);
+    await show(done({selected: chosen({packId: 14, name: "Two Zero"})}), "Two Zero");
+    assert.deepEqual(await picked("default"), ["2.1.25", "Two Zero"]);
+    assert.equal(await beta.getByRole("progressbar").count(), 0);
+    await page.clock.resume();
+  });
+
+  await t.test("a page whose connection ended comes back with what changed meanwhile", async () => {
+    await show(done(), "Exported");
+    await page.evaluate(() => window.connection.change("close"));
+    await page.getByText("Connecting").waitFor();
+    assert.equal(await panel.count(), 0);
+    controller.subscriptions.unsubscribeLink(tab.link);
+    reply = done({exports: [made({state: "changed"})]});
+    announce();
+    await page.evaluate(() => window.connection.change("connect"));
+    await row("default").getByText(/^Pack changed since/).waitFor();
   });
 
   await t.test("every agreed example renders", async () => {
     for (const [name, value] of Object.entries(statusFixtures)) {
       const {problem} = statusView(value);
       reply = value;
-      await refresh();
+      announce();
       await (problem ? panel.getByText(problem.title, {exact: true}) : row("default")).waitFor()
         .catch(error => { throw new Error("Example " + name + " did not render", {cause: error}); });
     }

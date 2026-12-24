@@ -2,13 +2,15 @@ import {randomUUID} from "node:crypto";
 import {ArtworkRequest} from "../index.js";
 import {pairKey} from "./exports.js";
 import {explain, isTimeout, isUnanswered} from "./failures.js";
+import {busy} from "./items.js";
 
 // Bound each control message. Retain a verified response only while it is
 // crossing the link. Subsequent chunks never cause another service read.
 const chunk = 384 * 1024;
 const maxBytes = 128 * 1024 ** 2, maxTransfers = 128;
 
-export function attachArtwork(controller, failures, current, items, setup) {
+// `unlisted` hears that a page couldn't get its list, so it can be told when to try again.
+export function attachArtwork(controller, failures, current, items, setup, unlisted = () => {}) {
   const transfers = new Map();
   // Pictures that are still being read count as well, or many requests at once would pass both limits.
   let pending = 0, reading = 0;
@@ -51,7 +53,10 @@ export function attachArtwork(controller, failures, current, items, setup) {
         return send(transfer, state);
       }
       if (action === "sources") result = {sources: await client.listSources()};
-      else if (listing) result = await items.handle(request, src, answered);
+      else if (listing) {
+        result = await items.handle(request, src, answered);
+        if (action === "items" && result === busy) unlisted();
+      }
       else if (action === "list") result = await client.listArtwork(id, request);
       else {
         let occupied = pending;
@@ -80,6 +85,7 @@ export function attachArtwork(controller, failures, current, items, setup) {
       // The client package refuses such a picture before it asks the library.
       if (error?.code === "INVALID_ARGUMENT") return {error: "This picture is too large or too damaged to be shown."};
       failures.failed(area, error, operation);
+      if (action === "items" || action === "sources") unlisted();
       if (error.status === 401 || error.status === 403) return {error: "Service denied access to retained artwork."};
       if (isTimeout(error)) return {error: "The Asset Library timed out. Try again shortly."};
       if (isUnanswered(error)) {

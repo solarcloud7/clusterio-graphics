@@ -2,9 +2,9 @@ import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {Alert, Button, Empty, Input, Select, Spin, Tabs, theme} from "antd";
 import {PageHeader, PageLayout} from "@clusterio/web_ui";
 import {ArtworkViewer} from "./artwork-viewer.jsx";
+import {useArtworkChanges, useStatus} from "./changes.js";
 import {Items} from "./items.jsx";
-import {Overview, useStatus} from "./overview.jsx";
-import {useUpdates} from "./updates.js";
+import {Overview} from "./overview.jsx";
 import {count, plural} from "./format.js";
 import css from "./artwork-browser.css?inline";
 
@@ -12,7 +12,8 @@ const pageSize = 200;
 const kinds = {mod: "Mods", installation: "Installations"};
 const group = source => source.kind + "/" + source.name;
 
-function useSources(client) {
+// `turn` is another one after every change, and undefined until the page would hear about one.
+function useSources(client, turn) {
   const [state, setState] = useState({loading: true, revision: 0});
   const latest = useRef(0);
   // Only a different list replaces the one on the page, so an open folder stays as it is.
@@ -25,10 +26,10 @@ function useSources(client) {
     } catch (error) { if (isLatest()) setState(previous => ({...previous, loading: false, error: error.message})); }
   }, [client]);
   useEffect(() => {
+    if (turn === undefined) return undefined;
     void refresh();
     return () => { latest.current++; };
-  }, [refresh]);
-  useUpdates(refresh);
+  }, [refresh, turn]);
   return state;
 }
 
@@ -210,12 +211,13 @@ function SourceBrowser({client, sources, revision, source, onSource}) {
   </>;
 }
 
-export function ArtworkBrowser({client, statusClient, access}) {
+export function ArtworkBrowser({client, statusClient, artworkEvents, statusEvents, access}) {
   const {token} = theme.useToken();
-  const {sources, revision, loading, error} = useSources(client);
+  const changes = useArtworkChanges(artworkEvents, access.canBrowse);
+  const {sources, revision, loading, error} = useSources(client, changes && access.canBrowse + "/" + changes.files);
   const [chosen, setChosen] = useState();
   const [view, setView] = useState("items");
-  const [status, ask] = useStatus(statusClient);
+  const status = useStatus(statusEvents);
   const browser = useRef(null);
   // The default pack, until somebody opens another export.
   const [chosenPair, setPair] = useState();
@@ -224,6 +226,9 @@ export function ArtworkBrowser({client, statusClient, access}) {
   const isMain = ({version, packId}) => version === main?.runtimeVersion && packId === main?.packId;
   const published = (exports.find(isMain)?.state ?? "ready") === "ready";
   const pair = chosenPair && !(published && isMain(chosenPair)) ? chosenPair : undefined;
+  // Only the default pack's changes are announced as items. Another pair changes with its own export.
+  const exported = pair && exports.find(({version, packId}) => version === pair.version && packId === pair.packId)?.exportedAt;
+  const turn = changes && [access.canBrowse, changes.items, exported].join("/");
   const pairKey = pair ? pair.version + "/" + pair.packId : "";
   const items = useMemo(() => pair ? {...client, listItems: query => client.listItems({...query, pair})} : client, [client, pairKey]);
   // Until something exists to browse, setup has the page to itself.
@@ -258,10 +263,10 @@ export function ArtworkBrowser({client, statusClient, access}) {
     <style>{css}</style>
     <div className="al-page" style={colors}>
       <PageHeader title="Asset Library"/>
-      {statusClient && <Overview state={status} client={statusClient} access={access} onChanged={ask}
+      {statusClient && <Overview state={status} client={statusClient} access={access}
         onView={next => { setPair({version: next.version, packId: next.packId}); choose("items"); requestAnimationFrame(() => browser.current?.scrollIntoView({block: "start"})); }}/>}
       {browsable && <div ref={browser} className={statusClient ? "al-browser al-panel" : "al-browser"}><Tabs activeKey={view} onChange={choose} items={[
-        {key: "items", label: "Items", children: <Items key={pairKey} client={items} colors={colors} onFirst={start}/>},
+        {key: "items", label: "Items", children: turn === undefined ? <Spin/> : <Items key={pairKey} client={items} turn={turn} colors={colors} onFirst={start}/>},
         {key: "files", label: "Files", children: files},
       ]}/></div>}
     </div>

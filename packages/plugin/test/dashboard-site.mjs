@@ -6,9 +6,10 @@ import {access, readFile, readdir, rename, rm} from "node:fs/promises";
 import {createRequire} from "node:module";
 import {dirname, join} from "node:path";
 import {fileURLToPath} from "node:url";
+import {SubscriptionRequest} from "@clusterio/lib";
 import {clusterioApp, clusterioPlugin} from "@clusterio/web_ui/vite.mjs";
 import {build} from "vite";
-import {ArtworkRequest} from "../index.js";
+import {ArtworkChangedEvent, ArtworkRequest, LibraryStatusEvent} from "../index.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 export const local = join(root, "../../.local/dashboard");
@@ -19,7 +20,7 @@ const webUi = dirname(createRequire(import.meta.url).resolve("@clusterio/web_ui/
 const entry = "src/dashboard-host.jsx";
 const host = `
 import "./style.css";
-import React from "react";
+import React, {useEffect, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {BrowserRouter} from "react-router-dom";
 import {ConfigProvider, theme} from "antd";
@@ -42,21 +43,58 @@ function store(Type, rows = []) {
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }};
 }
 const empty = store();
+// The connection, as far as Clusterio's subscribers use it. A test delivers the events and can break it.
+const handlers = new Map(), listeners = {connect: [], close: []}, accountListeners = [];
+const connector = {valid: true, on: (event, listener) => listeners[event].push(listener)};
+const roles = permissions => [{id: 1, name: "Viewer", permissions}];
+const asJson = value => JSON.parse(JSON.stringify(value));
+window.connection = {
+  receive(name, data) { const {Event, handler} = handlers.get(name); handler(Event.fromJSON(data)); },
+  // Clusterio only knows the account while it is connected.
+  change(event) {
+    connector.valid = event === "connect";
+    window.connection.allow(connector.valid ? window.permissions : null);
+    for (const listener of [...listeners[event]]) listener();
+  },
+  allow(permissions) { control.accountRoles = permissions && roles(permissions); for (const listener of accountListeners) listener({name: control.accountName, roles: control.accountRoles}); },
+};
 window.cluster = {instances: store(lib.InstanceDetails, window.clusterRows?.instances), modPacks: store(lib.ModPack, window.clusterRows?.modPacks)};
 const control = {
+  connector, handle: (Event, handler) => handlers.set(Event.name, {Event, handler}),
+  sendTo: (destination, request) => window.controllerSend(asJson(request), "subscribe"),
   hosts: empty, ...window.cluster, users: empty, plugins: new Map(), loadedPlugins: new Map(),
   hooks: new WebHooks(lib.logger), accountName: "tester",
-  accountRoles: [{id: 1, name: "Viewer", permissions: window.permissions}],
-  onAccountUpdate() {}, offAccountUpdate() {},
-  send: request => window.controllerSend(JSON.parse(JSON.stringify(request)), request.constructor.permission),
+  accountRoles: roles(window.permissions),
+  onAccountUpdate: listener => accountListeners.push(listener),
+  offAccountUpdate: listener => accountListeners.splice(accountListeners.lastIndexOf(listener), 1),
+  send: request => window.controllerSend(asJson(request), request.constructor.permission),
 };
 await lib.PluginLoader.load({type: "web", context: {control}, logger: lib.logger, installed: [plugin], load: [plugin]});
 control.pages = (await control.hooks.pages.collectEntries()).flatMap(([, pages]) => pages);
+// Clusterio's App replaces every page when a session ended, and shows it again after the next connection.
+function App() {
+  const [connected, setConnected] = useState(true);
+  useEffect(() => {
+    connector.on("connect", () => setConnected(true));
+    connector.on("close", () => setConnected(false));
+  }, []);
+  return connected ? <SiteLayout/> : <h1>Connecting</h1>;
+}
 createRoot(document.getElementById("root")).render(
   <ConfigProvider theme={{algorithm: theme.darkAlgorithm}}>
-    <ControlContext.Provider value={control}><BrowserRouter><SiteLayout/></BrowserRouter></ControlContext.Provider>
+    <ControlContext.Provider value={control}><BrowserRouter><App/></BrowserRouter></ControlContext.Provider>
   </ConfigProvider>);
 `;
+
+// Connects the page to a control link of the controller. Pass each request with "subscribe" as its permission to the
+// returned function.
+export function subscriptions(page, control) {
+  for (const Event of [LibraryStatusEvent, ArtworkChangedEvent]) {
+    // Nobody hears an event while the page is being replaced or closed.
+    control.handle(Event, event => page.evaluate(([name, data]) => globalThis.connection?.receive(name, data), [Event.name, event]).catch(() => {}));
+  }
+  return data => control.send(SubscriptionRequest.fromJSON(data));
+}
 
 async function bundle(root, plugins, outDir) {
   await build({root, configFile: false, logLevel: "warn", plugins: [plugins, {

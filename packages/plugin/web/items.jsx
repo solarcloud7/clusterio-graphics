@@ -1,10 +1,9 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {Alert, Button, Empty, Input, Modal, Select, Spin, Typography} from "antd";
 import {count, plural} from "./format.js";
-import {useUpdates} from "./updates.js";
 
 const {Text} = Typography;
-const pageSize = 120, recheckMs = 3_000;
+const pageSize = 120;
 // One item's category and the filter for all of them.
 const categoryNames = {
   item: ["Item", "Items"], fluid: ["Fluid", "Fluids"], recipe: ["Recipe", "Recipes"],
@@ -109,7 +108,8 @@ function Problem({error, onRetry}) {
     action={<Button size="small" onClick={onRetry}>Try again</Button>}/>;
 }
 
-export function Items({client, colors, onFirst}) {
+// `turn` is another one after every change of what can be listed here.
+export function Items({client, turn, colors, onFirst}) {
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
@@ -121,7 +121,7 @@ export function Items({client, colors, onFirst}) {
   const [open, setOpen] = useState(false);
   const list = useItems(client, {search, category, shown, turn: reloads});
   const {items, total, error, loading, snapshot, pack, categories} = list;
-  const known = useRef();
+  const known = useRef(), seen = useRef(turn);
   const {pictures} = client;
 
   function close() {
@@ -152,10 +152,7 @@ export function Items({client, colors, onFirst}) {
   useEffect(() => setFailure(undefined), [search, category, reloads]);
   useEffect(() => { if (error || total !== undefined) onFirst(error?.state); }, [error, total, onFirst]);
   useEffect(() => {
-    if (error?.state === "changed") return reload();
-    if (error?.state !== "resolving") return undefined;
-    const timer = setInterval(() => { if (!document.hidden) reload(); }, recheckMs);
-    return () => clearInterval(timer);
+    if (error?.state === "changed") reload();
   }, [error, reload]);
   useEffect(() => {
     if (!snapshot || snapshot === known.current) return;
@@ -167,14 +164,16 @@ export function Items({client, colors, onFirst}) {
   }, [snapshot]);
 
   const problem = error?.state === "changed" ? undefined : error;
-  // Notice a new pack, or that a problem is over. An outage keeps what is already here.
-  useUpdates(async () => {
-    if (error) return reload();
-    if (!snapshot) return undefined;
-    return client.listItems({search: "", category: "", offset: 0, limit: 1, snapshot}).then(() => {}, failure => {
+  // Something changed, so ask for the list again. A list that is still on its way could be the old one. If this pack
+  // is still the same or the library can't be reached, keep what is already here.
+  useEffect(() => {
+    if (turn === seen.current) return;
+    seen.current = turn;
+    if (error || !snapshot) return reload();
+    client.listItems({search: "", category: "", offset: 0, limit: 1, snapshot}).catch(failure => {
       if (failure.state === "changed" || failure.message === "Permission denied") reload();
     });
-  });
+  }, [turn]);
   useEffect(() => { if (problem) close(); }, [problem]);
   const label = category && categoryNames[category][1];
   let summary = "Loading items…";

@@ -10,9 +10,9 @@ import test from "node:test";
 import {chromium} from "playwright";
 import {PNG} from "pngjs";
 import {archive, installation, mod} from "../../../test/fixtures/installation.mjs";
-import {ArtworkRequest} from "../index.js";
+import {ArtworkRequest, ClientDownloadRequest, ExportRequest, LibraryStatusRequest} from "../index.js";
 import {artworkFixture, packFixture} from "./artwork-fixture.mjs";
-import {buildSite, local, serve} from "./dashboard-site.mjs";
+import {buildSite, local, serve, subscriptions} from "./dashboard-site.mjs";
 
 // Distinct opaque and transparent areas make cropping or scaling visible.
 function sheet(width, height) {
@@ -63,12 +63,18 @@ async function openBrowser(t, failure = "failure") {
 }
 
 test("browse retained originals in Clusterio with evidence for every read", {timeout: 60_000}, async t => {
-  const {control, service, http, directory, fields, hooks} = await artworkFixture(t);
+  // Nothing tells the controller about a mod that is imported into the library itself, so it looks more often here.
+  const {control, service, http, directory, fields, hooks, denied} = await artworkFixture(t, {readMs: {busy: 100, idle: 100}});
   const {page, url, problems, origins, screenshot, step} = await openBrowser(t);
   const requests = [], asked = new Set();
   const direct = data => control.send(new ArtworkRequest(data));
   let bridge = direct;
+  const subscribe = subscriptions(page, control), subscribed = new Set();
   await page.exposeFunction("controllerSend", (data, permission) => {
+    if (permission === "subscribe") {
+      subscribed.add(data[0]);
+      return subscribe(data);
+    }
     requests.push(data);
     asked.add(permission);
     return bridge(data);
@@ -79,8 +85,6 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
   const image = page.getByRole("region", {name: "Image preview"}).locator("img");
   const search = page.getByLabel("Search by path");
   const again = page.getByRole("button", {name: "Fetch again"});
-  // The page looks for changes at once when its tab is shown again.
-  const recheck = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   const open = name => files.getByRole("button", {name}).click();
   const verdict = (state, attempt) => evidence.and(page.locator(`[data-state="${state}"]`))
     .filter({hasText: attempt ? "Read " + attempt + " at" : ""}).waitFor();
@@ -135,7 +139,6 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
     assert.equal(await page.locator(".al-page .ant-spin").count(), 0);
     await screenshot("unconfigured");
     await connect(http.url);
-    await recheck();
     await page.getByText("No artwork has been imported yet.").waitFor();
     assert.equal(await page.getByText("Couldn't load sources").count(), 0);
   });
@@ -146,7 +149,6 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
     await importMod(service, mod, {"graphics/entity/signal/signal-sheet.png": sheetBytes, "graphics/broken.png": "bad", ...tiles});
     await importMod(service, {...mod, version: "1.1.0"}, {"graphics/new.png": sheet(64, 64)});
     await importMod(service, {name: "rails", version: "2.0.0"}, {});
-    await recheck();
     await files.getByText("0 PNGs in this folder, 2 in this source").waitFor();
     await page.locator(".ant-select[aria-label=Version]").click();
     await page.getByTitle("1.0.0").click();
@@ -351,14 +353,12 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
 
   await step("an unavailable service is reported and can recover", async () => {
     await connect("http://127.0.0.1:9");
-    await recheck();
     await page.getByText("Couldn't load sources").waitFor();
     await again.click();
     await verdict("failed");
     assert.equal(await image.count(), 0);
     await screenshot("unavailable");
     await connect(http.url);
-    await recheck();
     await page.getByText("Couldn't load sources").waitFor({state: "detached"});
     await again.click();
     await verdict("passed");
@@ -367,7 +367,6 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
   await step("an installation is a separate source", async () => {
     const {client, game, executable} = await installation(t);
     await service.importInstallation({game, directory: client, executable});
-    await recheck();
     await page.locator(".ant-select[aria-label=Source]").click();
     await page.getByText("Installations", {exact: true}).waitFor();
     await page.getByTitle("Factorio", {exact: true}).click();
@@ -379,7 +378,8 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
 
   await step("the browser contacted only the web server", () => {
     assert.deepEqual([...origins], [url]);
-    assert.deepEqual([...asked], [ArtworkRequest.permission], "A viewer who can only browse asked for the library status");
+    assert.deepEqual([[...asked], [...subscribed], denied], [[ArtworkRequest.permission], ["asset_library:ArtworkChangedEvent"], []],
+      "A viewer who can only browse asked for the library status");
     assert.deepEqual(problems, []);
     assert.deepEqual(service.list(), []);
   });
@@ -396,7 +396,9 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
   const requests = [], replies = [];
   const direct = data => f.control.send(new ArtworkRequest(data));
   let bridge = direct;
-  await page.exposeFunction("controllerSend", async data => {
+  const subscribe = subscriptions(page, f.control);
+  await page.exposeFunction("controllerSend", async (data, permission) => {
+    if (permission === "subscribe") return subscribe(data);
     requests.push(data);
     const reply = await bridge(data);
     replies.push(reply);
@@ -407,8 +409,6 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
   const tiles = items.locator(".al-tile");
   const search = page.getByLabel("Search by name");
   const dialog = page.getByRole("dialog");
-  // The page looks for changes at once when its tab is shown again.
-  const recheck = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   const fact = name => dialog.locator(`[data-fact="${name}"]`).innerText();
   const summary = text => items.getByRole("status").getByText(text, {exact: true}).waitFor();
   const wide = () => tiles.locator("img").evaluateAll(images => images.filter(({naturalWidth}) => naturalWidth === 64).length);
@@ -562,9 +562,14 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
 
   await step("a pack that changed is loaded again instead of showing old pictures", async () => {
     const old = f.provider.catalog(1).revision;
-    // The page also looks for a new pack by itself. If it is first, the click opens the new item, and nothing closes.
-    const lookAway = hidden => page.evaluate(hidden => Object.defineProperty(document, "hidden", {value: hidden, configurable: true}), hidden);
-    await lookAway(true);
+    // Somebody can click before the page has heard about the change.
+    await page.evaluate(() => {
+      const {receive} = window.connection, held = [];
+      Object.assign(window.connection, {receive: (...event) => held.push(event), release() {
+        window.connection.receive = receive;
+        for (const event of held) receive(...event);
+      }});
+    });
     await search.fill("iron plate");
     await tile("iron-plate Item").locator("img").waitFor();
     await f.change(1);
@@ -577,7 +582,7 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
     assert.equal(await fact("revision"), f.provider.catalog(1).revision);
     assert.notEqual(await fact("revision"), old);
     await close();
-    await lookAway(false);
+    await page.evaluate(() => window.connection.release());
     await screenshot("items-changed");
   });
 
@@ -593,15 +598,12 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
       assert.equal(await tiles.count(), 0);
       await screenshot("items-resolving");
     } finally { release.resolve(); }
-    await tile("iron-plate Item").locator("img").waitFor({timeout: 10_000});
+    await tile("iron-plate Item").locator("img").waitFor();
     await f.choose(null);
-    await recheck();
     await items.getByText("No default mod pack is set in Clusterio.").waitFor();
     assert.deepEqual([await tiles.count(), await page.getByRole("tab", {selected: true}).innerText()], [0, "Items"]);
     await screenshot("items-no-pack");
     await f.choose(1);
-    await f.available();
-    await recheck();
     await tile("iron-plate Item").locator("img").waitFor();
   });
 
@@ -628,7 +630,7 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
 
   await step("a viewer who lost the permission sees no old items", async () => {
     bridge = () => { throw new Error("Permission denied"); };
-    await recheck();
+    await page.evaluate(() => window.connection.allow([]));
     await items.getByText("You don't have permission to see these items").waitFor();
     assert.equal(await tiles.count(), 0);
     await screenshot("items-denied");
@@ -639,4 +641,96 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
     assert.ok(!JSON.stringify(replies).includes(new URL(f.http.url).host));
     assert.deepEqual(problems, []);
   });
+});
+
+test("every open page follows the controller while its clock stands still", {timeout: 60_000}, async t => {
+  // Only the download needs the controller's timer. Anything else that waited for it would come too late for this test.
+  const readMs = {busy: 100, idle: 60_000};
+  const f = await packFixture(t, {readMs, items: {item: {item: ["iron-plate"]}, fluid: {fluid: ["water"]}, recipe: {recipe: ["iron-plate"]}}});
+  await f.available();
+  Object.assign(f.fields, {"controller.factorio_username": "engineer", "controller.factorio_token": "private-token"});
+  const {fetch} = globalThis;
+  let current = null;
+  // Factorio.com is the only thing that isn't real.
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.endsWith("/account")) return Response.json({ok: true});
+    if (url.endsWith("/clients") && options.method === "POST") return Response.json({});
+    const reply = await fetch(url, options);
+    return url.endsWith("/dashboard") ? Response.json({...await reply.json(), downloads: {blocked: null, account: false, current}}) : reply;
+  });
+  const {page: first, url, problems, step} = await openBrowser(t, "events-failure");
+  const allowed = [ArtworkRequest, LibraryStatusRequest, ClientDownloadRequest].map(({permission}) => permission);
+  // Every tab has its own connection to the controller. `sources` is the last list of files it got.
+  async function visit(page, pack) {
+    const {control} = f.open(), subscribe = subscriptions(page, control), tab = {page, sources: []};
+    page.setDefaultTimeout(5_000);
+    await page.exposeFunction("controllerSend", async (data, permission) => {
+      if (permission === "subscribe") return subscribe(data);
+      assert.equal(permission, ArtworkRequest.permission);
+      const reply = await control.send(new ArtworkRequest(data));
+      if (reply.sources) tab.sources = reply.sources.map(({name}) => name);
+      return reply;
+    });
+    // Only a timer that starts after this can be stopped.
+    await page.clock.install();
+    await page.goto(url + "/asset-library?permissions=" + allowed.join(","));
+    await page.getByText("3 in " + pack, {exact: true}).waitFor();
+    await page.getByRole("img", {name: "This account works"}).waitFor();
+    await page.clock.pauseAt(Date.now() + 60_000);
+    return tab;
+  }
+  const another = () => first.context().browser().newPage();
+  const tabs = [await visit(first, "Test pack 1"), await visit(await another(), "Test pack 1")];
+  const everywhere = find => Promise.all(tabs.map(({page}) => find(page).waitFor()));
+  const defaultRow = page => page.locator('tr[data-row="default"]');
+  const manager = f.open().control;
+  const useVersion = async version => {
+    f.fields["asset_library.game_version"] = version;
+    await f.hooks.controllerConfigFieldChanged.invoke("asset_library.game_version");
+  };
+
+  await step("a finished export", async () => {
+    assert.deepEqual(await manager.send(new ExportRequest({packId: 2, version: "2.1.25"})), {});
+    await everywhere(page => page.getByText("Earlier exports"));
+  });
+
+  await step("a download with its progress and each phase", async () => {
+    await useVersion("2.1.26");
+    await everywhere(page => defaultRow(page).getByRole("button", {name: "Download Factorio 2.1.26"}));
+    const job = {version: "2.1.26", edition: "expansion", phase: "downloading", received: 100_000_000, total: 1_000_000_000, reason: null};
+    current = job;
+    assert.deepEqual(await manager.send(new ClientDownloadRequest({version: "2.1.26"})), {});
+    await everywhere(page => page.getByText("Downloading · 100 MB of 1.00 GB"));
+    current = {...job, received: 900_000_000};
+    await everywhere(page => page.getByText("Downloading · 900 MB of 1.00 GB"));
+    current = {...job, phase: "unpacking"};
+    await everywhere(page => page.getByText("Unpacking"));
+    current = null;
+    await useVersion(null);
+    await everywhere(page => page.getByText("3 in Test pack 1", {exact: true}));
+  });
+
+  await step("the default pack and its items", async () => {
+    await f.choose(2);
+    await everywhere(page => defaultRow(page).getByText("Test pack 2"));
+    await everywhere(page => page.getByText("3 in Test pack 2", {exact: true}));
+  });
+
+  await step("the files", async () => {
+    // The library can't announce a file yet, so the controller has to look soon.
+    readMs.idle = 100;
+    await f.hooks.modPacksUpdated.invoke([]);
+    await importMod(f.service, {name: "extra", version: "1.0.0"}, {});
+    for (const tab of tabs) await t.waitFor(() => assert.ok(tab.sources.includes("extra")), {timeout: 5_000});
+  });
+
+  await step("and a page that is opened later shows the same", async () => {
+    tabs.push(await visit(await another(), "Test pack 2"));
+    const texts = await Promise.all(tabs.map(({page}) => page.getByRole("region", {name: "Library status"}).innerText()));
+    assert.match(texts[0], /Earlier exports/);
+    assert.deepEqual(texts, [texts[0], texts[0], texts[0]]);
+    assert.ok(tabs[2].sources.includes("extra"));
+  });
+
+  assert.deepEqual([problems, f.denied], [[], []]);
 });

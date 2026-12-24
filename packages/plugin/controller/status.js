@@ -1,10 +1,12 @@
 import {hash} from "node:crypto";
+import {isDeepStrictEqual} from "node:util";
 import {Value} from "@sinclair/typebox/value";
+import {announcer, defaultReadMs, reader} from "./events.js";
 import {editionOf} from "./pack.js";
 import {finished, pairKey} from "./exports.js";
 import {explain, isUnanswered, plain} from "./failures.js";
 import {missingMods as listMissing} from "./mods.js";
-import {AccountCheckRequest, ClientDownloadRequest, GameFolderRequest, LibraryStatusRequest} from "../index.js";
+import {AccountCheckRequest, ClientDownloadRequest, GameFolderRequest, LibraryStatusEvent, LibraryStatusRequest, isUnread} from "../index.js";
 
 const failure = (code, reason) => ({schema: 1, ok: false, code, reason});
 const incompatible = () => failure("incompatible", "The service does not support this status format.");
@@ -47,14 +49,46 @@ export function exportStates({exports = [], prepared = []}, inputKey, jobOf, isD
   return rows;
 }
 
+// Work that is still going on in the library.
+export function isActive(status) {
+  if (!status.ok) return false;
+  const phase = status.downloads?.current?.phase;
+  return !!status.downloads?.accountChecking || !!phase && !["ready", "failed"].includes(phase) || status.clients.some(client => client.verification === "checking" && !isUnread(client))
+    || status.exports?.some(({state}) => state === "working")
+    || ["checking", "resolving"].includes(status.selected?.state) || status.selected?.coverage.state === "checking";
+}
+
+// What a page keeps up to date. Without an answer of the library, the other parts stay as they were.
+export function partsOf({ok, code, reason, clients, missingClients, exports = [], choices = [], downloads = null, selected}) {
+  return ok ? {library: {ok}, clients, missingClients, exports, choices, downloads, selected} : {library: {ok, code, reason}};
+}
+
+const progressMs = 1_000;
+const withoutProgress = downloads => downloads?.current ? {...downloads, current: {...downloads.current, received: 0}} : downloads;
+
 const same = account => account && hash("sha256", JSON.stringify([account.username, account.token]));
 
-// `folder` checks a new place for Factorio versions, if this controller decides that. `setup` says what the connection still needs. `target` names the release an account is tested with,
+// `folder` checks a new place for Factorio versions, if this controller decides that. `setup` says what the connection still needs. `target` names the release an account is tested with, `saving` says that the saved account is only half of a new one,
 // and `inputKey` identifies a pack as it is now with one Factorio version.
 export function attachStatus(controller, failures, current, account = () => undefined, {setup = () => undefined, audit = () => {}, target = async () => undefined,
-  inputKey = () => undefined, jobs = () => [], jobOf = () => undefined, choices = () => [],
-  folder = () => undefined, retestMs = 5 * 60_000} = {}) {
+  saving = () => false, inputKey = () => undefined, jobs = () => [], jobOf = () => undefined, choices = () => [],
+  folder = () => undefined, retestMs = 5 * 60_000, readMs = defaultReadMs} = {}) {
   let tested, testing;
+  const events = announcer(controller, LibraryStatusEvent, () => changed());
+  const {changed, stop} = reader({
+    read: compose, watched: events.watched,
+    // Nobody keeps this up to date now, so the next page waits for a new answer.
+    rest: events.forget,
+    use(status) {
+      const parts = partsOf(status), known = events.row("downloads");
+      // Progress alone waits until the next read if a page has just heard about it.
+      if (known && parts.downloads?.current && Date.now() - known.updatedAtMs < progressMs
+        && isDeepStrictEqual(withoutProgress(parts.downloads), withoutProgress(known.value))) parts.downloads = known.value;
+      events.set(parts);
+    },
+    pause: status => status && isActive(status) ? readMs.busy : readMs.idle,
+    failed: error => failures.failed("status", error),
+  });
 
   // Ask factorio.com. Remember the answer for the saved account until it changes or somebody tests it again.
   async function test(client, credentials) {
@@ -85,11 +119,15 @@ export function attachStatus(controller, failures, current, account = () => unde
   function testSaved(client, saved) {
     const key = same(saved);
     const unanswered = tested?.error && !tested.refused && Date.now() - Date.parse(tested.at) > retestMs;
-    if (!key || tested?.key === key && !unanswered || testing === key) return;
+    if (!key || saving() || tested?.key === key && !unanswered || testing === key) return;
     testing = key;
-    void test(client, saved).finally(() => { if (testing === key) testing = undefined; });
+    void test(client, saved).finally(() => {
+      if (testing === key) testing = undefined;
+      changed();
+    });
   }
-  controller.handle(LibraryStatusRequest, async () => {
+
+  async function compose() {
     const {client, job, pack, problem} = current();
     if (!client) return failure("not_configured", setup());
     if (job?.state === "incompatible") return failure("incompatible", job.detail);
@@ -104,7 +142,7 @@ export function attachStatus(controller, failures, current, account = () => unde
         testSaved(client, saved);
         const known = tested && tested.key === same(saved) ? tested : undefined;
         Object.assign(snapshot.downloads, {account: !!saved, username: saved?.username ?? null, movable: !!folder(),
-          accountTestedAt: known?.at ?? null, accountError: known?.error ?? null, accountRefused: !!known?.refused, accountChecking: !known && !!testing});
+          accountTestedAt: known?.at ?? null, accountError: known?.error ?? null, accountRefused: !!known?.refused, accountChecking: !known && (!!testing || saving())});
       }
       const rows = exportStates(snapshot, inputKey, jobOf, pair => pair.packId === pack?.id && pair.version === job?.spec?.game, !!job?.busy);
       if (problem && job.spec) {
@@ -140,7 +178,9 @@ export function attachStatus(controller, failures, current, account = () => unde
       if (error.status === 404) return incompatible();
       return failure(isUnanswered(error) ? "unreachable" : "unavailable", explain(error));
     }
-  });
+  }
+
+  controller.handle(LibraryStatusRequest, compose);
 
   controller.handle(AccountCheckRequest, async ({account: entered}, src) => {
     const {client} = current(), credentials = entered ?? account();
@@ -148,6 +188,8 @@ export function attachStatus(controller, failures, current, account = () => unde
     if (!credentials) return {error: "Enter the Factorio username and token."};
     audit(src, "tested " + (entered ? "a" : "the saved") + " Factorio account.");
     const error = await test(client, credentials);
+    // An account that isn't saved yet doesn't change the status.
+    if (same(credentials) === same(account())) changed();
     return error ? {error} : {};
   });
 
@@ -169,10 +211,13 @@ export function attachStatus(controller, failures, current, account = () => unde
       await client.downloadClient({version, edition, ...credentials});
       audit(src, "started the download of Factorio " + version + ".");
       failures.worked("download");
+      changed();
       return {};
     } catch (error) {
       failures.failed("download", error);
       return {error: error.status === 400 ? error.message : "The Asset Library couldn't start the download."};
     }
   });
+
+  return {changed, stop};
 }

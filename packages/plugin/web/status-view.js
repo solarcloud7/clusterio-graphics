@@ -1,4 +1,3 @@
-import {isUnread} from "../index.js";
 import {plural} from "./format.js";
 
 // Turn one status reply into what the page may claim. Only a confirmed fact
@@ -35,12 +34,4 @@ export function statusView(status) {
     return {problem: {state, title, reason: status.reason}};
   }
   return {apps: status.selected?.applications?.map(appView)};
-}
-
-export function isActive(status) {
-  if (status?.schema !== 1 || !status.ok) return false;
-  const phase = status.downloads?.current?.phase;
-  return !!status.downloads?.accountChecking || !!phase && !["ready", "failed"].includes(phase) || status.clients.some(client => client.verification === "checking" && !isUnread(client))
-    || status.exports?.some(({state}) => state === "working")
-    || ["checking", "resolving"].includes(status.selected?.state) || status.selected?.coverage.state === "checking";
 }

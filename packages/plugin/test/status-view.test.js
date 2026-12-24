@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {isActive, statusView} from "../web/status-view.js";
-import {client, pack, status} from "./status-replies.mjs";
+import {statusView} from "../web/status-view.js";
+import {pack, status} from "./status-replies.mjs";
 
 const view = value => statusView(value);
 const app = coverage => ({name: "Chat Relay",
@@ -30,17 +30,4 @@ test("each service problem has its own title and an unknown schema is incompatib
   assert.equal(view({schema: 2, ok: true}).problem.title, titles[2].title);
   // An outdated service, plugin or page can each cause this. The reason names the cause when it is known.
   assert.equal(titles[2].title, "The Asset Library versions don't match");
-});
-
-test("only unfinished work is polled", () => {
-  assert.ok(isActive(status({selected: pack({state: "resolving"})})));
-  assert.ok(isActive(status({selected: pack({state: "checking"})})));
-  assert.ok(isActive(status({selected: pack({state: "resolved", coverage: {...pack().coverage, state: "checking"}})})));
-  assert.ok(isActive(status({clients: [client({verification: "checking"})]})));
-  assert.ok(!isActive(status({clients: [client({verification: "checking", reason: "Not right now."})]})), "Nothing happens until an export needs it");
-  for (const state of ["ready", "resolved", "incomplete", "failed", "waiting_for_client", "waiting_for_mods"]) {
-    assert.ok(!isActive(status({clients: [client()], selected: pack({state})})), state);
-  }
-  assert.ok(isActive(status({exports: [{packId: 1, version: "2.1.25", state: "working", exportedAt: null, reason: null}]})));
-  assert.ok(!isActive({schema: 1, ok: false, code: "unreachable", reason: ""}));
 });

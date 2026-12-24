@@ -8,7 +8,7 @@ import {syncBuiltinESMExports} from "node:module";
 import os, {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
-import {Address, AsyncHook, Link, ModPack, VirtualConnector} from "@clusterio/lib";
+import {AsyncHook, ModPack} from "@clusterio/lib";
 import {listen, openService} from "@solarcloud7/factorio-asset-service";
 import {scenario} from "../../../test/fixtures/lifecycle.mjs";
 import setupController from "../controller/index.js";
@@ -16,30 +16,26 @@ import {recorder} from "./artwork-fixture.mjs";
 import {failureLog} from "../controller/failures.js";
 import {folders, localLibrary} from "../controller/library.js";
 import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, GameFolderRequest, plugin} from "../index.js";
-import {libraryStatusClient} from "../web/status.js";
+import {cluster} from "./cluster.mjs";
 
 async function controllerWith(t, {fields: extra, service, prepare, game} = {}) {
   const directory = await mkdtemp(join(tmpdir(), "library-test-"));
   await prepare?.(directory);
-  const [a, b] = VirtualConnector.makePair(new Address(Address.control, 2), new Address(Address.controller, 0));
-  const control = new Link(a), link = new Link(b);
-  control.validateSent = link.validateSent = true;
+  const {open, controller: links} = cluster(), {control, status} = open();
   const fields = {"controller.database_directory": directory, "asset_library.run_library": true,
     ...game && {"asset_library.game_directory": join(directory, game)}, ...extra};
   const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "shutdown"].map(key => [key, new AsyncHook()]));
   const {log, warnings, logger} = recorder(), packs = new Map();
-  const controller = {hooks, config: {get: key => fields[key]}, modPacks: packs,
-    factorioVersions: {get: async () => [{version: "2.1.26", stable: false}, {version: "2.1.25", stable: true}]},
-    handle: (type, handler) => link.handle(type, handler)};
+  const controller = {...links, hooks, config: {get: key => fields[key]}, modPacks: packs,
+    factorioVersions: {get: async () => [{version: "2.1.26", stable: false}, {version: "2.1.25", stable: true}]}};
   const stop = () => hooks.shutdown.invoke();
   t.after(async () => {
     await stop();
     await rm(directory, {recursive: true, force: true, maxRetries: 8});
   });
   const provider = await setupController({controller, plugin, logger}, {service});
-  const status = libraryStatusClient(control);
   const ready = () => t.waitFor(async () => {
-    const reply = await status.getStatus();
+    const reply = await status();
     assert(reply.ok, reply.reason);
     return reply;
   }, {interval: 50, timeout: 15_000});
@@ -47,12 +43,12 @@ async function controllerWith(t, {fields: extra, service, prepare, game} = {}) {
     fields[field] = value;
     await hooks.controllerConfigFieldChanged.invoke(field);
   };
-  return {provider, control, directory, fields, packs, log, warnings, status, ready, stop, set};
+  return {provider, control, open, directory, fields, packs, log, warnings, status, ready, stop, set};
 }
 
 test("the plugin runs the library beside the controller without an address or token", async t => {
   const f = await controllerWith(t);
-  assert.equal((await f.status.getStatus()).reason, "The Asset Library is starting.");
+  assert.equal((await f.status()).reason, "The Asset Library is starting.");
   // The page doesn't ask somebody to configure what is only starting.
   assert.deepEqual(await f.control.send(new ArtworkRequest({action: "sources"})), {state: "unconfigured", error: "The Asset Library is starting."});
   assert.deepEqual(await f.control.send(new ClientDownloadRequest({version: "2.1.25"})), {error: "The Asset Library is starting."});
@@ -71,7 +67,7 @@ test("a library that stops is started again", async t => {
   await f.ready();
   const [handle] = process._getActiveHandles().filter(({spawnfile}) => spawnfile);
   handle.kill("SIGKILL");
-  await t.waitFor(async () => assert.equal((await f.status.getStatus()).ok, false));
+  await t.waitFor(async () => assert.equal((await f.status()).ok, false));
   await f.ready();
   assert.match(f.warnings.join(), /ended unexpectedly/);
   // A request that broke off can fail before the end of the process is known.
@@ -93,7 +89,7 @@ test("a request that the plugin cuts off itself for a restart is no failure of t
   const {mock} = t.mock.method(globalThis, "fetch", (url, {signal}) => new Promise((resolve, reject) => {
     signal.addEventListener("abort", () => reject(signal.reason));
   }));
-  const pending = f.status.getStatus();
+  const pending = f.status();
   await t.waitFor(() => assert.equal(mock.callCount(), 1));
   mock.restore();
   await f.set("asset_library.game_directory", "");
@@ -110,7 +106,7 @@ test("a failed start reaches the log and the page with its reason", async t => {
     await writeFile(join(library, "writer.lock"), JSON.stringify({host: "elsewhere", pid: 1, id: "x"}));
   }});
   await t.waitFor(() => assert.match(f.warnings[0] ?? "", /already in use/), {interval: 50, timeout: 15_000});
-  const {ok, code, reason} = await f.status.getStatus();
+  const {ok, code, reason} = await f.status();
   assert.deepEqual([ok, code], [false, "not_configured"]);
   assert.equal(reason, "The Asset Library isn't running. It couldn't be started. The controller's log says why.");
 });
@@ -120,7 +116,7 @@ test("only the status page says which folder of the controller is wrong", async 
     await writeFile(join(directory, "games"), "This isn't a folder");
   }, game: "games"});
   const folder = join(f.directory, "games"), reason = "The Asset Library isn't running. Its folder couldn't be created. The controller's log says why.";
-  await t.waitFor(async () => assert.equal((await f.status.getStatus()).reason, reason + " The folder is " + folder + "."));
+  await t.waitFor(async () => assert.equal((await f.status()).reason, reason + " The folder is " + folder + "."));
   assert.deepEqual(await f.control.send(new ArtworkRequest({action: "sources"})), {state: "unconfigured", error: reason});
   f.packs.set(1, Object.assign(new ModPack(), {id: 1, factorioVersion: "2.1.25"}));
   f.packs.get(1).mods.set("base", {name: "base", version: "2.1.25", enabled: true});
@@ -205,7 +201,7 @@ test("published artwork stays while the plugin's own library restarts", async t 
     const known = children.length;
     await restart();
     await t.waitFor(() => assert.equal(provider.status(1).detail, reason));
-    assert.deepEqual([provider.status(1).state, provider.status(1).available, (await status.getStatus()).reason], ["waiting", true, reason]);
+    assert.deepEqual([provider.status(1).state, provider.status(1).available, (await status()).reason], ["waiting", true, reason]);
     assert.equal(provider.catalog(1), publication);
     await t.waitFor(() => assert.deepEqual([children.length, provider.status(1).state], [known + 1, "resolved"]), {timeout: 10_000});
     assert.equal(provider.catalog(1), publication);

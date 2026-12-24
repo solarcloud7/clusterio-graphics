@@ -127,6 +127,19 @@ const selected = object({
     runMs: maybe(count), reused: maybe(Type.Boolean())}),
 });
 
+const failure = {ok: Type.Literal(false), code: choice("not_configured", "unreachable", "incompatible", "unavailable"), reason: text};
+// Each part of the status changes on its own.
+const statusParts = {
+  clients: Type.Array(client),
+  missingClients: Type.Array(object({version: text, build, manifest: maybe(digest),
+    selections: Type.Array(text), reason: text, edition: Type.Optional(edition)})),
+  exports: Type.Array(object({packId: Type.Integer(), version: text,
+    state: choice("ready", "changed", "working", "waiting", "failed"), exportedAt: maybe(text), reason: maybe(text)})),
+  choices: Type.Array(instanceChoice),
+  downloads: maybe(downloads),
+  selected: maybe(selected),
+};
+
 export class LibraryStatusRequest {
   static type = "request";
   static plugin = name;
@@ -135,18 +148,44 @@ export class LibraryStatusRequest {
   static permission = "asset_library.status";
   static jsonSchema = object({});
   static Response = response(Type.Union([
-    object({schema: Type.Literal(1), ok: Type.Literal(false),
-      code: choice("not_configured", "unreachable", "incompatible", "unavailable"), reason: text}),
-    object({schema: Type.Literal(1), ok: Type.Literal(true), observedAt: text, clients: Type.Array(client),
-      missingClients: Type.Array(object({version: text, build, manifest: maybe(digest),
-        selections: Type.Array(text), reason: text, edition: Type.Optional(edition)})),
-      exports: Type.Optional(Type.Array(object({packId: Type.Integer(), version: text,
-        state: choice("ready", "changed", "working", "waiting", "failed"), exportedAt: maybe(text), reason: maybe(text)}))),
-      choices: Type.Optional(Type.Array(instanceChoice)),
-      downloads: Type.Optional(downloads), selected: maybe(selected)}),
+    object({schema: Type.Literal(1), ...failure}),
+    object({schema: Type.Literal(1), ok: Type.Literal(true), observedAt: text, ...statusParts,
+      exports: Type.Optional(statusParts.exports), choices: Type.Optional(statusParts.choices), downloads: Type.Optional(downloads)}),
   ]));
   static fromJSON(data) { return new LibraryStatusRequest(data); }
   constructor(data) { Object.assign(this, data); }
+}
+
+// Clusterio's shape for a subscription to several rows. Nothing here is ever deleted.
+const updatesOf = rows => object({updates: Type.Array(rows, {minItems: 1})});
+const row = (id, rest) => object({id, updatedAtMs: Type.Integer(), isDeleted: Type.Literal(false), ...rest});
+
+// The parts of the status that changed. While the library can't answer, only `library` changes, and the others keep the last answer.
+export class LibraryStatusEvent {
+  static type = "event";
+  static plugin = name;
+  static src = "controller";
+  static dst = "control";
+  static permission = LibraryStatusRequest.permission;
+  static jsonSchema = updatesOf(Type.Union([
+    row(Type.Literal("library"), {value: Type.Union([object({ok: Type.Literal(true)}), object(failure)])}),
+    ...Object.entries(statusParts).map(([id, value]) => row(Type.Literal(id), {value})),
+  ]));
+  static fromJSON({updates}) { return new LibraryStatusEvent(updates); }
+  constructor(updates) { this.updates = updates; }
+}
+
+// The items or the files changed, so list them again. Somebody who may only browse learns nothing else.
+export class ArtworkChangedEvent {
+  static type = "event";
+  static plugin = name;
+  static src = "controller";
+  static dst = "control";
+  static permission = ArtworkRequest.permission;
+  static jsonSchema = updatesOf(row(choice("items", "files")));
+  static fromJSON({updates}) { return new ArtworkChangedEvent(updates); }
+  constructor(updates) { this.updates = updates; }
+  toJSON() { return {updates: this.updates.map(({value, ...row}) => row)}; }
 }
 
 // Names only the version and the pack it is for, which decides the edition. The controller supplies the Factorio account and never sends it to a browser.
@@ -217,5 +256,6 @@ export const plugin = {
     name: ArtworkRequest.permission, title: "Browse original artwork",
     description: "View the selected pack's icons and retained PNGs from every imported installation and mod.", grantByDefault: false,
   }],
-  messages: [LibraryCommand, ArtworkRequest, LibraryStatusRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, AccountCheckRequest],
+  messages: [LibraryCommand, ArtworkRequest, LibraryStatusRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, AccountCheckRequest,
+    LibraryStatusEvent, ArtworkChangedEvent],
 };

@@ -7,7 +7,7 @@ import {join, resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {tmpdir} from "node:os";
 import {setTimeout as sleep} from "node:timers/promises";
-import {AsyncHook, ModPack, ModStore, registerPluginMessages} from "@clusterio/lib";
+import {AsyncHook, ModPack, ModStore, SubscriptionController, registerPluginMessages} from "@clusterio/lib";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import setupController from "../controller/index.js";
 import {describePack} from "../controller/pack.js";
@@ -52,7 +52,7 @@ const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdat
   .map(key => [key, new AsyncHook()]));
 registerPluginMessages([plugin]);
 let command;
-const controller = {config, hooks, modPacks: packs, instances: new Map(),
+const controller = {config, hooks, modPacks: packs, instances: new Map(), subscriptions: new SubscriptionController(),
   modStore: new ModStore(modsDir, new Map(list.map(pin => [pin.name + "_" + pin.version + ".zip", pin]))),
   handle(type, handle) {
     if (type === LibraryCommand) command = handle;

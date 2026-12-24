@@ -20,7 +20,7 @@ export function finished(prepared = [], inputKey) {
 
 // Prepare one Factorio version with one mod pack. Every pair has its own selection in the library, so an export
 // never disturbs the default pack or another pair. The library reuses whatever it already has.
-export function exporter({controller, logger, audit, connection, describe, supply, inputKey}) {
+export function exporter({controller, logger, audit, connection, describe, supply, inputKey, changed = () => {}}) {
   const jobs = new Map();
 
   async function run(pair) {
@@ -61,13 +61,16 @@ export function exporter({controller, logger, audit, connection, describe, suppl
     jobs.set(key, job);
     job.task = run(pair).then(result => {
       if (jobs.get(key) === job) jobs.delete(key);
+      changed();
       return result;
     }, error => {
       job.task = undefined;
       job.error = explain(error);
+      changed();
       logger.warn("Asset Library export failed. Mod pack " + pair.packId + " with Factorio " + pair.version + ". " + describeError(error));
       throw error;
     });
+    changed();
     return job.task;
   }
 

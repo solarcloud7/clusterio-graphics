@@ -17,12 +17,10 @@ function Account({downloads, client, access}) {
       const reply = await client.checkAccount(account);
       if (reply.error) {
         setError(reply.error);
-        if (!account) access.refresh();
       } else {
         if (account) await client.saveAccount(account);
         setToken("");
         setEntering(false);
-        access.refresh();
       }
     } catch (failure) { setError(failure.message); }
     setBusy(false);
@@ -67,7 +65,7 @@ volumes:
   factorio-versions:
     external: true`;
 
-function Folder({path, client, access, onClose}) {
+function Folder({path, client, onClose}) {
   const [value, setValue] = useState(path), [busy, setBusy] = useState(false), [error, setError] = useState();
   async function save(event) {
     event.preventDefault();
@@ -75,10 +73,7 @@ function Folder({path, client, access, onClose}) {
     setError();
     try {
       const reply = await client.moveFolder(value.trim());
-      if (!reply.error) {
-        onClose();
-        return void access.refresh();
-      }
+      if (!reply.error) return void onClose();
       setError(reply.error);
     } catch (failure) { setError(failure.message); }
     setBusy(false);
@@ -100,7 +95,7 @@ function Storage({downloads: {storage, problem, blocked, movable}, client, acces
   return <section className="al-panel" data-section="storage">
     <h3><FolderOpenOutlined/>Factorio versions</h3>
     <Dot good={!lost && !problem}>{problem ? blocked : kind === "volume" ? "Saved on Docker volume " + name : lost ? "Lost when the container is replaced" : "Saved in a folder"}</Dot>
-    {moving ? <Folder path={path} client={client} access={access} onClose={() => setMoving(false)}/> : <>
+    {moving ? <Folder path={path} client={client} onClose={() => setMoving(false)}/> : <>
       <p className="al-caption">{path}{freeBytes !== null && " · " + Math.floor(freeBytes / 1e9) + " GB free"}</p>
       {(lost || problem === "read_only") && <details><summary>Use a Docker volume</summary>
         <p>A named volume keeps each version when the container is updated, so it is downloaded only once.</p>
