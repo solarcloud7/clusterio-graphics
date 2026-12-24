@@ -9,9 +9,12 @@ import {listen, openService} from "../../packages/service/src/index.js";
 import {image, sha} from "../fixtures/installation.mjs";
 import {item, scenario, settings, signal, strip} from "../fixtures/lifecycle.mjs";
 
-async function setup(t) {
+// Longer than any test. Only an event can bring a change then.
+const never = 3_600_000;
+
+async function setup(t, options) {
   const f = await scenario(t);
-  const service = await openService(f.options);
+  const service = await openService({...f.options, ...options});
   await service.importInstallation(f.registration);
   const http = await listen(service, {adminToken: "admin", readToken: "reader", controllerToken: "controller",
     applications: {atlas: "renderer"}});
@@ -157,14 +160,14 @@ test("after restart a missing definition dump cannot block original or prepared 
 });
 
 test("coverage subscribers see loss and repair even when the pack never switches", async t => {
-  const {client, admin, paint, bytes, spec, options, service} = await setup(t);
+  const {client, admin, paint, bytes, spec, options, service} = await setup(t, {watchMs: 15});
   await admin.upload(paint, bytes);
   await admin.declare("atlas", {required: [signal]});
   const {revision} = await admin.select("default", spec);
-  const watcher = client("reader", {pollMs: 15});
+  const watcher = client("reader", {pollMs: never});
   const events = [];
   const off = watcher.principal().onChange(event => events.push(event));
-  // A declaration change establishes that polling has started before damage.
+  // A declaration change establishes that the listener is connected before damage.
   await admin.declare("atlas", {required: [signal, item]});
   await t.waitFor(() => assert.equal(events.at(-1)?.revision, revision), {timeout: 2000});
   const shadow = image([10, 15]);
@@ -182,7 +185,7 @@ test("coverage subscribers see loss and repair even when the pack never switches
 
 test("a subscription follows changes and closes cleanly", async t => {
   const {client, admin, paint, bytes, spec} = await setup(t);
-  const watcher = client("reader", {pollMs: 10});
+  const watcher = client("reader", {pollMs: never});
   const events = [];
   const off = watcher.principal().onChange(event => events.push(event));
   await admin.upload(paint, bytes);

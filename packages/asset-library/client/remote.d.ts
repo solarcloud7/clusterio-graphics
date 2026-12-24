@@ -1,7 +1,7 @@
 import type {BeltLayer, BeltTable} from "../belts/index.js";
 import type {LayerStyle, PipePicture, Region} from "../pipes/index.js";
 import type {Columns1, Dir16, RailProfile} from "../rails/index.js";
-import type {AssetErrorCode, AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, Signal} from "../index.js";
+import type {AssetErrorCode, AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, ServicePart, Signal} from "../index.js";
 import type {Readable} from "node:stream";
 
 export interface ServiceOptions {
@@ -9,6 +9,8 @@ export interface ServiceOptions {
   token: string;
   cacheBytes?: number;
   timeoutMs?: number;
+  /** The longest wait before the next attempt after a failure, 5000 ms by default. A service up to version 0.9.0
+   *  doesn't announce changes, so a client with a listener asks it again after this time. */
   pollMs?: number;
   /** A failed check of a subscribed selection, once for each outage or other kind of failure. Errors of a
    *  listener. Icons that `getInventory` omits because a layer or their visual digest is missing. That error
@@ -276,7 +278,19 @@ export interface DashboardSnapshot {
   selected: DashboardSelection | null;
 }
 
+/** Which parts of the service changed. It never contains them, so read what you need. */
+export interface ServiceChange {
+  readonly parts: readonly ServicePart[];
+  /** The selections that changed. Without this list, any of them can have changed. */
+  readonly selections?: readonly string[];
+}
+
 export interface AssetService {
+  /** Hear of every change in the service. The first call names every part, and so does each one after which something
+   *  could have been missed, such as a lost connection. A reader or application token never hears of a change of
+   *  `dashboard` or `sources`, because it can't read them. An older service only gets asked, so the listener is then
+   *  called for every part once each `pollMs`. */
+  onChange(listener: (change: ServiceChange) => void): () => void;
   /** Controller or administrator only. Returns saved observations without starting work. */
   dashboard(): Promise<DashboardSnapshot>;
   /** Controller or administrator only. Starts one background download and returns at once. Follow it in

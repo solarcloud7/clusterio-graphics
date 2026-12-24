@@ -20,11 +20,37 @@ An application credential can install a [declaration](../service.md#declare-inst
 
 A pending selection without a revision cannot yet be pinned. Its error has the code `SELECTION_UNAVAILABLE` and says [how far it is and why](integrating.md#tell-errors-apart). Once it has a revision, a required gap may keep the pack incomplete while other verified images remain usable. Never silently substitute a previous default.
 
-The client polls status every five seconds while subscribed. Subscribers to one selection in a session share that check. It reports changes in requirements, coverage gaps, loss and repair even without a revision change. Call `status()` to get the initial report or to check immediately. Changes between two polls can go unobserved.
+The service [announces its changes](../../contracts/README.md#changes) over one open connection, and the client then reads the status once for all subscribers of that selection. `onChange` reports changes in requirements, coverage gaps, loss and repair even without a revision change. Call `status()` to get the initial report or to check immediately. A file that was deleted, damaged or repaired on the service's disk is noticed within about 30 seconds. States that follow each other faster than they can be read can go unobserved.
+
+After a lost connection the client connects again, waits a little longer after each failure, but never longer than `pollMs`, and reads everything once. So a change in the meantime isn't lost. A service up to version 0.9.0 can't announce anything, so the client asks it every `pollMs` instead, which is five seconds by default. Nothing in your program has to know the difference. Listening doesn't keep a program running.
 
 An outage reaches `onError` once, however long it lasts and however many selections you follow. `onRestored` is called once when all of them answer again. A different kind of failure, such as a refused token, is announced on its own. A listener that is still busy does not delay the others. When it is done, it gets the latest state and skips the ones in between. If `onError` itself throws, Node prints a warning and the checks go on.
 
 A pinned original lookup uses the revision's retained manifests. Downloading an already identified prepared image needs a valid revision record and its verified prepared PNG. Both can succeed if the definition dump is unavailable. A new prototype lookup needs the effective definitions.
+
+## Follow everything else
+
+`forPack(name).onChange` follows the status of one selection. To follow the rest, such as a download or the list of sources, listen to the client itself, with a package newer than 0.9.0. Each message only says which parts changed, so read what you need.
+
+```js
+const stop = client.onChange(async ({parts, selections}) => {
+  if (parts.includes("dashboard")) console.log((await client.dashboard()).downloads);
+  if (parts.includes("sources")) console.log((await client.listSources()).length);
+  if (parts.includes("selections")) console.log(selections ?? await client.list());
+});
+```
+
+| Part | What it covers | Credential |
+|---|---|---|
+| `dashboard` | The answer of `dashboard()`: clients, downloads, exports, the selected pack | Controller or administrator |
+| `selections` | The list and the status of the selections, which `selections` names. Without that list, any of them can have changed | Every one |
+| `sources` | The answer of `listSources()` | Controller or administrator |
+
+- **The first message names every part.** The same happens whenever something could have been missed, so the listener needs no code of its own for the start, an outage or an older service. During an outage and with an older service that comes again and again, at most `pollMs` apart, and reading is what tells you whether the service answers.
+- **The listener isn't awaited.** A message can arrive while it still reads. If two reads at once would disturb you, remember that another one is due and start it afterwards.
+- **An error of the listener** reaches `onError`. An outage only does if you also follow a selection.
+
+Call `stop()` when you no longer need it.
 
 ## Inspect unassigned artwork
 

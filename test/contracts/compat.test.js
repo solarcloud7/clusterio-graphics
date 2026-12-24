@@ -10,6 +10,7 @@ import {image} from "../fixtures/installation.mjs";
 import {item, scenario, signal, strip} from "../fixtures/lifecycle.mjs";
 import {compile, exported} from "./compile.mjs";
 import {controllerPlugin, entries, offlineTool, renderer} from "./released/consumer-0.8.0.mjs";
+import {listen as listenOld} from "./released/service-0.9.0.js";
 import {open, openController} from "./setup.mjs";
 
 // What other people's programs rely on. If a test here fails, change the library and not the test.
@@ -52,10 +53,10 @@ test("the same plugin gets the same answers from the test kit", async () => {
   assert.deepEqual(kit.warnings, []);
 });
 
-test("a renderer written for 0.8.0 works with its own connection to the service", async t => {
+for (const [version, start] of [["now", listen], ["0.9.0", listenOld]]) test("a renderer written for 0.8.0 works with its own connection to the service of " + version, async t => {
   const f = await scenario(t);
   const service = await openService(f.options);
-  const http = await listen(service, {readToken: "read", adminToken: "admin"});
+  const http = await start(service, {readToken: "read", adminToken: "admin"});
   t.after(async () => { await http.close(); await service.close(); });
   await service.importInstallation(f.registration);
   const {icon, ...result} = await renderer({url: http.url, token: "admin"}, {name: "clusterio.default", spec: f.spec,
@@ -116,9 +117,10 @@ test("a TypeScript program written for 0.8.0 compiles with the types of then and
 
 test("programs and test doubles compiled with the types of 0.8.0 still compile", () => {
   const root = "@solarcloud7/clusterio-asset-library", lines = [], names = [];
-  // Added since, and never optional. A double of a service snapshot needs them too.
+  // Added since, and never optional. A double of a service snapshot or of a service client needs them too.
   lines.push(`declare module "./released/types/client/remote.js" { interface ServiceSnapshot
-    extends Pick<import("${root}").ServiceSnapshot, "getBelts" | "getPipes"> {} }`.replaceAll("\n", ""));
+    extends Pick<import("${root}").ServiceSnapshot, "getBelts" | "getPipes"> {} interface AssetService
+    extends Pick<import("${root}").AssetService, "onChange"> {} }`.replaceAll("\n", ""));
   // An optional member could vanish without breaking either assignment, so compare the names as well.
   lines.push("type Fits<Given extends Wanted, Wanted> = Given;", "type Lost<Then, Now> = Exclude<keyof Then, keyof Now>;");
   for (const [i, entry] of ["index", "rails/index", "rails/elevated", "rails/signals"].entries()) {

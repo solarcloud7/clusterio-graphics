@@ -75,7 +75,7 @@ flowchart TD
     style G fill:#245b91,color:#fff
 ```
 
-Resolving metadata still contacts the service. The [transport](../../packages/asset-library/client/transport.js) downloads image bytes on access, verifies size, SHA-256 and dimensions, and shares successful downloads by digest. Each connection has a bounded in-memory cache, 32 MiB by default. A failed download from an older publication cannot invalidate a newly opened snapshot. The dashboard's source browser requests fresh verification separately.
+One open connection for each client tells it [what changed](../../contracts/README.md#changes), however many selections it follows. Resolving metadata still contacts the service. The [transport](../../packages/asset-library/client/transport.js) downloads image bytes on access, verifies size, SHA-256 and dimensions, and shares successful downloads by digest. Each connection has a bounded in-memory cache, 32 MiB by default. A failed download from an older publication cannot invalidate a newly opened snapshot. The dashboard's source browser requests fresh verification separately.
 
 ## Service and offline readers
 
