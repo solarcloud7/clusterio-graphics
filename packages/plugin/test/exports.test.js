@@ -5,10 +5,10 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {ModPack} from "@clusterio/lib";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+import {controllerOf, exportName, requestKey} from "@solarcloud7/factorio-asset-service/packs";
 import {listen, openService} from "../../service/src/index.js";
-import * as names from "../../service/src/packs/dashboard.js";
 import {parseSpec} from "../../service/src/packs/spec.js";
-import {exportName, exporter} from "../controller/exports.js";
+import {exporter} from "../controller/exports.js";
 import {describePack} from "../controller/pack.js";
 import {recorder} from "./artwork-fixture.mjs";
 
@@ -95,18 +95,16 @@ test("an export that finds unreadable game files says so instead of asking for a
   }
 });
 
-test("the plugin and the service agree on the name of an exported selection", () => {
+test("the name of an exported selection says which controller it belongs to", () => {
   for (const controller of ["clusterio.default", "cluster", "cluster:test", "cluster:2.1.25", "cluster:2.1.25:3"]) {
-    const name = exportName(controller, {version: "2.0.76", packId: 12});
-    assert.equal(name, names.exportName(controller, {version: "2.0.76", packId: 12}));
-    assert.equal(names.controllerOf(name), controller);
+    assert.equal(controllerOf(exportName(controller, {version: "2.0.76", packId: 12})), controller);
   }
-  assert.equal(names.controllerOf("cluster:test"), "cluster:test");
+  assert.equal(controllerOf("cluster:test"), "cluster:test");
   // A name that ends like an export always is one, so no controller can use it for its default.
-  assert.equal(names.controllerOf("cluster:2.1.25:3"), "cluster");
+  assert.equal(controllerOf("cluster:2.1.25:3"), "cluster");
 });
 
-test("the plugin and the service give a pack the same key", () => {
+test("a pack has the same key here and in the selection the service keeps", () => {
   const pack = Object.assign(new ModPack(), {id: 1, factorioVersion: version});
   for (const [name, change] of [["zebra", {sha1: "1".repeat(40)}], ["base", {}], ["Alien", {sha1: "2".repeat(40)}], ["quality", {}]]) {
     pack.mods.set(name, {name, version: change.sha1 ? "1.2.3" : version, enabled: true, ...change});
@@ -114,7 +112,7 @@ test("the plugin and the service give a pack the same key", () => {
   const keys = [undefined, {value: true}, {value: 7}].map(option => {
     if (option) pack.settings.startup.set("option", option);
     const {inputKey, ...spec} = describePack(pack);
-    assert.equal(names.requestKey(parseSpec(spec)), inputKey);
+    assert.equal(requestKey(parseSpec(spec)), inputKey);
     return inputKey;
   });
   assert.equal(new Set(keys).size, 3);

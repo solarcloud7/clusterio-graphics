@@ -1,10 +1,9 @@
+import {exportName} from "@solarcloud7/factorio-asset-service/packs";
 import {ExportRequest, isUnread} from "../index.js";
 import {describeError, explain, plain} from "./failures.js";
 import {missingMods} from "./mods.js";
 import {patiently} from "./patience.js";
 
-// The service reads this name with the same rule in its packs/dashboard.js. A test compares both.
-export const exportName = (controller, {version, packId}) => [controller, version, packId].join(":");
 export const pairKey = ({packId, version}) => version + "/" + packId;
 
 // The finished artwork of each version and pack. The default and an instance can both have made a pair.

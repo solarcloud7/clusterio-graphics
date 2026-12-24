@@ -1,6 +1,3 @@
-// The selection of a controller that names none. The service has the same one.
-export const defaultSelection = "clusterio.default";
-
 // Clusterio renders these fields in its existing administration UI.
 export const controllerConfigFields = {
   "asset_library.run_library": {
@@ -17,8 +14,8 @@ export const controllerConfigFields = {
     description: "Only for a library that runs elsewhere. Set its token in FACTORIO_ASSET_CONTROLLER_TOKEN.",
   },
   "asset_library.service_selection": {
-    type: "string", initialValue: defaultSelection, title: "Service selection",
-    description: "Use a separate name for each controller sharing the service.",
+    type: "string", optional: true, title: "Service selection",
+    description: "Use a separate name for each controller sharing the service. A single controller needs none.",
   },
   "asset_library.instance_artwork": {
     type: "object", initialValue: {}, title: "Artwork chosen for instances",

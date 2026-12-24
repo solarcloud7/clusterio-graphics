@@ -1,4 +1,5 @@
 import {hash} from "node:crypto";
+import {requestKey} from "@solarcloud7/factorio-asset-service/packs";
 import {isVersion} from "../index.js";
 
 const digest = value => hash("sha256", value);
@@ -8,11 +9,6 @@ const byName = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 // Factorio sells Space Age and its parts as one edition. Base-only packs work with the smaller download.
 export const editionOf = pack => [...pack?.mods.values() ?? []].some(({name, enabled, sha1}) => enabled && !sha1
   && ["space-age", "quality", "elevated-rails", "recycler"].includes(name)) ? "expansion" : "alpha";
-
-// Two packs with the same key have the same artwork. The service builds it the same way in its packs/dashboard.js.
-// A test compares both.
-export const requestKey = ({game, mods, settings}) =>
-  digest(JSON.stringify({game, mods, settingsSha256: digest(Buffer.from(settings ?? "", "base64"))}));
 
 // Only effective startup inputs participate. Clusterio's export files, locale,
 // runtime settings, pack title and disabled mods are immaterial to the build.
@@ -56,6 +52,6 @@ export function describePack(pack, {gameVersion, modStore} = {}) {
   // The standalone importer omits mod-settings.dat for Factorio defaults.
   // An empty controller map expresses precisely that same selection.
   const dat = startup.settings.startup.size ? startup.toModSettingsDat() : undefined, settings = dat?.toString("base64");
-  // A controller change detector only. The service chooses the verified revision.
+  // Two packs with the same key have the same artwork. The service still chooses the verified revision.
   return {packId: pack.id, game, mods, settings, settingsSha256: digest(dat ?? ""), inputKey: requestKey({game, mods, settings})};
 }

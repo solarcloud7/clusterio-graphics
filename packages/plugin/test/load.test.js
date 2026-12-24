@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {resolve} from "node:path";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import * as lib from "@clusterio/lib";
+import {selectionName} from "../controller/library.js";
 import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
 
 test("Clusterio discovers controller and ctl entries with opt-in configuration", async () => {
@@ -22,7 +23,8 @@ test("Clusterio discovers controller and ctl entries with opt-in configuration",
   assert.equal(controllerConfig.get("asset_library.run_library"), true);
   assert.deepEqual(controllerConfig.get("asset_library.instance_artwork"), {});
   controllerConfig.set("asset_library.run_library", false);
-  assert.equal(controllerConfig.get("asset_library.service_selection"), "clusterio.default");
+  assert.equal(controllerConfig.get("asset_library.service_selection"), null);
+  assert.equal(selectionName(controllerConfig), "clusterio.default");
   const handlers = new Map(), hooks = {};
   for (const name of ["modPacksUpdated", "shutdown", "controllerConfigFieldChanged", "addCommands"]) {
     hooks[name] = {attach(key, fn) { handlers.set(name, fn); }};

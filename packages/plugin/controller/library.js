@@ -4,11 +4,11 @@ import {mkdir, mkdtemp, realpath, rm, stat} from "node:fs/promises";
 import {constants, setPriority} from "node:os";
 import {dirname, isAbsolute, join, relative, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import {defaultSelection} from "../web/config.js";
+import {controllerDefault} from "@solarcloud7/factorio-asset-service/packs";
 
 const program = () => fileURLToPath(import.meta.resolve("@solarcloud7/factorio-asset-service/embedded"));
 
-export const selectionName = config => config.get("asset_library.service_selection") || defaultSelection;
+export const selectionName = config => config.get("asset_library.service_selection") || controllerDefault;
 
 export function folders(config) {
   const root = resolve(config.get("controller.database_directory"), "asset-library");
