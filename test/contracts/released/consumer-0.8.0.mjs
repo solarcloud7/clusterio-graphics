@@ -2,6 +2,14 @@
 // Programs like these are in use and nobody updates them together with the library. Never edit this file to make a test pass.
 import {AssetLibrary, pixelDigestV1} from "@solarcloud7/clusterio-asset-library";
 
+// A program waits for what it needs, and gives up after ten seconds.
+async function until(happened) {
+  for (const end = Date.now() + 10_000; !happened();) {
+    if (Date.now() > end) throw new Error("Nothing happened");
+    await new Promise(resolve => { setTimeout(resolve, 5); });
+  }
+}
+
 async function describe(image) {
   const {width, height, source} = image;
   const data = await image.toRGBA();
@@ -70,9 +78,19 @@ export async function renderer({url, token}, {name, spec, archive, item, sprite,
     const artwork = await client.listArtwork(sources.find(({kind}) => kind === "installation").id, {search: "lights", offset: 0, limit: 5});
     const {bytes} = await client.getSourceOriginal(artwork.id, artwork.files[0]);
     const board = await client.dashboard();
-    let changed;
-    const unsubscribe = client.principal().onChange(value => { changed = value; });
+    let changed, more = 0;
+    const {requests} = client.stats(), unsubscribe = pack.onChange(value => { changed ??= value; });
+    pack.onChange(() => { more++; });
+    // The second check starts after the first one ended, and only then is there something to compare.
+    await until(() => client.stats().requests > requests + 1);
+    await client.declare("renderer", {required: [{...item, name: "never-heard-of-it"}]});
+    await until(() => changed && more);
     unsubscribe();
+    const refusals = [], stranger = await AssetLibrary.connect({url, token: "wrong", pollMs: 5, onError: error => refusals.push(error)});
+    stranger.principal().onChange(() => {});
+    await until(() => refusals.length);
+    refusals.push(await stranger.pointer(name).catch(error => error));
+    await stranger.close();
     const result = {
       before: [unselected.phase, wanted.missing.map(({kind}) => kind), uploaded.name],
       selected: [phase, packId, ready, gaps.length, revision === again.revision, declared.installed, coverage.state, applications.map(({name}) => name)],
@@ -92,7 +110,9 @@ export async function renderer({url, token}, {name, spec, archive, item, sprite,
         (await saved.batch([item])).length, (await saved.listIcons(item.category)).length, (await saved.getInventory([item.category])).length,
         (await saved.getLayers(sprite)).layers.length, (await saved.getOriginal(original)).width, (await saved.getSignalIcon({name: item.name})).width],
       board: [board.schema, board.clients[0].verification, Array.isArray(board.prepared), Array.isArray(board.missingClients)],
-      names: await client.list(), counted: Object.keys(client.stats()).sort(), changed,
+      names: await client.list(), counted: Object.keys(client.stats()).sort(),
+      changed: [changed.name === name, changed.phase, changed.ready, changed.gaps.map(({application, required, query, missing}) => [application, required, query.name, missing.length])],
+      refused: refusals.slice(-2).map(error => [error instanceof Error, error.status, error.message]),
       withdrawn: (await client.declare("renderer", null)).installed, removed: (await client.remove(name, generation)).phase,
     };
     // These need a Factorio account. Only their presence is part of the promise here.

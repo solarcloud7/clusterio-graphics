@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import test from "node:test";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
@@ -71,7 +72,9 @@ test("a renderer written for 0.8.0 works with its own connection to the service"
     lookups: [1, 1, 3, 3, 1, 1, 3, 2, 3, 3, 1],
     saved: [true, 1, 1, 3, 3, 3, 2, 1],
     board: [1, "verified", true, true],
-    names: ["clusterio.default"], counted: ["downloads", "hits", "imageBytes", "joined", "requests"], changed: undefined,
+    names: ["clusterio.default"], counted: ["downloads", "hits", "imageBytes", "joined", "requests"],
+    changed: [true, "incomplete", false, [["renderer", true, "never-heard-of-it", 1]]],
+    refused: Array(2).fill([true, 401, "Authentication required"]),
     withdrawn: false, removed: "unselected", account: ["function", "function", "function"], errors: [],
   });
 });
@@ -93,6 +96,21 @@ test("every entry point of 0.8.0 still exports the same names", async () => {
   for (const [entry, names] of Object.entries(entries)) {
     const now = Object.keys(await import(entry));
     assert.deepEqual(names.filter(name => !now.includes(name)), [], entry);
+  }
+});
+
+// The compiler ignores a new required option when it only compares two types. A call of the function shows it.
+test("a TypeScript program written for 0.8.0 compiles with the types of then and now", async () => {
+  const source = (await readFile(new URL("released/program-0.8.0.mts", import.meta.url), "utf8")).replaceAll("\r\n", "\n");
+  const then = source.replace(/"@solarcloud7\/clusterio-asset-library(\/rails)?(\/\w+)?"/g,
+    (_, rails = "", file = "/index") => `"./released/types${rails}${file}.js"`);
+  assert.doesNotMatch(then, /@solarcloud7/);
+  for (const program of [then, source]) assert.deepEqual(compile(program.split("\n")), []);
+  for (const entry of ["index", "client/remote", "rails/index", "rails/elevated", "rails/signals"]) {
+    const types = await readFile(new URL("released/types/" + entry + ".d.ts", import.meta.url), "utf8");
+    const names = Array.from(types.matchAll(/^(?:  (?:static )?|export function )(\w+)(?:<\w+>)?\(/gm), ([, name]) => name);
+    assert.ok(names.length > 2, entry);
+    assert.deepEqual(names.filter(name => !new RegExp("\\b" + name + "\\(").test(source)), [], entry);
   }
 });
 
