@@ -313,15 +313,12 @@ export function sources(store, options = {}) {
   // One lost object can be referenced by several trees. Prefer an archive
   // the controller can resupply, and request each damaged digest only once.
   function repairs(spec, game, mods) {
-    if (!store.damaged.size) return [];
     const needed = new Set(store.damaged);
     const result = [];
     for (const source of [...mods, game]) {
-      if (!source || !needed.size) continue;
-      let affected = false;
-      for (const file of source.files) {
-        if (needed.delete(file.sha256)) affected = true;
-      }
+      if (!source) continue;
+      const affected = source.external ? !registry.find(source.id)
+        : needed.size > 0 && source.files.filter(file => needed.delete(file.sha256)).length > 0;
       if (!affected) continue;
       if (source === game) result.push({kind: "installation", game: spec.game, installation: game.id});
       else result.push({kind: "archive", ...spec.mods.find(pin => pin.name === source.name)});

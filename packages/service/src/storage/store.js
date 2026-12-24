@@ -131,12 +131,14 @@ export async function openStore(directory) {
   }
 
   async function valid(entry) {
+    // The registry of clients knows whether a mounted file is usable, and says so for the whole client.
+    if (external.has(entry)) {
+      await external.get(entry)();
+      return true;
+    }
     let result = false, unknown = false;
     try {
-      if (external.has(entry)) {
-        await external.get(entry)();
-        result = true;
-      } else result = await verify(entry);
+      result = await verify(entry);
       return result;
     } catch (error) {
       // A busy system says nothing about the file.

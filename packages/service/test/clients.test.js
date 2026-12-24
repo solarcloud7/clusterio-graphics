@@ -418,3 +418,23 @@ test("a full disk doesn't stop a client from recovering, nor make it read again 
   assert(!lines.join().includes(f.options.directory));
   restore();
 });
+
+test("a client that recovered is not reported as missing, and a later failure keeps its own reason", async t => {
+  const f = await mounted(t);
+  let broken = false;
+  const api = await openService({...f.options, ...quick, run(...args) {
+    if (broken) throw new Error("Factorio stopped.");
+    return f.options.run(...args);
+  }});
+  t.after(() => api.close());
+  const {revision} = await api.select(selection, spec, {packId: 1}), [{manifest}] = api.dashboard().clients;
+  await writeFile(f.file, image([99]));
+  await api.batch(revision, [query]);
+  assert.deepEqual((await api.status(selection)).missing, [{kind: "installation", game, installation: manifest}]);
+  await writeFile(f.file, image([33]));
+  assert.equal((await api.status(selection)).missing, undefined);
+  broken = true;
+  const {phase, error, missing} = await api.select("other", another(1));
+  assert.deepEqual([phase, missing], ["failed", undefined]);
+  assert.match(error, /Factorio stopped/);
+});
