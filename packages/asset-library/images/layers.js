@@ -6,6 +6,20 @@ export function color(value) {
   return [0, 0, 0, unit].map((missing, i) => Math.max(0, Math.min(1, (rgba[i] ?? missing) / unit)));
 }
 
+// Where the first cell of a sprite is in its file, and how large each cell is.
+export function sheetOf({x, y, position, width, height, size}) {
+  // Factorio reads `position` only when both `x` and `y` are 0.
+  const [left, top] = x || y || position === undefined ? [x ?? 0, y ?? 0]
+    : Array.isArray(position) ? position : [position?.x, position?.y];
+  const [w, h] = Array.isArray(size) ? size : [size, size];
+  return {x: left, y: top, width: width ?? w, height: height ?? h};
+}
+
+// Cells are counted from 0, line by line.
+export function sheetCell({x, y, width, height}, index, columns) {
+  return {left: x + index % columns * width, top: y + Math.floor(index / columns) * height, width, height};
+}
+
 export function composite(output, data, side, left, top, tint) {
   for (let y = Math.max(0, -top); y < Math.min(side, output.height - top); y++) {
     for (let x = Math.max(0, -left); x < Math.min(side, output.width - left); x++) {
