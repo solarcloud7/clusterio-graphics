@@ -164,6 +164,9 @@ export function drawVehicle(prototype, {position, orientation, slope, height}, e
 and all positions belong to `draw_data.position`. The game has already moved that
 position up by the height of the track, and along the track by an amount that depends
 on `vertical_selection_shift`. So don't use the position of the entity instead.
+`x` and `y` are whole pixels, so together with a position between two pixels they can
+be one off. For the game's own pixel, add `shift`, the middle of the layer in tiles, to
+the position, subtract half the size, and round only the result.
 `vehicleGapReasons` lists all reasons for a gap.
 
 Each layer also says what it is in `part`: `wheels`, `body`, `mask` for the part that
