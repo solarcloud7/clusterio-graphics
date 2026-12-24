@@ -70,12 +70,12 @@ export function machinePicture(prototype, options = {}) {
   const side = sides[direction / 4];
   const set = graphics ?? {};
   const base = {offset: zero, renderLayer: set.render_layer ?? "object", order: 0};
-  const state = options.state ?? set.states?.[0]?.name;
-  if (set.states !== undefined || state !== undefined) {
-    if (!Array.isArray(set.states) || typeof state !== "string" || !set.states.some(s => s?.name === state)) {
-      gap(root + ".states", "invalid-state");
-      return result();
-    }
+  // Lua writes an empty table for no states.
+  const states = Object.keys(set.states ?? {}).length ? set.states : undefined;
+  const state = options.state === undefined ? states?.[0]?.name : options.state;
+  if (states ? typeof state !== "string" || !Array.isArray(states) || !states.some(s => s?.name === state) : state !== undefined) {
+    gap(options.state === undefined ? root + ".states" : "state", "invalid-state");
+    return result();
   }
 
   function place(sprite, path, context) {
@@ -166,7 +166,7 @@ export function machinePicture(prototype, options = {}) {
       if (!options.enabledVisuals?.includes(v.name)) return exclude(path, "named-visual");
     }
     if (v.align_to_waypoint || v.effect) return gap(path, "unsupported-visual");
-    if (v.draw_in_states !== undefined && set.states) {
+    if (v.draw_in_states !== undefined && states) {
       if (!Array.isArray(v.draw_in_states)) return gap(path, "invalid-state");
       if (v.draw_in_states.includes(state) !== (v.draw_when_state_filter_matches ?? true)) return exclude(path, "state");
     }

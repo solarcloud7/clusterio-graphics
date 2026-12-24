@@ -232,3 +232,14 @@ test("each unsupported structural layer is located and valid siblings survive wi
     assert.deepEqual(bad.layers, []);
   }
 });
+
+test("an empty table of states means none, and a state is refused where none exists", () => {
+  const visual = {...working(sprite("part")), draw_in_states: ["turn"]};
+  for (const states of [{}, []]) {
+    const prototype = machine({animation: sprite("body"), states, working_visualisations: [visual]});
+    assert.deepEqual(names(machinePicture(prototype)), ["body.png", "part.png"]);
+    assert.deepEqual(machinePicture(prototype).gaps, []);
+    assert.deepEqual(machinePicture(prototype, {state: "turn"}).gaps, [{path: "state", reason: "invalid-state"}]);
+  }
+  assert.deepEqual(machinePicture(machine({animation: sprite("body"), states: [{}]})).gaps, [{path: "graphics_set.states", reason: "invalid-state"}]);
+});
