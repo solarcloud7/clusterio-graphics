@@ -212,7 +212,7 @@ test("a pack that isn't available says why", async t => {
   f.controller.modStore.files.set("paint_2.0.0.zip", lost);
   f.pack.mods.set("paint", {...lost, enabled: true});
   await f.hooks.modPacksUpdated.invoke([f.pack]);
-  await t.waitFor(async () => assert.match((await f.list()).error, /mod file this pack needs is missing/), {timeout: 5000});
+  await t.waitFor(async () => assert.match((await f.list()).error, /^The mod file paint 2\.0\.0 is missing\.$/), {timeout: 5000});
 });
 
 test("requests are bounded in shape, per connection and in total", async t => {

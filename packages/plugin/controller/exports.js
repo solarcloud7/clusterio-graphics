@@ -1,4 +1,5 @@
 import {ExportRequest} from "../index.js";
+import {missingMods} from "./mods.js";
 
 export const pairKey = ({packId, version}) => version + "/" + packId;
 
@@ -47,15 +48,15 @@ export function exporter({controller, logger, connection, describe, supply, inpu
     }
     const before = await client.pointer(name);
     let result = await patiently(client, name, () => client.select(name, {game, mods, settings}, {packId, expected: before.generation ?? null}));
-    if (await supply(client, result, mods)) {
+    const {supplied, problem} = await supply(client, result, mods);
+    if (supplied) {
       const {generation} = result;
       result = await patiently(client, name, () => client.retry(name, generation));
     }
-    if (!result.revision) {
-      const [missing] = result.missing ?? [];
-      throw new Error(result.error ?? (missing?.kind === "installation" ? "Download Factorio " + game + " first."
-        : missing ? "The mod file " + missing.name + " " + missing.version + " is missing." : "The export didn't finish."));
-    }
+    const {revision, missing = [], error} = result;
+    if (missing.some(({kind}) => kind === "installation")) throw new Error("Download Factorio " + game + " first.");
+    if (problem && missing.length) throw problem;
+    if (!revision) throw new Error(error ?? (missingMods(missing) || "The export didn't finish."));
     return result;
   }
 
@@ -69,7 +70,7 @@ export function exporter({controller, logger, connection, describe, supply, inpu
       return result;
     }, error => {
       job.task = undefined;
-      job.error = error.message.slice(0, 300);
+      job.error = error.reason ?? error.message.slice(0, 300);
       logger.warn("Asset Library export failed. " + error.message);
       throw error;
     });

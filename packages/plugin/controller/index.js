@@ -1,5 +1,3 @@
-import {open} from "node:fs/promises";
-import {join} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {LibraryCommand} from "../index.js";
@@ -7,6 +5,7 @@ import {attachStatus} from "./status.js";
 import {attachArtwork} from "./artwork.js";
 import {exporter} from "./exports.js";
 import {itemReaders} from "./items.js";
+import {supplyMods} from "./mods.js";
 import {describePack} from "./pack.js";
 import {checkFolder, localLibrary} from "./library.js";
 
@@ -109,7 +108,7 @@ export default async function setupController({controller, plugin, logger}, {
   // Withdraw the publication for a synchronization or a reader alike. Replacing the job stops a pending
   // synchronization. The next one holds back partial artwork, or every retry would publish and withdraw it again.
   function reject(error) {
-    current = {...current, busy: false, held: true, state: failureState(error), detail: error.message, error};
+    current = {...current, busy: false, held: true, state: failureState(error), detail: error.reason ?? error.message, error};
     revoke();
     schedule();
   }
@@ -132,7 +131,7 @@ export default async function setupController({controller, plugin, logger}, {
   function publish(job, result) {
     if (job !== current || stopped) return;
     job.state = result.phase;
-    job.detail = result.error ?? result.missing?.map(m => m.name ?? "Factorio " + m.game).join(", ") ??
+    job.detail = result.error ?? result.missing?.map(m => m.name ? m.name + " " + m.version : "Factorio " + m.game).join(", ") ??
       (result.gaps?.length ? result.gaps.length + " coverage gaps" : "");
     if (!result.revision) return revoke();
     coverage = result.phase;
@@ -147,35 +146,8 @@ export default async function setupController({controller, plugin, logger}, {
     notify(publications, publication);
   }
 
-  // Send the mod files a selection still misses. Says whether there were any.
-  async function supply(client, result, mods, live = () => !stopped) {
-    let supplied = false;
-    for (const missing of result.missing ?? []) {
-      if (missing.kind !== "archive") continue;
-      // Only open a pin from the controller's own selection. A response
-      // from a remote service can never supply a local filesystem path.
-      const pin = mods.find(mod => mod.sha1 && mod.sha1 === missing.sha1 &&
-        mod.name === missing.name && mod.version === missing.version);
-      const store = controller.modStore;
-      // Open the file before the request. A missing archive is then never mistaken for a service failure.
-      const file = pin && store?.getMod(pin.name, pin.version, pin.sha1) &&
-        await open(join(store.modsDirectory, pin.name + "_" + pin.version + ".zip")).catch(() => undefined);
-      if (!live()) {
-        if (file) await file.close();
-        return false;
-      }
-      if (!file) {
-        throw Object.assign(new Error("Selected mod archive unavailable in the controller store"), {local: true});
-      }
-      const stream = file.createReadStream();
-      // The upload reports a read failure. A lost connection can leave the stream unread.
-      stream.on("error", () => {});
-      try { await client.upload(pin, stream); }
-      finally { stream.destroy(); }
-      if (!live()) return false;
-      supplied = true;
-    }
-    return supplied;
+  function supply(client, {missing}, mods, live = () => !stopped) {
+    return supplyMods({client, store: controller.modStore, missing, mods, live});
   }
 
   // Any exported pair can be looked at. Only the default pack is published to other plugins.
@@ -184,6 +156,13 @@ export default async function setupController({controller, plugin, logger}, {
     const pack = controller.modPacks.get(pair.packId) ?? {id: pair.packId};
     return {pack: {id: pack.id, name: (pack.name || "Mod pack " + pack.id) + " · Factorio " + pair.version},
       publication: {revision, fingerprint: revision, open: async () => client.openRevision(revision, {capped: true})}};
+  }
+
+  // A repair can still fail while other layers are already usable.
+  function offer(job, result) {
+    if (!result.revision || !result.missing?.length) return;
+    if (job.held) job.partial = result;
+    else publish(job, result);
   }
 
   async function synchronize(job) {
@@ -209,19 +188,17 @@ export default async function setupController({controller, plugin, logger}, {
       : await client.select(name, {game, settings, mods}, {packId, expected: before.generation ?? null});
     if (!live()) return;
     verify(result, job, keep ? before : undefined);
-    if (result.revision && result.missing?.length) {
-      // A later repair can fail while other layers are already usable.
-      if (job.held) job.partial = result;
-      else publish(job, result);
-    }
-    const supplied = await supply(client, result, mods, live);
+    offer(job, result);
+    const {supplied, problem} = await supply(client, result, mods, live);
     if (!live()) return;
     if (supplied) {
       const {generation, revision} = result;
       result = await client.retry(name, generation);
       if (!live()) return;
       verify(result, job, {generation, revision});
+      if (problem) offer(job, result);
     }
+    if (problem && result.missing?.length) throw problem;
     job.held = false;
     publish(job, result);
   }
@@ -233,7 +210,7 @@ export default async function setupController({controller, plugin, logger}, {
     // If only this controller lacks a file, the rest of the selection stays usable.
     if (error.local && job.partial) publish(job, job.partial);
     if (!error.local || !publication) job.state = "waiting";
-    job.detail = error.message;
+    job.detail = error.reason ?? error.message;
     job.error = error;
   }
 

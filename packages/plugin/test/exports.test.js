@@ -14,7 +14,7 @@ function setup({clients = [], prepared = [], select = async () => ({revision: "b
   };
   let handler, live = client;
   const api = exporter({controller: {handle: (type, f) => { handler = f; }}, logger,
-    connection: () => ({client: live, name: "main"}), describe: () => ({game: version, mods, packId: 2}), supply: async () => false, inputKey: () => "now"});
+    connection: () => ({client: live, name: "main"}), describe: () => ({game: version, mods, packId: 2}), supply: async () => ({}), inputKey: () => "now"});
   return {api, selected, log, start: () => handler(pair), restart() { live = {...client}; }};
 }
 const shown = f => f.api.open(pair).then(({revision}) => revision, ({message, exportFailed}) => [message, exportFailed]);

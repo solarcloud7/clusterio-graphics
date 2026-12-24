@@ -2,6 +2,7 @@ import {hash} from "node:crypto";
 import {Value} from "@sinclair/typebox/value";
 import {editionOf} from "./pack.js";
 import {finished, pairKey} from "./exports.js";
+import {missingMods as listMissing} from "./mods.js";
 import {AccountCheckRequest, ClientDownloadRequest, GameFolderRequest, LibraryStatusRequest} from "../index.js";
 
 const failure = (code, reason) => ({schema: 1, ok: false, code, reason});
@@ -34,10 +35,9 @@ export function exportStates({exports = [], prepared = []}, inputKey, jobOf, isD
     const running = isDefault(pair) || jobOf(pair)?.task;
     if (state === "failed") rows.set(key, {...base, state: "failed", reason});
     else if (state.startsWith("waiting")) {
-      const [mod] = missingMods;
       // The controller is still sending the default pack's mods.
-      if (mod && supplying && isDefault(pair)) rows.set(key, {...base, state: "working"});
-      else rows.set(key, {...base, state: "waiting", reason: mod ? "The mod file " + mod.name + " " + mod.version + " is missing." : reason});
+      if (missingMods.length && supplying && isDefault(pair)) rows.set(key, {...base, state: "working"});
+      else rows.set(key, {...base, state: "waiting", reason: listMissing(missingMods) || reason});
     }
     else if (["checking", "resolving"].includes(state)) {
       rows.set(key, running ? {...base, state: "working"} : {...base, state: "failed", reason: "The export was interrupted. Start it again."});

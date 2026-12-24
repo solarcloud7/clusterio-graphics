@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {hash} from "node:crypto";
 import fs from "node:fs";
-import {chmod, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {chmod, mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {syncBuiltinESMExports} from "node:module";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -17,7 +17,7 @@ import {listen, openService} from "../../service/src/index.js";
 import setupController from "../controller/index.js";
 import {describePack} from "../controller/pack.js";
 import {recorder} from "./artwork-fixture.mjs";
-import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
+import {ExportRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
 
 const game = "2.1.25";
 const base = {name: "base", version: game, enabled: true};
@@ -122,14 +122,13 @@ async function environment(t, run = simulateFactorio, {retryMs} = {}) {
     pack.mods.set("paint", {...f.paint, enabled: true});
   }
   const {log, warnings, logger} = recorder();
-  let command, libraryStatus;
+  const handlers = new Map();
   const controller = {
     config: {get: key => fields[key]}, hooks, modPacks: packs, instances: new Map(),
     modStore: new ModStore(f.dir, new Map([["paint_1.0.0.zip", f.paint]])),
     handle(type, fn) {
-      if (type === LibraryCommand) command = fn;
-      else if (type === LibraryStatusRequest) libraryStatus = fn;
-      else assert([AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest].includes(type));
+      assert(plugin.messages.includes(type));
+      handlers.set(type, fn);
     },
     sendTo() { assert.fail("Must not contact a Clusterio host"); },
   };
@@ -154,8 +153,9 @@ async function environment(t, run = simulateFactorio, {retryMs} = {}) {
     await stop();
     await service.close();
   });
-  return {...f, provider, service, http, hooks, connection, command, wait, choose, fields, controller, packs, log, warnings,
-    libraryStatus, stop, start};
+  return {...f, provider, service, http, hooks, connection, command: handlers.get(LibraryCommand), wait, choose, fields, controller, packs, log, warnings,
+    libraryStatus: handlers.get(LibraryStatusRequest), stop, start,
+    request: (Type, data) => handlers.get(Type)(new Type(data), {id: 1})};
 }
 
 test("only the principal syncs, unchanged selections reuse verified inputs and stale approvals fail", async t => {
@@ -331,6 +331,45 @@ test("a repair under the same revision replaces the publication once so consumer
   assert.throws(during.assertCurrent, /Stale/);
   assert.deepEqual(await names(await pack.snapshot()), complete);
   assert.equal(changed.mock.callCount(), 2);
+});
+
+// Add a mod to the second pack and to the controller's store, with its file unless `write` does something else.
+async function addMod(f, name, write = writeFile) {
+  const info = {name, version: "1.0.0"}, bytes = await archive(5, {}, info, name + "_1.0.0");
+  const pin = {...info, sha1: hash("sha1", bytes)}, file = join(f.dir, name + "_1.0.0.zip");
+  await write(file, bytes);
+  f.controller.modStore.files.set(name + "_1.0.0.zip", pin);
+  f.packs.get(2).mods.set(name, {...pin, enabled: true});
+  return () => rm(file, {recursive: true, force: true}).then(() => writeFile(file, bytes));
+}
+
+test("every available mod file is sent, and each other one is named with what is wrong with it", async t => {
+  const f = await environment(t), sent = [], {fetch} = globalThis;
+  await f.wait(1);
+  const repairs = await Promise.all([addMod(f, "absent", () => {}), addMod(f, "gone", () => {}),
+    addMod(f, "locked", file => mkdir(file)), addMod(f, "torn", file => writeFile(file, "not a mod")), addMod(f, "whole"), addMod(f, "zebra")]);
+  t.mock.method(globalThis, "fetch", (url, options) => {
+    if (options.method === "PUT") sent.push(new URL(url).searchParams.get("name"));
+    return fetch(url, options);
+  });
+  await f.choose(2);
+  await f.wait(2, "waiting");
+  assert.deepEqual(sent.splice(0), ["torn", "whole", "zebra"]);
+  const reason = "These mod files are missing: absent 1.0.0, gone 1.0.0. The controller can't read the mod file locked 1.0.0. "
+    + "The mod file torn 1.0.0 is damaged.";
+  assert.equal(f.provider.status(2).detail, reason);
+  assert.ok(f.warnings.at(-1).includes(reason));
+  assert.match(f.warnings.at(-1), /locked 1\.0\.0: EISDIR\. torn 1\.0\.0: Mod checksum mismatch/);
+  assert.deepEqual(f.service.pointer("clusterio.default").missing.map(({name}) => name), ["absent", "gone", "locked", "torn"]);
+  // An export of the same pack ends the same way.
+  await f.request(ExportRequest, {packId: 2, version: game});
+  const failed = async () => (await f.libraryStatus()).exports.find(({packId}) => packId === 2);
+  await t.waitFor(async () => assert.equal((await failed()).state, "failed"), {timeout: 5000});
+  assert.equal((await failed()).reason, reason);
+  for (const repair of repairs) await repair();
+  await f.command({action: "rebuild", packId: 2});
+  await f.wait(2);
+  assert.equal(f.provider.status(2).detail, "");
 });
 
 test("a late completion cannot undo a newer controller default or publish stale pixels", async t => {

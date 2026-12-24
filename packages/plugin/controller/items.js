@@ -19,7 +19,7 @@ function unavailable({job, pack}) {
   if (!pack || pack.isDeleted) return {state: "no_pack", error: "No default mod pack is set in Clusterio."};
   if (!job.spec) return {error: "This pack can't be used yet. Check its version, startup settings and mod files."};
   if (job.state === "incompatible") return {error: "The Asset Library service needs an upgrade before it can show this pack."};
-  if (job.error?.local) return {error: "A mod file this pack needs is missing from the controller."};
+  if (job.error?.local) return {error: job.detail};
   if (job.error) throw job.error;
   if (job.state === "failed") return {error: "The library couldn't work out this pack. Check its mods and startup settings."};
   if (job.state === "acquiring" && !job.busy) {
