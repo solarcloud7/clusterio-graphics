@@ -1,0 +1,336 @@
+// FROZEN. The service client of version 0.9.0, with the file beside it. Only its imports lead to the current files.
+// Applications with this client are in use and nobody updates them together with the service. Never edit this file to make a test pass.
+import {beltRuleVersion} from "../../../packages/asset-library/belts/index.js";
+import {pipeRuleVersion} from "../../../packages/asset-library/pipes/index.js";
+import {format, isDeepStrictEqual} from "node:util";
+import {profileGap} from "../../../packages/asset-library/rails/index.js";
+import {digest, limits} from "../../../packages/asset-library/reader/internal.js";
+import {iconQuery, signalQuery} from "../../../packages/asset-library/reader/selection.js";
+import {uniqueIcons} from "../../../packages/asset-library/images/core.js";
+import {failure, invalid} from "../../../packages/asset-library/errors.js";
+import {segment, sha, transport} from "./transport-0.9.0.js";
+
+// The service contradicts the pinned selection or the request. This counts as the conflict it can report itself.
+/** @type {(message: string, code?: import("../index.js").AssetErrorCode, details?: object) => Error} */
+const conflict = (message, code = "INVALID_RESPONSE", details) => failure(code, message, {status: 409, ...details});
+
+// Say why a selection has nothing to read yet.
+function unavailable({phase, missing, error}) {
+  const wanted = missing?.map(source => source.name ?? "Factorio " + source.game).join(", ");
+  const reason = phase === "failed" ? error ?? "The pack couldn't be prepared."
+    : phase === "unselected" ? "Nothing is selected under this name."
+      : wanted ? "Waiting for " + wanted + "." : "The pack is still being prepared.";
+  return conflict("Asset selection unavailable", "SELECTION_UNAVAILABLE", {phase, reason, missing});
+}
+
+function isAnswer(row, revision, {kind, type, name, path, state}) {
+  if (row?.revision !== revision || row.kind !== kind || !Array.isArray(row.gaps)
+    || !Array.isArray(row.layers)) return false;
+  if (state?.columns1 && (!isDeepStrictEqual(row.state, state) || row.layers.length &&
+    (!Number.isInteger(row.bodyDirection) || row.bodyDirection % 2 || row.bodyDirection < 0 || row.bodyDirection > 14))) {
+    return false;
+  }
+  if (kind === "original") return !row.image || row.image.original === path;
+  // A missing prototype has no name to compare. It cannot have artwork either.
+  if (row.name === undefined) return !row.image && !row.layers.length && row.gaps.length > 0;
+  return row.name === name && (type === undefined || row.type === type);
+}
+
+// An older service lacks what newer callers ask for. It would ignore a size limit and return the full image.
+function requireSupport(supported, feature) {
+  if (!supported) throw failure("INCOMPATIBLE_SERVICE", "Upgrade the Asset Library service. It does not support " + feature);
+}
+
+const requireIconLimits = supported => requireSupport(supported, "icon size limits");
+
+function pinned(io, info, current, report, options) {
+  const {name, revision, generation, packId} = info, capped = options?.capped;
+  if (!sha(revision)) throw unavailable(info);
+  if (capped) requireIconLimits(info.iconLimits === true);
+  const base = "revisions/" + revision, selection = {revision, generation, opened: io.next()};
+
+  async function batch(queries, categories = []) {
+    if (!Array.isArray(queries)) throw invalid("Expected an asset batch");
+    const output = [];
+    for (let i = 0; i < queries.length; i += 256) {
+      const slice = queries.slice(i, i + 256);
+      const rows = await io.request(base + "/batch", "POST", slice);
+      if (!Array.isArray(rows) || rows.length !== slice.length
+        || !rows.every((row, index) => isAnswer(row, revision, slice[index]))) throw conflict("Unexpected asset response");
+      for (const [index, row] of rows.entries()) {
+        const query = slice[index];
+        if (query.capped) {
+          // Most types share their category's name. The limit for any other type depends on the caller.
+          const category = categories[i + index] ?? query.category ?? query.type;
+          const limit = Object.hasOwn(limits, category) ? limits[category] : Infinity;
+          requireIconLimits(row.capped === true
+            && (!row.image || row.image.width === row.image.height && row.image.width <= limit));
+        }
+        output.push({...row, image: io.image(selection, row.image, row.kind === "original" ? "original" : "enhanced"),
+          layers: row.layers.map(layer => ({...layer, image: io.image(selection, layer.image, "enhanced")}))});
+      }
+    }
+    return output;
+  }
+
+  async function railProfile() {
+    const profile = await io.request(base + "/rail-profile", "POST");
+    // A revision identifies the retained mod trees. The selection additionally
+    // knows the ZIP pins that supplied those trees, which may be repacked.
+    const pinned = info.definitionIdentity;
+    const mods = pinned?.mods?.map(({name, version}) => ({name, version}));
+    if (profileGap(profile) || profile.revision !== revision ||
+      !isDeepStrictEqual(profile.definitionIdentity, {...pinned, mods}) ||
+      (profile.rows.length && !sha(profile.captureDigest))) throw conflict("Unexpected rail profile");
+    return {...profile, definitionIdentity: structuredClone(pinned)};
+  }
+
+  async function table(kind, ruleVersion, attach) {
+    const {rows, gaps, ...answer} = await io.request(base + "/" + kind).catch(error => {
+      // An unknown revision is a 404 too, but only an older service doesn't know the address.
+      requireSupport(!(error.status === 404 && error.message === "Unknown service request"), kind);
+      throw error;
+    });
+    if (answer.ruleVersion !== ruleVersion) throw failure("INCOMPATIBLE_SERVICE", "The Asset Library service has other rules for " + kind
+      + " than this package. Use the same version of both");
+    if (answer.revision !== revision) throw conflict("Unexpected " + kind + " answer");
+    // The library shares the download when several layers use one sheet.
+    const withImages = layers => layers.map(({source: {path, ...source}, ...layer}) => ({...layer, source: {path, ...source},
+      image: io.image(selection, {...source, original: path}, "original")}));
+    return {rows: rows.map(row => attach(row, withImages)), gaps};
+  }
+  const getBelts = () => table("belts", beltRuleVersion, (belt, withImages) => ({...belt, layers: withImages(belt.layers)}));
+  const getPipes = () => table("pipes", pipeRuleVersion, (pipe, withImages) => ({...pipe, pictures: Object.fromEntries(
+    Object.entries(pipe.pictures).map(([name, layers]) => [name, withImages(layers)]))}));
+
+  async function getIcon(query) {
+    return (await batch([{...iconQuery(query), kind: "icon", capped}]))[0].image;
+  }
+
+  async function listIcons(category) {
+    const rows = await io.request(base + "/icons/" + segment(category) + (capped ? "?capped=true" : ""));
+    return rows.map(row => ({...row, source: "enhanced"}));
+  }
+
+  // Legacy inventory explicitly asks for visible digests. Ordinary discovery
+  // uses listIcons and never triggers preparation of the whole category.
+  async function getInventory(categories) {
+    const entries = [], incomplete = [];
+    for (const category of new Set(categories)) {
+      for (const row of uniqueIcons(await listIcons(category))) {
+        (row.gaps.length ? incomplete : entries).push(row);
+      }
+    }
+    const results = await batch(entries.map(({type, name}) => ({kind: "icon", type, name, digest: true, capped})),
+      entries.map(entry => entry.category));
+    const inventory = [], unidentified = [];
+    for (const [index, {digest, gaps}] of results.entries()) {
+      const {type, name, category, source} = entries[index];
+      if (sha(digest)) inventory.push({type, name, category, source, digest});
+      else unidentified.push({type, name, category, gaps});
+    }
+    reportOmitted(incomplete, "with missing layers");
+    // Without a digest nobody can approve the icon.
+    reportOmitted(unidentified, "without a visual digest");
+    return inventory;
+  }
+
+  // An omitted icon would otherwise look as if the mod pack had lost the item.
+  function reportOmitted(rows, problem) {
+    if (!rows.length) return;
+    const icons = rows.map(({type, name, category, gaps}) => ({type, name, category, gaps}));
+    const names = icons.slice(0, 5).map(icon => icon.type + "/" + icon.name).join(", ");
+    report(revision, failure("INCOMPLETE_INVENTORY", "Inventory omits " + icons.length +
+      (icons.length === 1 ? " icon " : " icons ") + problem + ": " + names, {icons}));
+  }
+
+  async function isCurrent() {
+    const pointer = await current();
+    return pointer.name === name && pointer.generation === generation && pointer.revision === revision;
+  }
+  return Object.freeze({
+    name, revision, identity: generation, packId, definitionIdentity: info.definitionIdentity,
+    batch: queries => batch(queries), railProfile, getBelts, getPipes, getIcon, listIcons, getInventory, isCurrent,
+    async assertCurrent() { if (!await isCurrent()) throw failure("STALE", "Stale asset snapshot"); },
+    async getSignalIcon(signal) { return getIcon(signalQuery(signal)); },
+    async getLayers(query) { return (await batch([{...query, kind: "sprite"}]))[0]; },
+    async getOriginal(path) { return (await batch([{kind: "original", path}]))[0].image; },
+  });
+}
+
+// Call a function of the program. Whatever it throws must not end the process or stop the checks.
+async function attempt(call, failed) {
+  try { await call(); } catch (error) { failed(error); }
+}
+
+// An unchanged revision can lose or regain a required file. Share a coverage
+// check across the session's subscribers instead of polling just the pointer.
+function monitor(status, pollMs, health, report) {
+  const listeners = new Set();
+  let last, busy = false;
+  // A busy listener gets the latest state when it is done. It never delays the others or the next check.
+  async function deliver(item, value) {
+    item.next = value;
+    if (item.busy) return;
+    item.busy = true;
+    while (item.next && listeners.has(item)) {
+      const next = structuredClone(item.next);
+      item.next = undefined;
+      await attempt(() => item.listener(next), error => { if (listeners.has(item)) report(error); });
+    }
+    item.busy = false;
+  }
+  async function poll() {
+    if (busy || !listeners.size) return;
+    busy = true;
+    try {
+      const value = await status();
+      if (listeners.size) announce(value);
+    } catch (error) {
+      if (listeners.size) health.failed(error);
+    } finally { busy = false; }
+  }
+  function announce(value) {
+    health.answered();
+    const key = JSON.stringify([value.generation, value.revision, value.phase, value.requirementsKey,
+      value.missing, value.gaps, value.error]);
+    const changed = last !== undefined && last !== key;
+    last = key;
+    if (changed) for (const item of [...listeners]) void deliver(item, value);
+  }
+  const timer = setInterval(poll, pollMs);
+  timer.unref();
+  return {listeners, poll, close() { clearInterval(timer); listeners.clear(); }};
+}
+
+/** @type {Set<import("../index.js").AssetErrorCode>} */
+const outage = new Set(["UNREACHABLE", "TIMEOUT", "SERVICE_UNAVAILABLE"]);
+
+// Every subscribed selection notices the same outage at each check. Announce it once, and once when all answer again.
+function failures(report, onRestored) {
+  // Nobody checks a selection after its last listener left. What it reported stays open until the next answer.
+  const failing = new Map(), left = new Set();
+  return name => ({
+    failed(error) {
+      const kind = outage.has(error.code) ? "outage" : error.code;
+      const known = left.delete(kind) || [...failing.values()].includes(kind);
+      failing.set(name, kind);
+      if (!known) report(error);
+    },
+    answered() {
+      const open = failing.delete(name) || left.size > 0;
+      left.clear();
+      if (open && !failing.size) onRestored();
+    },
+    forget() {
+      if (failing.has(name)) left.add(failing.get(name));
+      failing.delete(name);
+    },
+  });
+}
+
+// A direct service session has no controller dependencies. A pinned read
+// remains valid across selection changes. Freshness is an explicit round trip.
+/**
+ * @param {import("./remote.js").ServiceOptions} options
+ * @returns {import("./remote.js").AssetService}
+ */
+export function connectService(options) {
+  const {pollMs = 5000, onError = () => {}, onRestored = () => {}} = options;
+  if (!Number.isSafeInteger(pollMs) || pollMs <= 0) {
+    throw failure("INVALID_ARGUMENT", "Invalid poll interval. pollMs needs a whole number above 0.");
+  };
+  const io = transport(options);
+  const report = error => void attempt(() => onError(error),
+    failure => process.emitWarning(format("Asset Library: onError failed. %s", failure)));
+  const subscriptions = new Map(), healthOf = failures(report, () => void attempt(onRestored, report));
+  const selection = name => "selections/" + segment(name);
+  const application = name => "applications/" + segment(name);
+  const pointer = name => describe(selection(name));
+  const reported = new Set();
+
+  async function describe(path) {
+    const answer = await io.request(path);
+    if (!answer || typeof answer !== "object") throw conflict("Unexpected selection answer");
+    return answer;
+  }
+
+  // The same icons of a revision stay broken. Say it once, not at every refresh.
+  function reportOnce(revision, error) {
+    const key = digest(JSON.stringify([revision, error.message, error.icons]));
+    if (reported.has(key)) return;
+    reported.add(key);
+    report(error);
+  }
+
+  function forPack(name) {
+    io.check();
+    const status = () => describe(selection(name) + "/status");
+    const snapshot = async options => pinned(io, await pointer(name), () => pointer(name), reportOnce, options);
+    const read = method => async query => (await snapshot())[method](query);
+    function onChange(listener) {
+      io.check();
+      const health = healthOf(name);
+      if (!subscriptions.has(name)) subscriptions.set(name, monitor(status, pollMs, health, report));
+      const group = subscriptions.get(name);
+      const item = {listener};
+      group.listeners.add(item);
+      if (group.listeners.size === 1) void group.poll();
+      return () => {
+        if (!group.listeners.delete(item) || group.listeners.size) return;
+        group.close();
+        subscriptions.delete(name);
+        health.forget();
+      };
+    }
+    return Object.freeze({status, snapshot, onChange,
+      getIcon: read("getIcon"), getSignalIcon: read("getSignalIcon"), getLayers: read("getLayers"),
+      getOriginal: read("getOriginal"), batch: read("batch"), listIcons: read("listIcons"),
+      getInventory: read("getInventory")});
+  }
+
+  return Object.freeze({
+    forPack, principal: () => forPack("default"), pointer,
+    // A revision never changes, so it stays readable after its selection moved on.
+    // It has no selection, so there is nothing to compare for freshness or a rail profile.
+    openRevision(revision, options) {
+      if (!sha(revision)) throw conflict("Asset selection unavailable", "INVALID_ARGUMENT");
+      const {batch, getIcon, getSignalIcon, listIcons, getInventory, getLayers, getOriginal} =
+        pinned(io, {revision, generation: revision, iconLimits: true}, undefined, reportOnce, options);
+      return Object.freeze({revision, batch, getIcon, getSignalIcon, listIcons, getInventory, getLayers, getOriginal});
+    },
+    list: () => io.request("selections"),
+    dashboard: () => io.request("dashboard"),
+    downloadClient: ({version, edition, username, token}) =>
+      io.request("clients", "POST", {version, edition, username, token}),
+    checkAccount: ({version, edition, username, token}) =>
+      io.request("account", "POST", {version, edition, username, token}),
+    listSources: () => io.request("sources"),
+    async listArtwork(id, {search = "", offset = 0, limit = 100} = {}) {
+      if (!sha(id)) throw failure("INVALID_ARGUMENT", "Invalid source identity");
+      const query = new URLSearchParams({search, offset: String(offset), limit: String(limit)});
+      const page = await io.request("sources/" + id + "/artwork?" + query);
+      if (page.id !== id || page.offset !== offset || !Array.isArray(page.files) || page.files.length > limit) {
+        throw failure("INVALID_RESPONSE", "Unexpected artwork page");
+      }
+      return page;
+    },
+    getSourceOriginal: io.getSourceOriginal,
+    declare: (name, value) => value === null ? io.request(application(name), "DELETE") :
+      io.request(application(name), "PUT", value),
+    inspect: spec => io.request("inspect", "POST", spec),
+    select: (name, spec, options) =>
+      io.request(selection(name), "POST", {spec, packId: options?.packId, expected: options?.expected}),
+    retry: (name, generation) => io.request(selection(name) + "/retry", "POST", {generation}),
+    remove: (name, expected) => io.request(selection(name) +
+      (expected === undefined ? "" : "?" + new URLSearchParams({expected})), "DELETE"),
+    upload: ({name, version, sha1}, stream) => io.request("archives/" + segment(sha1) + "?" +
+      new URLSearchParams({name, version}), "PUT", stream, true),
+    stats: () => ({...io.stats}),
+    async close() {
+      for (const group of subscriptions.values()) group.close();
+      subscriptions.clear();
+      io.close();
+    },
+  });
+}
