@@ -122,8 +122,36 @@ test("the log doesn't name the folders of a library that can't start", async t =
     await writeFile(join(library, "staging"), "This isn't a folder");
   }});
   await t.waitFor(() => assert.match(f.warnings[0] ?? "", /couldn't be started/), {interval: 50, timeout: 15_000});
-  assert.match(f.warnings[0], /<folder>/);
+  assert.match(f.warnings[0], /EEXIST mkdir/);
   assert.ok(!f.warnings.join().includes(f.directory));
+});
+
+test("the log doesn't name the folders behind a linked database folder", async t => {
+  const target = await realpath(await mkdtemp(join(tmpdir(), "library-real-"))), link = target + "-link";
+  await symlink(target, link, "junction");
+  const {warnings, logger} = recorder();
+  let places;
+  // The library repeats its folder in a text of its own.
+  t.mock.method(childProcess, "fork", () => {
+    const child = Object.assign(new EventEmitter(), {pid: process.pid, stderr: new EventEmitter(), disconnect() {}, send({service}) {
+      places = service;
+      for (const folder of [service.directory, service.clientRoot, join(link, "asset-library", "library")]) child.stderr.emit("data", "Can't use " + folder);
+      child.emit("exit");
+    }});
+    return child;
+  });
+  t.mock.method(os, "setPriority", () => {});
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const library = localLibrary({config: {get: key => ({"controller.database_directory": link})[key]},
+    logger, failures: failureLog(logger), onChange() {}, retryMs: 60_000});
+  t.after(async () => {
+    await library.stop();
+    await Promise.all([link, target].map(path => rm(path, {recursive: true, force: true})));
+  });
+  await t.waitFor(() => assert.ok(warnings.length >= 4));
+  assert.deepEqual(warnings.slice(0, 3), Array(3).fill("Asset Library: Can't use <folder>"));
+  assert.equal(places.directory, join(target, "asset-library", "library"));
 });
 
 test("published artwork stays while the plugin's own library restarts", async t => {

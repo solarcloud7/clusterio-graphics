@@ -1,6 +1,7 @@
 // Started by the Clusterio plugin. The parent sends its options over the private process channel, so no
 // token appears on a command line. The library only answers this computer and stops with its parent.
 import {listen, openService} from "../src/index.js";
+import {describe} from "../src/refusal.js";
 
 process.once("message", async ({service, credentials}) => {
   let api, server;
@@ -16,6 +17,6 @@ process.once("message", async ({service, credentials}) => {
     server = await listen(api, {...credentials, host: "127.0.0.1", port: 0});
     process.send({url: server.url});
   } catch (error) {
-    process.send({error: error.message}, () => process.exit(1));
+    process.send({error: describe(error)}, () => process.exit(1));
   }
 });

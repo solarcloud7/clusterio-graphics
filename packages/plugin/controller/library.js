@@ -39,7 +39,7 @@ export function localLibrary({config, logger, failures, onChange, retryMs = 5_00
   const become = ({url, token, error, folder}) => Object.assign(state, {url, token, error, folder});
   // The library names its folders in its own errors. Only the status page shows where they are.
   function withoutFolders(text, places) {
-    return Object.values(places).reduce((text, place) => text.replaceAll(place, "<folder>"), text);
+    return [...Object.values(places), ...Object.values(folders(config))].reduce((text, place) => text.replaceAll(place, "<folder>"), text);
   }
 
   // Only the log gets the `cause`, because it is the text of another program, and only the status page the `folder`.
@@ -62,6 +62,7 @@ export function localLibrary({config, logger, failures, onChange, retryMs = 5_00
       await mkdir(places.clientRoot, {recursive: true});
       // The library refuses links inside its folder, so give it the place a linked folder leads to.
       places.clientRoot = await realpath(places.clientRoot);
+      places.directory = await realpath(places.directory);
     } catch (error) {
       return lost(["EACCES", "EPERM", "EROFS"].includes(error.code) ? "The controller can't write to its folder." : "Its folder couldn't be created.",
         {cause: error.code, folder: error.path});
