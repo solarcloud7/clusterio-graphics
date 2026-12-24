@@ -1,12 +1,12 @@
 import {createHash, hash, randomUUID} from "node:crypto";
 import {createReadStream, createWriteStream} from "node:fs";
-import {chmod, link, lstat, mkdir, readFile, realpath, rename, rm, writeFile} from "node:fs/promises";
-import {dirname, join, resolve} from "node:path";
+import {chmod, link, lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile} from "node:fs/promises";
+import {basename, dirname, join, resolve} from "node:path";
 import {Transform} from "node:stream";
 import {pipeline} from "node:stream/promises";
 import {crc32} from "node:zlib";
 import {once} from "../concurrency.js";
-import {Refusal} from "../refusal.js";
+import {Refusal, describe, passing} from "../refusal.js";
 import {count} from "../work.js";
 
 export const digest = data => hash("sha256", data);
@@ -39,10 +39,18 @@ export async function readRecord(file, expected) {
     if (error.code === "ENOENT") return undefined;
     throw error;
   }
-  const {value, sha256} = JSON.parse(raw);
-  check(isDigest(sha256) && identity(value) === sha256 && (!expected || sha256 === expected),
-    "Damaged source or cache record");
-  return value;
+  let record;
+  // The message of a syntax error quotes the file, which can contain folders.
+  try { record = JSON.parse(raw); } catch {}
+  check(isDigest(record?.sha256) && identity(record.value) === record.sha256 && (!expected || record.sha256 === expected),
+    "Damaged source or cache record " + basename(file));
+  return record.value;
+}
+
+// Continue without one damaged file, so it doesn't hide the others. A busy system says nothing about the file.
+export function skip(file, error, log) {
+  if (passing(error)) throw error;
+  log("Skipped the damaged file " + file + ". " + describe(error));
 }
 
 export const writeRecord = (file, value) => atomic(file, JSON.stringify({value, sha256: identity(value)}));
@@ -73,6 +81,15 @@ export async function stage(root, stream, {limit, archive = false, png = false, 
   } catch (error) {
     await rm(file, {force: true});
     throw error;
+  }
+}
+
+// Remove what an interrupted import left. Only the owner of the storage may do this, because another one could be importing.
+export async function clearStaging({root}, log) {
+  const directory = join(root, "staging");
+  for (const name of await readdir(directory)) {
+    await rm(join(directory, name), {recursive: true, force: true, maxRetries: 3})
+      .catch(error => log("The rest of an interrupted import couldn't be removed. " + describe(error)));
   }
 }
 
@@ -114,16 +131,20 @@ export async function openStore(directory) {
   }
 
   async function valid(entry) {
-    let result = false;
+    let result = false, unknown = false;
     try {
       if (external.has(entry)) {
         await external.get(entry)();
         result = true;
       } else result = await verify(entry);
       return result;
+    } catch (error) {
+      // A busy system says nothing about the file.
+      unknown = passing(error);
+      throw error;
     } finally {
       if (result) damaged.delete(entry.sha256);
-      else damaged.add(entry.sha256);
+      else if (!unknown) damaged.add(entry.sha256);
     }
   }
 

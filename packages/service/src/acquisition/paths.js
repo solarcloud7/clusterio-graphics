@@ -1,4 +1,8 @@
+import {join} from "node:path";
 import {accept} from "../refusal.js";
+
+// Where every Factorio client keeps its program.
+export const program = join("bin", process.arch === "arm64" ? "arm64" : "x64", process.platform === "win32" ? "factorio.exe" : "factorio");
 
 export const exact = version => typeof version === "string" && /^\d+\.\d+\.\d+$/.test(version);
 export const archiveId = sha => typeof sha === "string" && /^[a-f0-9]{40}$/.test(sha);

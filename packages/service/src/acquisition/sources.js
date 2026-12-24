@@ -3,11 +3,11 @@ import {lstat, mkdtemp, readFile, readdir, realpath, rm} from "node:fs/promises"
 import {isAbsolute, join, relative, resolve, sep} from "node:path";
 import yauzl from "yauzl";
 import {categories, isModRoot, textureSize} from "@solarcloud7/clusterio-asset-library/offline";
-import {check, digest, identity, isDigest, maxArchive, maxTexture, readRecord, stage, writeRecord} from "../storage/store.js";
+import {check, digest, identity, isDigest, maxArchive, maxTexture, readRecord, skip, stage, writeRecord} from "../storage/store.js";
 import {forEachLimit} from "../concurrency.js";
 import {Refusal, accept} from "../refusal.js";
 import {clients} from "./clients.js";
-import {exact, modName, modPin, tree} from "./paths.js";
+import {exact, modName, modPin, program, tree} from "./paths.js";
 
 function contains(parent, child) {
   const path = relative(parent, child);
@@ -43,7 +43,8 @@ export function sources(store, options = {}) {
   const installationPath = game => join(root, "installations", game + ".json");
   const archivePath = sha1 => join(root, "archives", sha1 + ".json");
   const known = new Map();
-  const summaries = new Map();
+  const summaries = new Map(), skipped = new Set();
+  const {log = console.error} = options;
   const registry = clients(store, options, importInstallation, publish, load);
 
   async function publish(value) {
@@ -76,15 +77,19 @@ export function sources(store, options = {}) {
       if (error.code === "ENOENT") return [];
       throw error;
     });
-    const ids = files.filter(file => /^[a-f0-9]{64}\.json$/.test(file)).map(file => file.slice(0, -5));
+    const ids = files.filter(file => file.endsWith(".json")).map(file => file.slice(0, -5)).filter(isDigest);
     await forEachLimit(ids, 4, async id => {
       if (summaries.has(id)) return;
-      const source = await load(id);
+      const source = await load(id).catch(error => {
+        if (!skipped.has(id)) skip("manifests/" + id + ".json", error, log);
+        skipped.add(id);
+      });
+      if (!source) return;
       const {kind, name = "Factorio", version = source.game} = source;
       const count = source.files.reduce((total, file) => total + Number(file.png !== undefined), 0);
       summaries.set(id, {id, kind, name, version, count});
     });
-    return ids.map(id => ({...summaries.get(id)})).sort((a, b) =>
+    return ids.filter(id => summaries.has(id)).map(id => ({...summaries.get(id)})).sort((a, b) =>
       a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name) ||
       b.version.localeCompare(a.version, "en", {numeric: true}) || a.id.localeCompare(b.id));
   }
@@ -157,9 +162,7 @@ export function sources(store, options = {}) {
     check(exact(game), "Expected exact Factorio version");
     const source = await realpath(directory);
     check(!contains(source, root) && !contains(root, source), "Storage and installation overlap");
-    const binary = relative(source, executable ? resolve(source, executable) :
-      join(source, "bin", process.arch === "arm64" ? "arm64" : "x64",
-        process.platform === "win32" ? "factorio.exe" : "factorio")).split(sep).join("/");
+    const binary = relative(source, executable ? resolve(source, executable) : join(source, program)).split(sep).join("/");
     const layout = tree();
     const files = [];
     async function scan(dir) {
@@ -284,7 +287,7 @@ export function sources(store, options = {}) {
     if (!selected) return;
     const source = await load(selected, !!id);
     accept(source.kind === "installation" && source.game === game, "Incompatible installation");
-    if (source.external && !registry.find(source.id)) return;
+    if (source.external && !await registry.recover(source.id)) return;
     return source;
   }
 
