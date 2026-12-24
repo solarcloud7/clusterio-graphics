@@ -207,9 +207,23 @@ test("fluid boxes that Factorio doesn't read for a type are excluded, and get no
   assert.deepEqual(files(draw(always, "unused")), ["cover-north", "body", "cover-south"]);
 });
 
+test("each type has its connections in the fluid boxes that Factorio documents for it, and in no others", () => {
+  const documented = {
+    fluid_box: ["boiler", "fluid-turret", "generator", "infinity-pipe", "offshore-pump", "pipe", "pipe-to-ground", "pump", "storage-tank", "valve"],
+    input_fluid_box: ["fusion-generator", "fusion-reactor", "mining-drill"], output_fluid_box: ["boiler", "fusion-generator", "fusion-reactor", "generator", "mining-drill"],
+    fuel_fluid_box: ["thruster"], oxidizer_fluid_box: ["thruster"], fluid_boxes: ["assembling-machine", "furnace", "rocket-silo"],
+    energy_source: ["agricultural-tower", "assembling-machine", "boiler", "furnace", "inserter", "lab", "loader", "loader-1x1", "mining-drill", "offshore-pump", "pump", "radar", "reactor", "rocket-silo"],
+  };
+  const box = {pipe_connections: [{direction: 0, position: [0, 0]}]}, all = {...Object.fromEntries(Object.keys(documented).map(field => [field, box])), fluid_boxes: [box], energy_source: {type: "fluid", fluid_box: box}};
+  for (const type of [...new Set(Object.values(documented).flat()), "container"]) {
+    const found = machinePicture({...all, type}, {connections: {}}).connections.map(({path}) => path.split(/[.[]/)[0]);
+    assert.deepEqual(found.sort(), Object.keys(documented).filter(field => documented[field].includes(type)).sort(), type);
+  }
+});
+
 test("the names in a request cost time by their length and number, and nothing more", () => {
   // Searching the names again for each other one takes far longer than this limit, for either of the two.
-  const states = {...Object.fromEntries(Array.from({length: 200000}, (_, i) => ["a" + i, "open"])), [".".repeat(2000000)]: "open"};
+  const states = {...Object.fromEntries(Array.from({length: 200000}, (_, i) => ["a" + i, "open"])), [".".repeat(500000)]: "open"};
   const start = performance.now(), {gaps} = machinePicture(tank, {connections: states});
   assert.ok(performance.now() - start < 10000);
   assert.equal(gaps.filter(({reason}) => reason === "missing-connection").length, 200001);

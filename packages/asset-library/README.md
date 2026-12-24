@@ -90,6 +90,7 @@ export function drawMachine(prototype, drawLayer) {
 ```
 
 To draw on a map, add `x` and `y` to the centre of the entity instead.
+If you leave out layers, `pictureBounds(layers)` gives the size of the rest.
 
 Every texture of the prototype ends up in exactly one place:
 
@@ -136,6 +137,9 @@ Colors that depend on the game stay yours. A layer with `applyTint`, `recipeTint
 apply it. Machines are at rest: the doors of a silo are
 closed and the slots of a beacon are empty. The crane of an agricultural tower is a
 gap, because the game places its parts in three dimensions.
+
+In a browser without a bundler, serve `machines/`, `images/layers.js` and
+`pipes/index.js` from the same folders as in this package.
 
 ### Pipe connections
 
@@ -220,15 +224,13 @@ The library follows these rules too, but no saved picture proves them:
 - A flipped machine mirrors its connections about the line along which it faces.
 - Only crafting machines have covers on `unused` connections. With
   `fluid_boxes_off_when_no_fluid_recipe`, they have none while no connection is in use,
-  also with a recipe that needs no fluid.
+  also with a recipe that needs no fluid. Factorio's documentation says that the flag
+  does nothing once a recipe is set.
 - Pipes ignore their own covers.
 - `draw_only_when_connected` hides the pipe end of an open connection, but not its cover.
 
 Belts, rails, trains, and parts with a position of their own in
 `working_visualisations` weren't compared.
-
-In a browser without a bundler, serve `machines/`, `images/layers.js` and
-`pipes/index.js` from the same folders as in this package.
 
 ## Ground rail bodies
 
