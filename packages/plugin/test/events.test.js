@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import {hash} from "node:crypto";
+import {writeFile} from "node:fs/promises";
+import {join} from "node:path";
 import {setImmediate as turn} from "node:timers/promises";
 import test from "node:test";
 import {archive, mod} from "../../../test/fixtures/installation.mjs";
@@ -375,8 +377,11 @@ test("lists that failed or were too many are announced again, once for each answ
   assert.deepEqual([await look(), await look()], [[["files", "items"]], []]);
 });
 
-test("a mod file that stays missing is announced once, and not at every new attempt", async t => {
-  const f = await packFixture(t, {items, readMs: never}), missing = "The mod file lost 1.0.0 is missing.";
+test("a mod file that stays missing is announced once, and its arrival at once", {timeout: 60_000}, async t => {
+  let held = Promise.resolve();
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  const f = await packFixture(t, {items, readMs: never, hold: () => held}), missing = "The mod file lost 1.0.0 is missing.";
   await f.available();
   // Clusterio's administrators have the status and the lists without any permission of this plugin.
   const tab = f.open({permissions: ["core.admin"]}), page = watch(tab), lists = watch(tab, ArtworkChangedEvent), shown = [];
@@ -384,7 +389,9 @@ test("a mod file that stays missing is announced once, and not at every new atte
   await until(t, () => assert.ok(page.value("library") && lists.stamp("files")));
   lists.rows.subscribe(event => event && list());
   await settle();
-  f.pack.mods.set("lost", {name: "lost", version: "1.0.0", sha1: "1".repeat(40), enabled: true});
+  const info = {name: "lost", version: "1.0.0"}, bytes = await archive(5, {}, info, "lost_1.0.0");
+  const pin = {...info, sha1: hash("sha1", bytes)};
+  f.pack.mods.set("lost", {...pin, enabled: true});
   await f.hooks.modPacksUpdated.invoke([f.pack]);
   await until(t, () => assert.deepEqual([page.value("selected").state, page.value("selected").reason], ["failed", missing]));
   await until(t, () => assert.equal(shown.at(-1), missing));
@@ -396,6 +403,14 @@ test("a mod file that stays missing is announced once, and not at every new atte
     await wait(100);
   }
   assert.deepEqual([page.events, lists.events, f.denied], [[], [], []]);
+  // Factorio can take minutes from here, and the page mustn't ask for a file that has arrived.
+  held = release.promise;
+  await writeFile(join(f.controller.modStore.modsDirectory, "lost_1.0.0.zip"), bytes);
+  f.controller.modStore.files.set("lost_1.0.0.zip", pin);
+  await f.hooks.modsUpdated.invoke([]);
+  await until(t, () => assert.match(shown.at(-1), /still being prepared/));
+  release.resolve();
+  await until(t, () => assert.equal(shown.at(-1), undefined));
 });
 
 test("an export is announced when it starts, ends and fails, and when another mod file changes its pack", {timeout: 60_000}, async t => {

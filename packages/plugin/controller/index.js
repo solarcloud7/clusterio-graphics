@@ -307,7 +307,10 @@ export default async function setupController({controller, plugin, logger: outpu
     if (publication && !result.revision && result.missing?.length) announce(withdraw(absence(result.missing)));
     const {supplied, problem} = await supply(client, result, mods, live);
     if (!live()) return;
-    if (!problem) Object.assign(job, recovered);
+    if (!problem && job.error) {
+      Object.assign(job, recovered);
+      changed();
+    }
     if (supplied) {
       const {generation, revision} = result;
       result = await wait(() => client.retry(name, generation));
