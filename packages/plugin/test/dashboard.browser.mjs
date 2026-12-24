@@ -561,6 +561,9 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
 
   await step("a pack that changed is loaded again instead of showing old pictures", async () => {
     const old = f.provider.catalog(1).revision;
+    // The page also looks for a new pack by itself. If it is first, the click opens the new item, and nothing closes.
+    const lookAway = hidden => page.evaluate(hidden => Object.defineProperty(document, "hidden", {value: hidden, configurable: true}), hidden);
+    await lookAway(true);
     await search.fill("iron plate");
     await tile("iron-plate Item").locator("img").waitFor();
     await f.change(1);
@@ -573,6 +576,7 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
     assert.equal(await fact("revision"), f.provider.catalog(1).revision);
     assert.notEqual(await fact("revision"), old);
     await close();
+    await lookAway(false);
     await screenshot("items-changed");
   });
 

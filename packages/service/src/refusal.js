@@ -12,11 +12,12 @@ export function accept(value, message, status) {
 }
 
 // The system can recover from these by itself. EIO is not one of them, because a bad sector stays bad.
-const passing = new Set(["EAGAIN", "EBUSY", "EMFILE", "ENFILE", "ENOMEM", "ENOSPC", "ETIMEDOUT"]);
+const recoverable = new Set(["EAGAIN", "EBUSY", "EMFILE", "ENFILE", "ENOMEM", "ENOSPC", "ETIMEDOUT"]);
+export const passing = error => recoverable.has(error?.code);
 
 export function answer(error) {
   if (error instanceof Refusal) return {status: error.status, message: error.message};
-  return passing.has(error?.code) ? {status: 503, message: "The Asset Library couldn't do this right now. Try again shortly."}
+  return passing(error) ? {status: 503, message: "The Asset Library couldn't do this right now. Try again shortly."}
     : {status: 500, message: "The Asset Library failed. Its log says why."};
 }
 
