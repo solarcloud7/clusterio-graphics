@@ -134,6 +134,35 @@ test("an outage is explained, keeps the names and recovers", async t => {
   assert.equal((await f.pictures(snapshot, "iron-plate")).pictures[0].width, 64);
 });
 
+test("an outage is announced once for the whole plugin, and so is its end", async t => {
+  const f = await fixture(t);
+  await f.available();
+  const {snapshot} = await f.list();
+  await f.http.close();
+  const sync = async () => {
+    await f.hooks.modPacksUpdated.invoke([f.pack]);
+    await t.waitFor(() => assert.equal(f.provider.status(1).state, "waiting"));
+  };
+  await f.control.send(new LibraryCommand("rebuild", 1));
+  await t.waitFor(() => assert.equal(f.provider.status(1).state, "waiting"));
+  for (let i = 0; i < 3; i++) {
+    await sync();
+    assert.ok((await f.pictures(snapshot, "iron-plate")).error);
+    assert.equal((await f.control.send(new LibraryStatusRequest({}))).code, "unreachable");
+  }
+  const lines = () => f.log.filter(([level]) => level !== "audit").map(([level, text]) => level + " " + /fetch failed|reached again/.exec(text)?.[0]);
+  assert.deepEqual(lines(), ["warn fetch failed"]);
+  assert.ok(f.provider.catalog(1), "The published artwork stays");
+  await f.restart();
+  for (let i = 0; i < 3; i++) {
+    await f.hooks.modPacksUpdated.invoke([f.pack]);
+    await t.waitFor(() => assert.equal(f.provider.status(1).state, "resolved"));
+    assert.ok((await f.pictures(snapshot, "iron-plate")).pictures);
+    assert.ok((await f.control.send(new LibraryStatusRequest({}))).ok);
+  }
+  assert.deepEqual(lines(), ["warn fetch failed", "info reached again"]);
+});
+
 test("a list that failed to load is asked for again", async t => {
   const f = await fixture(t);
   await f.available();

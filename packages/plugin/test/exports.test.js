@@ -75,6 +75,7 @@ test("an export that outlasts its request is joined until it ends", async t => {
   await f.start();
   await t.waitFor(() => assert.deepEqual(f.api.jobs(), []));
   assert.deepEqual(asked, Array(3).fill(["main:2.1.25:2", "g"]));
+  assert.deepEqual(f.log, []);
   [left, last] = [0, {phase: "failed", error: "Bad mod."}];
   await f.start();
   await t.waitFor(async () => assert.deepEqual(await shown(f), ["Bad mod.", true]));

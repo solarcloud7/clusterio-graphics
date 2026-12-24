@@ -876,10 +876,13 @@ test("the same failure is logged once with its cause, until the reason changes o
   assert.deepEqual(f.log.splice(0), [["audit", "A user asked for a rebuild of mod pack 1."],
     ["warn", "Asset Library synchronization failed. fetch failed (ECONNREFUSED)"]]);
   assert.deepEqual(await again(fail("ECONNREFUSED")), []);
-  assert.deepEqual(await again(fail("ENOTFOUND")), [["warn", "Asset Library synchronization failed. fetch failed (ENOTFOUND)"]]);
+  assert.deepEqual(await again(fail("ENOTFOUND")), [], "It is still the same outage");
+  const full = [["info", "The Asset Library can be reached again."], ["warn", "Asset Library synchronization failed. Synthetic 503"]];
+  assert.deepEqual(await again(respond(503)), full);
+  assert.deepEqual(await again(respond(500)), [["warn", "Asset Library synchronization failed. Synthetic 500"]]);
   await f.hooks.modsUpdated.invoke();
   await f.wait(1);
-  assert.deepEqual(f.log.splice(0), [["info", "The Asset Library can be reached again."]]);
+  assert.deepEqual(f.log.splice(0), [["info", "Asset Library synchronization works again."]]);
   await interrupt(t, f, fail("ECONNREFUSED"), "waiting");
   assert.equal(f.log.filter(([level]) => level === "warn").length, 1, "A new failure is logged again");
 });
@@ -902,6 +905,31 @@ test("a failed download, account test, pack and connection are logged", async t 
   await f.hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
   assert.equal(f.warnings.at(-1), "The address or token of the Asset Library is invalid.");
   assert.equal(f.provider.status(1).state, "failed");
+});
+
+test("the default pack may take longer to prepare than a request may wait", async t => {
+  const started = Promise.withResolvers(), release = Promise.withResolvers(), {fetch} = globalThis;
+  let slow = 3;
+  t.after(() => release.resolve());
+  // The library keeps working on a request that nobody waits for anymore.
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const answer = fetch(url, options), late = started.promise.then(() => undefined);
+    if (options.method !== "POST" || !slow || await Promise.race([answer, late])) return answer;
+    if (!--slow) release.resolve();
+    return fail("UND_ERR_HEADERS_TIMEOUT")();
+  });
+  const f = await environment(t, async (...args) => {
+    started.resolve();
+    await release.promise;
+    await simulateFactorio(...args);
+  }), seen = new Set();
+  t.after(f.provider.onCatalogChanged(() => seen.add(f.provider.status(1).state)));
+  await started.promise;
+  await f.wait(1);
+  assert.equal(slow, 0);
+  assert.deepEqual([...seen], ["resolved"]);
+  assert.equal(f.service.stats().definitions.runs, 1);
+  assert.deepEqual(f.log, []);
 });
 
 test("what a user did is logged with their name, and never with a token", async t => {

@@ -9,6 +9,7 @@ import {describeError, explain, failureLog, isOutage, isRejection} from "./failu
 import {itemReaders} from "./items.js";
 import {missingMods, supplyMods} from "./mods.js";
 import {describePack} from "./pack.js";
+import {patiently} from "./patience.js";
 import {checkFolder, localLibrary, selectionName} from "./library.js";
 
 // Check an answer before any upload or publication depends on it. Only an initial acquisition has no revision.
@@ -213,8 +214,9 @@ export default async function setupController({controller, plugin, logger}, {
     if (known) verify(before, job);
     else announce(withdraw("The Asset Library has another selection for this controller.", "warn"));
     const keep = known && !before.outdated;
-    let result = keep ? await client.retry(name, before.generation)
-      : await client.select(name, {game, settings, mods}, {packId, expected: before.generation ?? null});
+    const wait = request => patiently(client, name, request, () => { if (!live()) throw new Error("Replaced by a newer synchronization"); });
+    let result = await wait(() => keep ? client.retry(name, before.generation)
+      : client.select(name, {game, settings, mods}, {packId, expected: before.generation ?? null}));
     if (!live()) return;
     verify(result, job, keep ? before : undefined);
     offer(job, result);
@@ -222,7 +224,7 @@ export default async function setupController({controller, plugin, logger}, {
     if (!live()) return;
     if (supplied) {
       const {generation, revision} = result;
-      result = await client.retry(name, generation);
+      result = await wait(() => client.retry(name, generation));
       if (!live()) return;
       verify(result, job, {generation, revision});
       if (problem) offer(job, result);

@@ -71,6 +71,11 @@ test("a library that stops is started again", async t => {
   await t.waitFor(async () => assert.equal((await f.status.getStatus()).ok, false));
   await f.ready();
   assert.match(f.warnings.join(), /ended unexpectedly/);
+  // A request that broke off can fail before the end of the process is known.
+  const before = f.log.findIndex(([, text]) => /ended unexpectedly/.test(text));
+  assert.ok(before <= 1);
+  await t.waitFor(() => assert.deepEqual(f.log.slice(before + 1).map(([level]) => level), ["info"]));
+  assert.match(f.log.at(-1)[1], /reached again/);
   // Only a lock from its own earlier run is replaced. Any other program keeps the folder.
   await f.stop();
   const lock = join(f.directory, "asset-library", "library", "writer.lock");
@@ -103,8 +108,9 @@ test("a library that can't be started is tried again", async t => {
   const real = childProcess.fork, {warnings, logger} = recorder();
   let tries = 0;
   t.mock.method(childProcess, "fork", (...args) => {
-    if (++tries === 1) throw new Error("EAGAIN");
-    if (tries > 2) return real(...args);
+    // The same reason again is no news.
+    if (++tries <= 3) throw new Error("EAGAIN");
+    if (tries > 4) return real(...args);
     // Without a process there is only an error, and no exit.
     const child = Object.assign(new EventEmitter(), {pid: undefined});
     setImmediate(() => child.emit("error", new Error("EMFILE")));
@@ -120,7 +126,7 @@ test("a library that can't be started is tried again", async t => {
     await rm(directory, {recursive: true, force: true, maxRetries: 8});
   });
   await t.waitFor(() => assert.ok(library.state.url), {interval: 50, timeout: 15_000});
-  assert.deepEqual([tries, warnings.map(text => /EAGAIN|EMFILE/.exec(text)?.[0])], [3, ["EAGAIN", "EMFILE"]]);
+  assert.deepEqual([tries, warnings.map(text => /EAGAIN|EMFILE/.exec(text)?.[0])], [5, ["EAGAIN", "EMFILE"]]);
 });
 
 test("another selection name works without restarting the controller", async t => {

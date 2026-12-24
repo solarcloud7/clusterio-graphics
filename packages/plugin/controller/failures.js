@@ -39,8 +39,8 @@ export function explain(error) {
   return "The Asset Library gave an unexpected answer. The controller's log says more.";
 }
 
-// Log a failure once, until its reason changes or it works again. The page and the synchronization ask again
-// and again, and an outage affects all of them.
+// Log a failure once, until its reason changes or it works again. While the library can't be reached, everything
+// fails and the network names one reason after another, so that counts as a single failure.
 export function failureLog(logger) {
   const told = new Map();
 
@@ -71,6 +71,7 @@ export function failureLog(logger) {
     failed(area, error) {
       const {reason, status, local, code} = error, key = describeError(error), unanswered = isUnanswered(error);
       if (status || local) answered();
+      if (unanswered && [...told.values()].some(failure => failure.unanswered && !failure.again)) return;
       const expected = unanswered || reason || status || code === "INCOMPATIBLE_SERVICE";
       tell(area, "Asset Library " + area + " failed. " + key, {key, unanswered, unexpected: expected ? undefined : error});
     },

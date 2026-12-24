@@ -1,6 +1,7 @@
 import {ExportRequest} from "../index.js";
-import {describeError, explain, isTimeout, plain} from "./failures.js";
+import {describeError, explain, plain} from "./failures.js";
 import {missingMods} from "./mods.js";
+import {patiently} from "./patience.js";
 
 // The service reads this name with the same rule in its packs/dashboard.js. A test compares both.
 export const exportName = (controller, {version, packId}) => [controller, version, packId].join(":");
@@ -23,25 +24,14 @@ export function finished(prepared = [], inputKey) {
 export function exporter({controller, logger, audit, connection, describe, supply, inputKey}) {
   const jobs = new Map();
 
-  // A large pack can take longer than a request may wait. The library keeps working, so join it again.
-  // A retry also resumes work that a restarted library lost.
-  async function patiently(client, name, request) {
-    for (;;) {
-      try { return await request(); } catch (error) {
-        if (!isTimeout(error)) throw error;
-      }
-      if (connection().client !== client) throw plain("The Asset Library was restarted. Start the export again.");
-      const found = await client.pointer(name);
-      if (found.phase !== "resolving") return found;
-      request = () => client.retry(name, found.generation);
-    }
-  }
-
   async function run(pair) {
     const {client} = connection(), name = exportName(connection().name, pair), spec = describe(pair);
     if (!client) throw plain("The Asset Library isn't running.");
     if (!spec) throw plain("This mod pack no longer exists.");
     const {game, mods, settings, packId} = spec;
+    const wait = request => patiently(client, name, request, () => {
+      if (connection().client !== client) throw plain("The Asset Library was restarted. Start the export again.");
+    });
     const needed = mods.filter(mod => !mod.sha1), installed = (await client.dashboard()).clients
       .filter(({version, verification}) => version === game && verification === "verified");
     if (installed.length && !installed.some(({bundled}) => needed.every(({name}) => bundled.some(mod => mod.name === name)))) {
@@ -49,11 +39,11 @@ export function exporter({controller, logger, audit, connection, describe, suppl
         + "Delete its folder, restart the controller and download it again.");
     }
     const before = await client.pointer(name);
-    let result = await patiently(client, name, () => client.select(name, {game, mods, settings}, {packId, expected: before.generation ?? null}));
+    let result = await wait(() => client.select(name, {game, mods, settings}, {packId, expected: before.generation ?? null}));
     const {supplied, problem} = await supply(client, result, mods);
     if (supplied) {
       const {generation} = result;
-      result = await patiently(client, name, () => client.retry(name, generation));
+      result = await wait(() => client.retry(name, generation));
     }
     const {revision, missing = [], error} = result;
     if (missing.some(({kind}) => kind === "installation")) throw plain("Download Factorio " + game + " first.");
