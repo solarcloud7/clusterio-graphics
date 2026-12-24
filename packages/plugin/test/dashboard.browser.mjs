@@ -221,7 +221,8 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
     bridge = report(reply => { reply.work = {...reply.work, decodes: 2}; });
     await again.click();
     await verdict("failed", 4);
-    assert.deepEqual(await checks(), {...clean, decodes: "failed 2"});
+    // One failed check decides the verdict, maybe before the picture is drawn.
+    await t.waitFor(async () => assert.deepEqual(await checks(), {...clean, decodes: "failed 2"}));
     assert.ok(await image.isVisible());
     await closed("✕ Failed", "failed");
     await screenshot("failed");
