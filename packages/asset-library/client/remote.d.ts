@@ -1,5 +1,5 @@
-import type {BeltTable} from "../belts/index.js";
-import type {PipePicture} from "../pipes/index.js";
+import type {BeltLayer, BeltTable} from "../belts/index.js";
+import type {LayerStyle, PipePicture, Region} from "../pipes/index.js";
 import type {Columns1, Dir16, RailProfile} from "../rails/index.js";
 import type {AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, Signal} from "../index.js";
 import type {Readable} from "node:stream";
@@ -142,17 +142,10 @@ export interface ServiceReader extends AssetReader {
 
 export interface TableGap { type: string; name: string; reason: string }
 export interface OriginalSheet { path: string; sha256: string; size: number; width: number; height: number }
-export interface Belt extends BeltTable { readonly source: OriginalSheet; readonly image: ServiceImage }
-export interface PipeLayer {
-  readonly region: {readonly left: number; readonly top: number; readonly width: number; readonly height: number};
-  readonly scale: number;
-  readonly shift: readonly [number, number];
-  readonly tint: readonly number[];
-  readonly blend: string;
-  readonly shadow: boolean;
-  readonly source: OriginalSheet;
-  readonly image: ServiceImage;
-}
+/** The game's own file. Layers of one sheet share its download. */
+export interface WithSheet { readonly source: OriginalSheet; readonly image: ServiceImage }
+export type Belt = BeltTable<BeltLayer & WithSheet>;
+export interface PipeLayer extends LayerStyle, WithSheet { readonly region: Region }
 export interface Pipe { readonly type: string; readonly name: string; readonly pictures: Readonly<Record<PipePicture, readonly PipeLayer[]>> }
 
 export interface ServiceSnapshot extends ServiceReader {

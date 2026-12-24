@@ -23,11 +23,13 @@ function isAnswer(row, revision, {kind, type, name, path, state}) {
   return row.name === name && (type === undefined || row.type === type);
 }
 
-// An older service ignores a size limit and returns the full image.
-function requireIconLimits(supported) {
-  if (!supported) throw Object.assign(new Error("Upgrade the Asset Library service. It does not support icon size limits"),
+function requireSupport(supported, feature) {
+  if (!supported) throw Object.assign(new Error("Upgrade the Asset Library service. It does not support " + feature),
     {code: "INCOMPATIBLE_SERVICE"});
 }
+
+// An older service ignores a size limit and returns the full image.
+const requireIconLimits = supported => requireSupport(supported, "icon size limits");
 
 function pinned(io, info, current, onError, {capped} = {}) {
   const {name, revision, generation, packId} = info;
@@ -71,16 +73,22 @@ function pinned(io, info, current, onError, {capped} = {}) {
     return {...profile, definitionIdentity: structuredClone(pinned)};
   }
 
-  // Attach the original sheet to each row, so that several rows of one sheet share a single download.
-  async function connected(kind, ruleVersion, attach) {
-    const {rows, gaps, ...answer} = await io.request(base + "/" + kind);
-    if (answer.revision !== revision || answer.ruleVersion !== ruleVersion) throw conflict("Unexpected " + kind + " answer");
-    const sheet = ({path, ...source}) => io.image(selection, {...source, original: path}, "original");
-    return {rows: rows.map(row => attach(row, sheet)), gaps};
+  async function table(kind, ruleVersion, attach) {
+    const {rows, gaps, ...answer} = await io.request(base + "/" + kind).catch(error => {
+      // An unknown revision is a 404 too, but only an older service doesn't know the address.
+      requireSupport(!(error.status === 404 && error.message === "Unknown service request"), kind);
+      throw error;
+    });
+    requireSupport(answer.ruleVersion === ruleVersion, "these rules for " + kind);
+    if (answer.revision !== revision) throw conflict("Unexpected " + kind + " answer");
+    // The library shares the download when several layers use one sheet.
+    const withImages = layers => layers.map(({source: {path, ...source}, ...layer}) => ({...layer, source: {path, ...source},
+      image: io.image(selection, {...source, original: path}, "original")}));
+    return {rows: rows.map(row => attach(row, withImages)), gaps};
   }
-  const getBelts = () => connected("belts", beltRuleVersion, (row, sheet) => ({...row, image: sheet(row.source)}));
-  const getPipes = () => connected("pipes", pipeRuleVersion, (row, sheet) => ({...row, pictures: Object.fromEntries(
-    Object.entries(row.pictures).map(([name, layers]) => [name, layers.map(layer => ({...layer, image: sheet(layer.source)}))]))}));
+  const getBelts = () => table("belts", beltRuleVersion, (belt, withImages) => ({...belt, layers: withImages(belt.layers)}));
+  const getPipes = () => table("pipes", pipeRuleVersion, (pipe, withImages) => ({...pipe, pictures: Object.fromEntries(
+    Object.entries(pipe.pictures).map(([name, layers]) => [name, withImages(layers)]))}));
 
   async function getIcon(query) {
     if (query.source !== undefined && query.source !== "enhanced") throw new TypeError("Unknown icon source");

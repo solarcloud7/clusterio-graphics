@@ -44,18 +44,29 @@
       "type": "object", "required": ["type", "name", "reason"],
       "properties": {"type": {"$ref": "#/definitions/name"}, "name": {"$ref": "#/definitions/name"}, "reason": {"type": "string"}}
     }},
+    "region": {"type": "object", "required": ["left", "top", "width", "height"], "additionalProperties": {"type": "integer", "minimum": 0}},
+    "layerStyle": {
+      "type": "object", "required": ["role", "scale", "shift", "tint", "blend", "source"],
+      "properties": {
+        "role": {"enum": ["body", "shadow", "light", "glow"]}, "scale": {"type": "number", "exclusiveMinimum": 0},
+        "shift": {"$ref": "#/definitions/vector"}, "blend": {"type": "string"}, "source": {"$ref": "#/definitions/sheet"},
+        "tint": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number", "minimum": 0, "maximum": 1}}
+      }
+    },
     "belts": {
       "type": "object", "required": ["revision", "ruleVersion", "rows", "gaps"],
       "properties": {
         "revision": {"$ref": "#/definitions/digest"}, "ruleVersion": {"const": 1}, "gaps": {"$ref": "#/definitions/tableGaps"},
         "rows": {"type": "array", "items": {
-          "type": "object", "required": ["type", "name", "rows", "frames", "framesPerTick", "alternate", "layout", "scale", "shift", "source"],
+          "type": "object", "required": ["type", "name", "rows", "frames", "framesPerTick", "alternate", "layers"],
           "properties": {
             "type": {"$ref": "#/definitions/name"}, "name": {"$ref": "#/definitions/name"},
             "rows": {"type": "object", "required": ["north", "east", "south", "west"], "additionalProperties": {"type": "integer", "minimum": 0}},
             "frames": {"$ref": "#/definitions/positive"}, "framesPerTick": {"type": "number", "minimum": 0}, "alternate": {"type": "boolean"},
-            "layout": {"type": "object", "required": ["left", "top", "width", "height", "columns"], "additionalProperties": {"type": "integer", "minimum": 0}},
-            "scale": {"type": "number", "exclusiveMinimum": 0}, "shift": {"$ref": "#/definitions/vector"}, "source": {"$ref": "#/definitions/sheet"}
+            "layers": {"type": "array", "minItems": 1, "items": {
+              "allOf": [{"$ref": "#/definitions/layerStyle"}], "required": ["layout"],
+              "properties": {"layout": {"allOf": [{"$ref": "#/definitions/region"}], "required": ["columns", "frames"]}}
+            }}
           }
         }}
       }
@@ -69,13 +80,7 @@
           "properties": {
             "type": {"$ref": "#/definitions/name"}, "name": {"$ref": "#/definitions/name"},
             "pictures": {"type": "object", "minProperties": 16, "maxProperties": 16, "additionalProperties": {"type": "array", "minItems": 1, "items": {
-              "type": "object", "required": ["region", "scale", "shift", "tint", "blend", "shadow", "source"],
-              "properties": {
-                "region": {"type": "object", "required": ["left", "top", "width", "height"], "additionalProperties": {"type": "integer", "minimum": 0}},
-                "scale": {"type": "number", "exclusiveMinimum": 0}, "shift": {"$ref": "#/definitions/vector"},
-                "tint": {"type": "array", "items": {"type": "number"}}, "blend": {"type": "string"}, "shadow": {"type": "boolean"},
-                "source": {"$ref": "#/definitions/sheet"}
-              }
+              "allOf": [{"$ref": "#/definitions/layerStyle"}], "required": ["region"], "properties": {"region": {"$ref": "#/definitions/region"}}
             }}}
           }
         }}

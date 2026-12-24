@@ -54,25 +54,33 @@ flowchart LR
 ```
 
 ```js
-import {beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";
+import {BeltShape, LayerRole, beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";
 import {pipePicture} from "@solarcloud7/clusterio-asset-library/pipes";
 
 const {rows: belts, gaps} = await snapshot.getBelts();
 const belt = belts.find(({name}) => name === "turbo-transport-belt");
-const sheet = await belt.image.toPNG(); // The game's own file, nothing is cut
+const sheet = await belt.layers[0].image.toPNG(); // The game's own file, nothing is cut
 const frame = beltFrame(belt, {tick, x, y});
-const {parts, unknown} = beltParts(belt, {direction: 4, shape: "straight", inputs: 0, outputs: 1, frame});
+const {parts, unknown} = beltParts(belt, {direction: 4, shape: BeltShape.straight, inputs: 0, outputs: 1, frame});
+for (const {offset, layers} of parts) {
+  for (const {role, region, scale, shift, tint, blend, image} of layers) {
+    if (role !== LayerRole.shadow) draw(image, region, {x: x + offset[0] + shift[0], y: y + offset[1] + shift[1], scale, tint, blend});
+  }
+}
 
 const {rows: pipes} = await snapshot.getPipes();
-const [layer] = pipes[0].pictures[pipePicture({north: true, east: false, south: true, west: false})];
+const layers = pipes[0].pictures[pipePicture({north: true, east: false, south: true, west: false})];
 ```
 
-- `beltParts` returns the parts from back to front. Each has a rectangle in the sheet and an offset in tiles. An open end reaches onto the next tile.
+- `beltParts` returns the parts from back to front. An open end reaches onto the next tile, `offset` tiles away.
+- Each part and each pipe picture has layers from back to front. Most have one. A mod can add a colored one, so apply `tint` and `blend`. Only `LayerRole.body` is ordinary artwork.
 - Give `inputs` and `outputs` only when they are known. Otherwise the end is listed in `unknown`, and Atlas decides.
-- The rules need no network and no Node, so a page can load `belts/index.js` and `pipes/index.js` directly.
+- The rules need no network and no Node, so a page can load `belts/index.js` and `pipes/index.js`. Keep the two folders beside each other.
 - Without `tick`, a belt shows its first frame. Turbo belts use the other half of their frames on every second tile.
 - Belts and pipes that can't be read are listed in `gaps` with the reason, and the others still work.
+- The list also has underground belts, splitters and loaders, for the belt inside them. `beltParts` doesn't know their other pictures or their covered half.
 - Pipes have two more pictures with a window, `straight_vertical_window` and `straight_horizontal_window`. These tables leave them out.
+- A service older than 0.9.0 answers with the error code `INCOMPATIBLE_SERVICE`.
 
 ## Why keep the local crop?
 
