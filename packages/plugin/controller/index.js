@@ -233,8 +233,9 @@ export default async function setupController({controller, plugin, logger: outpu
     if (!live()) return;
     verify(result, job, keep ? before : undefined);
     offer(job, result);
-    // The library works on a new selection that has nothing to show yet. The old artwork doesn't belong to it.
-    if (publication && publication.fingerprint !== result.generation && !result.revision) announce(withdraw(absence(result.missing)));
+    // The library works on a new selection that has nothing to show before it gets these files. The old artwork
+    // doesn't belong to it.
+    if (publication && !result.revision && result.missing?.length) announce(withdraw(absence(result.missing)));
     const {supplied, problem} = await supply(client, result, mods, live);
     if (!live()) return;
     if (supplied) {

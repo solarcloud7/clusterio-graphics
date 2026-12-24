@@ -1034,16 +1034,25 @@ test("consumers learn about each repaired mod file, also when another one is sti
 test("artwork of a replaced build goes away as soon as the library has moved on to a new selection", async t => {
   const f = await environment(t);
   await f.wait(1);
-  const changed = t.mock.fn(), generation = "a".repeat(64);
+  const changed = t.mock.fn(), generation = "a".repeat(64), paint = await readFile(f.roots.paint);
   t.after(f.provider.onCatalogChanged(changed));
+  const moved = fields => rewrite((value, url, {method}) => method === "GET" ? {...value, outdated: true}
+    : {name: value.name, packId: value.packId, generation, ...fields});
+  const withdrawals = () => f.log.splice(0).filter(([, text]) => /is withdrawn/.test(text)).map(([, text]) => text);
   // The library has another build of the same version and lost the mod, whose file here is damaged.
-  const answer = rewrite((value, url, {method}) => method === "GET" ? {...value, outdated: true}
-    : {name: value.name, packId: value.packId, generation, phase: "acquiring", missing: [{kind: "archive", ...f.paint}]});
   await writeFile(f.roots.paint, "not a mod");
-  await interrupt(t, f, answer, "waiting");
+  await interrupt(t, f, moved({phase: "acquiring", missing: [{kind: "archive", ...f.paint}]}), "waiting");
   assert.equal(f.provider.status(1).detail, "The mod file paint 1.0.0 is damaged.");
   assert.equal(f.provider.catalog(1), undefined);
   assert.equal(changed.mock.callCount(), 1);
+  assert.deepEqual(withdrawals(), ["The artwork of mod pack 1 is withdrawn. The mod file paint 1.0.0 is missing."]);
+  // The other build can't be prepared at all.
+  await writeFile(f.roots.paint, paint);
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1);
+  await interrupt(t, f, moved({phase: "failed", error: "Bad mod."}), "failed");
+  assert.equal(f.provider.catalog(1), undefined);
+  assert.deepEqual(withdrawals(), ["The artwork of mod pack 1 is withdrawn. Bad mod."]);
 });
 
 test("text of a mod or a broken dump stays on one line everywhere it is shown", async t => {
