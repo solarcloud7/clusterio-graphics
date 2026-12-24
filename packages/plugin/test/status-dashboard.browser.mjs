@@ -1,4 +1,4 @@
-// Run directly: node packages/plugin/test/status-dashboard.mjs
+// Run all browser tests: pnpm run test:browser
 // Uses the Instances table, account and storage in Clusterio's page shell, with example replies.
 import assert from "node:assert/strict";
 import {mkdir, mkdtemp, rm} from "node:fs/promises";

@@ -80,17 +80,16 @@ try {
   assert.equal(plugin.controllerEntrypoint, "controller/index.js");
   assert.equal((await bundle.get("./package.json")).version, versions.get("@solarcloud7/clusterio-asset-library-plugin"));
 
-  const tests = ["packages/asset-library/test/signals.test.js", "packages/asset-library/test/elevated.test.js",
-    "packages/asset-library/test/rails.test.js", "packages/service/test/rail-profile.test.js",
-    "test/connection.test.js", "test/cache.test.js", "test/capture.test.js", "test/definitions.test.js", "test/chat-relay.test.js",
-    "test/end-to-end/service.test.js", "test/end-to-end/cli.test.js", "test/contracts/service.test.js",
-    "test/end-to-end/artwork.test.js", "packages/plugin/test/artwork.test.js", "packages/plugin/test/status.test.js",
-    "packages/plugin/test/items.test.js",
-    "packages/service/test/clients.test.js", "packages/asset-library/test/client.test.js", "test/contracts/chat-relay.test.js",
-    "packages/plugin/test/load.test.js", "packages/plugin/test/controller.test.js"];
-  for (const path of [...tests, "contracts/asset-service.v1.json", "test/types/consumer.mts", "test/fixtures/chat-relay-v1.json",
-    "test/fixtures/installation.mjs", "test/fixtures/lifecycle.mjs", "test/fixtures/rails.mjs", "test/fixtures/startup.mjs",
-    "test/fixtures/open-chat-relay.mjs", "packages/plugin/test/artwork-fixture.mjs", "packages/plugin/test/status-fixtures.mjs"]) await copy(path);
+  // Every test runs against the archives, except those of files that no archive contains.
+  const unpacked = {
+    "test/consumers.test.js": "tests ci/consumers.mjs",
+    "test/release.test.js": "tests ci/release.mjs and ci/publish.mjs",
+    "test/scripts.test.js": "reads the whole repository",
+  };
+  const testing = execFileSync("git", ["ls-files", "test/*", "packages/*/test/*", "contracts/*", "cli.js"], {encoding: "utf8"}).trim().split("\n");
+  for (const path of Object.keys(unpacked)) assert.ok(testing.includes(path), "Remove the exception for " + path);
+  const tests = testing.filter(path => path.endsWith(".test.js") && !Object.hasOwn(unpacked, path));
+  for (const path of testing) await copy(path);
   pnpm(workspace, ["run", "test:types"]);
   execFileSync(process.execPath, ["--test", ...tests], {cwd: workspace, stdio: "inherit"});
   // Reject accidental static imports of the optional renderer, ZIP backend or Clusterio.
