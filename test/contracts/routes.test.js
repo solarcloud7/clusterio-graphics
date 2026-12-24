@@ -46,6 +46,7 @@ test("every route of the service is in the contract and answers as it says", asy
     "POST revisions/{revision}/batch": [revision + "/batch", [item, signal]], "POST revisions/{revision}/rail-profile": [revision + "/rail-profile"],
     "GET revisions/{revision}/icons/{category}": [revision + "/icons/item"],
     "GET revisions/{revision}/belts": [revision + "/belts"], "GET revisions/{revision}/pipes": [revision + "/pipes"],
+    "POST revisions/{revision}/machines": [revision + "/machines", [{type: "rail-signal", name: "signal", options: {connections: {}}}, {type: "pump", name: "none"}]],
     "GET revisions/{revision}/images/{sha256}": [revision + "/images/" + hash("sha256", await service.image(revision, await original(), strip)) + "?original=" + strip],
   };
   async function original() {
@@ -114,6 +115,7 @@ test("the contract refuses the same requests as the service", async t => {
     artworkQuery: [value => service.listArtwork(id, value), {search: "png", offset: 0, limit: 200}],
     declarations: [value => service.declare("atlas", value), {required: queries, optional: [{kind: "icon", category: "item"}], selections: ["default"]}],
     batch: [value => service.batch(revision, value), queries],
+    machineQueries: [value => service.machines(revision, value), [{type: "rail-signal", name: "signal", options: {direction: 4}}, {type: "pump", name: "none"}]],
   };
   if (!supported) delete requests.account;
   let refused = 0;

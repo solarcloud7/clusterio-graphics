@@ -83,23 +83,40 @@ function pinned(io, info, current, report, options) {
     return {...profile, definitionIdentity: structuredClone(pinned)};
   }
 
+  // Ask for something that an older service doesn't have.
+  const ask = (kind, ...request) => io.request(base + "/" + kind, ...request).catch(error => {
+    // An unknown revision is a 404 too, but only an older service doesn't know the address.
+    requireSupport(!(error.status === 404 && error.message === "Unknown service request"), kind);
+    throw error;
+  });
+  // The library shares the download when several layers use one sheet.
+  const withImages = layers => layers.map(({source: {path, ...source}, ...layer}) => ({...layer, source: {path, ...source},
+    image: io.image(selection, {...source, original: path}, "original")}));
+
   async function table(kind, ruleVersion, attach) {
-    const {rows, gaps, ...answer} = await io.request(base + "/" + kind).catch(error => {
-      // An unknown revision is a 404 too, but only an older service doesn't know the address.
-      requireSupport(!(error.status === 404 && error.message === "Unknown service request"), kind);
-      throw error;
-    });
+    const {rows, gaps, ...answer} = await ask(kind);
     if (answer.ruleVersion !== ruleVersion) throw failure("INCOMPATIBLE_SERVICE", "The Asset Library service has other rules for " + kind
       + " than this package. Use the same version of both");
     if (answer.revision !== revision) throw conflict("Unexpected " + kind + " answer");
-    // The library shares the download when several layers use one sheet.
-    const withImages = layers => layers.map(({source: {path, ...source}, ...layer}) => ({...layer, source: {path, ...source},
-      image: io.image(selection, {...source, original: path}, "original")}));
-    return {rows: rows.map(row => attach(row, withImages)), gaps};
+    return {rows: rows.map(attach), gaps};
   }
-  const getBelts = () => table("belts", beltRuleVersion, (belt, withImages) => ({...belt, layers: withImages(belt.layers)}));
-  const getPipes = () => table("pipes", pipeRuleVersion, (pipe, withImages) => ({...pipe, pictures: Object.fromEntries(
+  const getBelts = () => table("belts", beltRuleVersion, belt => ({...belt, layers: withImages(belt.layers)}));
+  const getPipes = () => table("pipes", pipeRuleVersion, pipe => ({...pipe, pictures: Object.fromEntries(
     Object.entries(pipe.pictures).map(([name, layers]) => [name, withImages(layers)]))}));
+
+  async function getMachines(queries) {
+    if (!Array.isArray(queries)) throw invalid("Expected a list of machines");
+    const output = [];
+    for (let i = 0; i < queries.length; i += 256) {
+      const slice = queries.slice(i, i + 256), answer = await ask("machines", "POST", slice);
+      if (answer.revision !== revision || answer.rows?.length !== slice.length
+        || !slice.every(({type, name}, index) => answer.rows[index].type === type && answer.rows[index].name === name)) {
+        throw conflict("Unexpected machines answer");
+      }
+      output.push(...answer.rows.map(row => ({...row, layers: withImages(row.layers)})));
+    }
+    return output;
+  }
 
   async function getIcon(query) {
     return (await batch([{...iconQuery(query), kind: "icon", capped}]))[0].image;
@@ -148,7 +165,7 @@ function pinned(io, info, current, report, options) {
   }
   return Object.freeze({
     name, revision, identity: generation, packId, definitionIdentity: info.definitionIdentity,
-    batch: queries => batch(queries), railProfile, getBelts, getPipes, getIcon, listIcons, getInventory, isCurrent,
+    batch: queries => batch(queries), railProfile, getBelts, getPipes, getMachines, getIcon, listIcons, getInventory, isCurrent,
     async assertCurrent() { if (!await isCurrent()) throw failure("STALE", "Stale asset snapshot"); },
     async getSignalIcon(signal) { return getIcon(signalQuery(signal)); },
     async getLayers(query) { return (await batch([{...query, kind: "sprite"}]))[0]; },
