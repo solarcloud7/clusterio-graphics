@@ -109,6 +109,38 @@ for (const {x, y, layer: {image, region, scale, shift, tint, blend}} of parts.so
 - A connection that Atlas doesn't know is named in `gaps` with the reason `unknown-connection`. So are the window and the fluid of a tank, with `unsupported-fluid`.
 - A service without this address answers with the error code `INCOMPATIBLE_SERVICE`.
 
+## Trains
+
+Atlas says where each vehicle is and how it stands. The library chooses the pictures. Ask for the vehicles once for each pack. While the trains move, `vehiclePicture` runs in the application and makes no request.
+
+```js
+import {drawingOrder} from "@solarcloud7/clusterio-asset-library/machines";
+import {rampWheels, vehiclePicture} from "@solarcloud7/clusterio-asset-library/vehicles";
+
+const vehicles = new Map((await snapshot.getVehicles()).rows.map(vehicle => [vehicle.name, vehicle]));
+
+// `drawData` is `LuaEntity.draw_data`, and x and y are the position of the entity.
+const parts = trains.flatMap(({name, x, y, drawData: {position, orientation, slope, height}, elevated, color}) => {
+  const {prototype, files} = vehicles.get(name);
+  const wheels = slope ? rampWheels(prototype, {orientation, slope, height}) : undefined;
+  const {layers} = vehiclePicture(prototype, {orientation, slope, wheels, elevated});
+  // The pack can lack a file. The vehicle's `gaps` say which definition needs it.
+  return layers.filter(({filename}) => files[filename]).map(layer => ({x, y, layer, position,
+    image: files[layer.filename].image, color: layer.runtimeTint ? color : undefined}));
+});
+
+for (const {layer: {region, shift, scale, tint, blend}, position, image, color} of parts.sort(drawingOrder)) {
+  draw(image, region, {x: position.x + shift[0], y: position.y + shift[1], scale, tint, blend, color});
+}
+```
+
+- The result is the same as [without a service](../../packages/asset-library/README.md#locomotives-and-wagons-offline), also what isn't known yet. That page explains the options, the layers and the gaps.
+- `files` has every original sheet that the vehicle can need, once. Download it when a layer first uses it, or all of them at the start. Vehicles that share a file share its download.
+- `vehicleCells(prototype)` lists every picture once, for a sheet that is built ahead of time.
+- A page in a browser can get `prototype` from your own server and run the same rule. Send it the address of each file instead of `image`.
+- `gaps` beside `rows` lists vehicles that the service couldn't read at all, such as one with more than 100,000 pictures.
+- A service without this address answers with the error code `INCOMPATIBLE_SERVICE`.
+
 ## Why keep the local crop?
 
 Use `await snapshot.getIcon({type: "spider-vehicle", name: "spidertron"})` to request the marker. The catalog cannot infer which runtime pack the map represents. The programmatic builder checks the trusted association between the Atlas pack digest and the catalog’s pack ID, revision and fingerprint before and after opening a reader.

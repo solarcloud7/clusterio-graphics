@@ -278,6 +278,9 @@ gets the color of the train, `cannon-barrel`, `cannon-base` or `lights`.
 | `elevated` | `true` for the raised level. It changes only `renderLayer` |
 | `pixelsPerTile`, `roles` | As for machines |
 
+With a service, `snapshot.getVehicles()` returns the prototype and the original files of
+every vehicle of a pack in one answer. Pass that prototype to these functions.
+
 A thousand locomotives use the same pictures. `vehicleCells(prototype)` lists each of
 them once, so you can prepare them all. The layer shows
 `cells[layer.picture.index]` of the sheet with the same `path`.

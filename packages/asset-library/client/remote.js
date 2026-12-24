@@ -1,5 +1,6 @@
 import {beltRuleVersion} from "../belts/index.js";
 import {pipeRuleVersion} from "../pipes/index.js";
+import {vehicleRuleVersion} from "../vehicles/index.js";
 import {format, isDeepStrictEqual} from "node:util";
 import {profileGap} from "../rails/index.js";
 import {digest, limits} from "../reader/internal.js";
@@ -107,6 +108,9 @@ function pinned(io, info, current, report, options) {
   const getBelts = () => table("belts", beltRuleVersion, belt => ({...belt, layers: withImages(belt.layers)}));
   const getPipes = () => table("pipes", pipeRuleVersion, pipe => ({...pipe, pictures: Object.fromEntries(
     Object.entries(pipe.pictures).map(([name, layers]) => [name, withImages(layers)]))}));
+  // Each file under its name, as the layers of `vehiclePicture` have it.
+  const getVehicles = () => table("vehicles", vehicleRuleVersion, vehicle => ({...vehicle,
+    files: Object.fromEntries(withImages(vehicle.files.map(source => ({source}))).map(file => [file.source.path, file]))}));
 
   async function getMachines(queries) {
     if (!Array.isArray(queries)) throw invalid("Expected a list of machines");
@@ -169,7 +173,7 @@ function pinned(io, info, current, report, options) {
   }
   return Object.freeze({
     name, revision, identity: generation, packId, definitionIdentity: info.definitionIdentity,
-    batch: queries => batch(queries), railProfile, getBelts, getPipes, getMachines, getIcon, listIcons, getInventory, isCurrent,
+    batch: queries => batch(queries), railProfile, getBelts, getPipes, getVehicles, getMachines, getIcon, listIcons, getInventory, isCurrent,
     async assertCurrent() { if (!await isCurrent()) throw failure("STALE", "Stale asset snapshot"); },
     async getSignalIcon(signal) { return getIcon(signalQuery(signal)); },
     async getLayers(query) { return (await batch([{...query, kind: "sprite"}]))[0]; },

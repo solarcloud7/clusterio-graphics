@@ -31,7 +31,7 @@ async function run(code, scope = {}, modules = {}) {
   return exported;
 }
 
-const covered = {"consumers/atlas.md": 2, "consumers/integrating.md": 6, "consumers/service.md": 6, "consumers/blueprints.md": 2, "chat-relay.md": 1};
+const covered = {"consumers/atlas.md": 3, "consumers/integrating.md": 6, "consumers/service.md": 6, "consumers/blueprints.md": 2, "chat-relay.md": 1};
 
 test("no page of the consumer guide has an example without a test", async () => {
   const pages = (await readdir(new URL("consumers/", docs))).map(page => "consumers/" + page);
@@ -123,6 +123,17 @@ test("the example for a tank beside pipes covers the open side and draws from ba
   await run(example, {snapshot, draw, parts: [], x: 10, y: 20, pipes: [{x: 9, y: 22, layers}, {x: 9, y: 18, layers}],
     pipeAt: (x, y) => x === 9 && y === 18});
   assert.deepEqual(draw.mock.calls.map(({arguments: [, {left}, {x, y}]}) => [x, y, left]), [[9, 18, layers[0].region.left], [10, 20, 0], [12, 21, 1], [9, 22, layers[0].region.left]]);
+});
+
+test("the example for trains draws all wheels before all bodies, and asks the service once", async t => {
+  const [, , example] = await examples("consumers/atlas.md"), draw = t.mock.fn(), snapshot = await openBelts(t), red = [1, 0, 0, 1];
+  const train = [10, 3].map(x => ({name: "locomotive", x, y: 20, drawData: {position: {x, y: 19}, orientation: 0.25, slope: 0, height: 0}, elevated: false, color: red}));
+  const calls = t.mock.method(globalThis, "fetch");
+  await run(example, {snapshot, draw, trains: train});
+  assert.equal(calls.mock.callCount(), 1);
+  // The mask has no file in this pack.
+  assert.deepEqual(draw.mock.calls.map(({arguments: [, {left, top}, {x, y}]}) => [x, y, left, top]),
+    [[5, 18.75, 1, 1], [1, 18.75, 1, 0], [12, 18.75, 1, 1], [8, 18.75, 1, 0], [3, 19, 1, 0], [10, 19, 1, 0]]);
 });
 
 test("the examples for a direct connection run against a real service", async t => {
