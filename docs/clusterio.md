@@ -165,7 +165,7 @@ The plugin reports `{packId, state, available, coverage, revision, detail}` for 
 | `acquiring` | No | A Factorio version or a mod file is missing. `detail` names it |
 | `resolved`, `ready` | Yes | The artwork can be used. `ready` also passed an application's checks |
 | `incomplete` | Yes | Some artwork is missing. The rest can be used |
-| `waiting` | Kept during an outage or while only a mod file is missing | The last attempt failed. The controller tries again by itself |
+| `waiting` | Kept during an outage, while the built-in library restarts, or while only a mod file of the controller is missing or damaged | The last attempt failed. The controller tries again by itself |
 | `failed`, `incompatible` | No | The pack can't be prepared, or the library refuses the controller or is too old |
 
 When a read finds that the artwork is no longer valid, the publication is withdrawn at once. The caller gets the error first. The change is announced to the other listeners afterwards, and a listener that asks for the status then gets the new one.

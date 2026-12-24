@@ -10,6 +10,7 @@ import {listen, openService} from "../../service/src/index.js";
 import {parseSpec} from "../../service/src/packs/spec.js";
 import {exporter} from "../controller/exports.js";
 import {describePack} from "../controller/pack.js";
+import {patiently} from "../controller/patience.js";
 import {recorder} from "./artwork-fixture.mjs";
 
 const version = "2.1.25", pair = {packId: 2, version};
@@ -83,6 +84,14 @@ test("an export that outlasts its request is joined until it ends", async t => {
   const g = setup({select: () => { g.restart(); return timeout(); }});
   await g.start();
   await t.waitFor(async () => assert.match((await shown(g))[0], /restarted/));
+});
+
+test("a finished selection is asked for once more, because its name alone doesn't say what is missing", async () => {
+  const answer = {phase: "incomplete", revision: "r", missing: [{kind: "archive"}]}, asked = [];
+  const client = {pointer: async () => ({phase: "resolved", revision: "r", generation: "g"}), retry: async (...args) => { asked.push(args); return answer; }};
+  const late = async () => { throw Object.assign(new Error("Late"), {name: "TimeoutError"}); };
+  assert.equal(await patiently(client, "main", late, () => {}), answer);
+  assert.deepEqual(asked, [["main", "g"]]);
 });
 
 test("an export that finds unreadable game files says so instead of asking for a download", async t => {

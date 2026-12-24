@@ -291,7 +291,8 @@ export default async function setupController({controller, plugin, logger: outpu
     clearTimeout(timer);
     // Until the library answers, the reason of the last failure still counts.
     const {held, error, detail: known} = current?.key === key ? current : {};
-    const job = current = {key, packId, name, spec, unpinned, held, error, state: detail ? "unavailable" : "checking",
+    const job = current = {key, packId, name, spec, unpinned, held, error, // Published artwork stays while a library this plugin runs restarts.
+      state: !detail ? "checking" : publication ? "waiting" : "unavailable",
       detail: detail || (error ? known : checking)};
     if (url !== endpoint) {
       clearArtwork();

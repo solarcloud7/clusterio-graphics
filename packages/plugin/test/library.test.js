@@ -5,11 +5,12 @@ import {chmodSync} from "node:fs";
 import {mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile} from "node:fs/promises";
 import {createServer} from "node:http";
 import {syncBuiltinESMExports} from "node:module";
-import {tmpdir} from "node:os";
+import os, {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
 import {Address, AsyncHook, Link, ModPack, VirtualConnector} from "@clusterio/lib";
-import {openService} from "@solarcloud7/factorio-asset-service";
+import {listen, openService} from "@solarcloud7/factorio-asset-service";
+import {scenario} from "../../../test/fixtures/lifecycle.mjs";
 import setupController from "../controller/index.js";
 import {recorder} from "./artwork-fixture.mjs";
 import {failureLog} from "../controller/failures.js";
@@ -123,6 +124,50 @@ test("the log doesn't name the folders of a library that can't start", async t =
   await t.waitFor(() => assert.match(f.warnings[0] ?? "", /couldn't be started/), {interval: 50, timeout: 15_000});
   assert.match(f.warnings[0], /<folder>/);
   assert.ok(!f.warnings.join().includes(f.directory));
+});
+
+test("published artwork stays while the plugin's own library restarts", async t => {
+  const f = await scenario(t), service = await openService(f.options), children = [], servers = [];
+  await service.importInstallation(f.registration);
+  // The library in this process answers for the one that the plugin would start.
+  t.mock.method(childProcess, "fork", () => {
+    const child = Object.assign(new EventEmitter(), {pid: process.pid, connected: true, disconnect() { child.emit("exit"); }, async send({credentials}) {
+      servers.push(await listen(service, credentials));
+      child.emit("message", {url: servers.at(-1).url});
+    }});
+    children.push(child);
+    return child;
+  });
+  t.mock.method(os, "setPriority", () => {});
+  syncBuiltinESMExports();
+  t.after(async () => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    await Promise.all(servers.map(server => server.close()));
+    await service.close();
+  });
+  const {provider, packs, log, set, status} = await controllerWith(t), changed = t.mock.fn();
+  const pack = Object.assign(new ModPack(), {id: 1, factorioVersion: f.game});
+  for (const name of ["base", "quality"]) pack.mods.set(name, {name, version: f.game, enabled: true});
+  pack.mods.set("recycler", {name: "recycler", version: f.game, enabled: false});
+  packs.set(1, pack);
+  await set("controller.default_mod_pack_id", 1);
+  await t.waitFor(() => assert.ok(provider.catalog(1), JSON.stringify(provider.status(1))), {timeout: 5000});
+  const publication = provider.catalog(1);
+  provider.onCatalogChanged(changed);
+  log.length = 0;
+  for (const [restart, reason] of [[() => children.at(-1).emit("exit"), "The Asset Library isn't running. It ended unexpectedly."],
+    [() => set("asset_library.game_directory", f.dir), "The Asset Library is starting."]]) {
+    const known = children.length;
+    await restart();
+    await t.waitFor(() => assert.equal(provider.status(1).detail, reason));
+    assert.deepEqual([provider.status(1).state, provider.status(1).available, (await status.getStatus()).reason], ["waiting", true, reason]);
+    assert.equal(provider.catalog(1), publication);
+    await t.waitFor(() => assert.deepEqual([children.length, provider.status(1).state], [known + 1, "resolved"]), {timeout: 10_000});
+    assert.equal(provider.catalog(1), publication);
+  }
+  assert.equal(changed.mock.callCount(), 0);
+  assert.deepEqual(log, [["warn", "The Asset Library stopped. It ended unexpectedly."], ["info", "The Asset Library can be reached again."]]);
 });
 
 test("a linked folder for Factorio versions works", async t => {

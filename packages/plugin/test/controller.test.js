@@ -986,6 +986,107 @@ test("an unexpected failure is logged with its trace, and its message stays on o
   assert.ok(lines.length && lines.every(line => /^ +at /.test(line)));
 });
 
+test("the page names a local problem beside published artwork, and never an outage that keeps it", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  await f.service.declare("chat", {required: [item]});
+  const page = async () => {
+    const {selected, exports: [row]} = await f.libraryStatus();
+    return [selected.state, row.state, row.reason];
+  };
+  const {fetch} = globalThis;
+  await interrupt(t, f, (url, options) => options.method === "POST" ? respond(503)() : fetch(url, options), "waiting");
+  assert.ok(f.provider.catalog(1));
+  assert.deepEqual((await page()).slice(1), ["ready", null]);
+  const id = sha(image([77]));
+  await rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  f.controller.modStore.files.clear();
+  await f.command({action: "rebuild", packId: 1});
+  const reason = "The mod file paint 1.0.0 is missing.";
+  await t.waitFor(() => assert.equal(f.provider.status(1).detail, reason));
+  assert.ok(f.provider.catalog(1));
+  assert.deepEqual(await page(), ["failed", "failed", reason]);
+});
+
+test("consumers learn about each repaired mod file, also when another one is still missing", async t => {
+  const f = await environment(t), pins = [];
+  await f.wait(1);
+  for (const name of ["first", "second"]) {
+    await addMod(f, name);
+    pins.push({kind: "archive", ...f.controller.modStore.files.get(name + "_1.0.0.zip")});
+  }
+  await f.choose(2);
+  await f.wait(2);
+  f.controller.modStore.files.delete("second_1.0.0.zip");
+  const published = t.mock.fn();
+  t.after(f.provider.onCatalogPublished(published));
+  let answers = 0;
+  const {fetch} = globalThis;
+  const answer = rewrite((value, url) => url.endsWith("/retry") ? {...value, phase: "incomplete", missing: pins.slice(answers++)} : value);
+  const {mock} = t.mock.method(globalThis, "fetch", (url, options) => options.method === "PUT" ? Response.json({}) : answer(url, options));
+  await f.command({action: "rebuild", packId: 2});
+  await t.waitFor(() => assert.equal(f.provider.status(2).detail, "The mod file second 1.0.0 is missing."));
+  mock.restore();
+  assert.equal(published.mock.callCount(), 1);
+  assert.ok(f.provider.catalog(2));
+});
+
+test("the answer after an upload is checked like the first one", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  let answers = 0;
+  const {fetch} = globalThis, other = "f".repeat(64);
+  const answer = rewrite((value, url) => !url.endsWith("/retry") ? value
+    : answers++ ? {...value, revision: other} : {...value, phase: "incomplete", missing: [{kind: "archive", ...f.paint}]});
+  await interrupt(t, f, (url, options) => options.method === "PUT" ? Response.json({}) : answer(url, options), "waiting");
+  assert.equal(answers, 2);
+  assert.equal(f.provider.catalog(1), undefined);
+  assert.equal(f.provider.status(1).detail, "The Asset Library has something else than this controller selected.");
+});
+
+test("a synchronization that timed out ends when a newer one replaced it", async t => {
+  const f = await environment(t), {fetch} = globalThis;
+  await f.wait(1);
+  const asked = Promise.withResolvers(), late = Promise.withResolvers(), seen = [];
+  let slow = true;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    seen.push(options.method + " " + url.split("/").at(-1));
+    if (url.endsWith("/retry") && slow) {
+      slow = false;
+      asked.resolve();
+      return late.promise;
+    }
+    return fetch(url, options);
+  });
+  await f.command({action: "rebuild", packId: 1});
+  await asked.promise;
+  await f.choose(2);
+  await f.wait(2);
+  seen.length = 0;
+  late.reject(Object.assign(new TypeError("fetch failed"), {cause: {code: "UND_ERR_HEADERS_TIMEOUT"}}));
+  await f.command({action: "rebuild", packId: 2});
+  await f.wait(2);
+  assert.deepEqual(seen, ["GET clusterio.default", "POST retry"]);
+});
+
+test("a pack that fails again after it worked is logged again", async t => {
+  let broken = true;
+  const f = await environment(t, async (...args) => {
+    if (broken) throw new Error("Factorio stopped");
+    await simulateFactorio(...args);
+  }), failed = () => f.warnings.filter(text => /couldn't be prepared/.test(text)).length;
+  await f.wait(1, "failed");
+  assert.equal(failed(), 1);
+  broken = false;
+  await f.hooks.modsUpdated.invoke();
+  await f.wait(1);
+  broken = true;
+  f.packs.get(1).settings.startup.set("option", {value: true});
+  await f.hooks.modPacksUpdated.invoke([f.packs.get(1)]);
+  await f.wait(1, "failed");
+  assert.equal(failed(), 2);
+});
+
 test("the same failure is logged once with its cause, until the reason changes or it works again", async t => {
   const f = await environment(t);
   await f.wait(1);
