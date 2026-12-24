@@ -43,7 +43,7 @@ try {
       const runtime = /^(README\.md|package\.json|[\w-]+\.(js|d\.ts))$/.test(path);
       const web = pkg === "plugin" && /^dist\/web\/(manifest\.json|static\/[\w-]+\.js(\.map)?)$/.test(path);
       const scene = pkg === "capture" && ["control.lua", "upperRegular-line.json"].includes(path);
-      const client = pkg === "asset-library" && /^(belts|client|reader|images|machines|offline|pipes|rails)\/[\w-]+\.(js|d\.ts)$/.test(path);
+      const client = pkg === "asset-library" && /^(belts|client|reader|images|machines|offline|pipes|rails|vehicles)\/[\w-]+\.(js|d\.ts)$/.test(path);
       const controller = pkg === "plugin" && /^(controller\/[\w-]+\.js|web\/[\w-]+\.(js|jsx|css))$/.test(path);
       const service = pkg === "service" && (path === "src/definitions/rail-ids.lua" ||
         /^(cli|src(\/(acquisition|api|assets|definitions|storage|packs|processing))?)\/[\w-]+\.js$/.test(path));
