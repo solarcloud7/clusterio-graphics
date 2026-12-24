@@ -11,31 +11,25 @@ export function vector(value, size) {
   return list.length === size && list.every(Number.isFinite) ? list : undefined;
 }
 
-// One tile forward on the screen.
-const ahead = orientation => [Math.sin(2 * Math.PI * orientation), -Math.cos(2 * Math.PI * orientation)];
-
-// A point in front of the middle of a train. While the train turns, it follows an ellipse, `across` wide and `up` high.
-function around(orientation, across, up) {
-  const [x, y] = ahead(orientation);
-  if (Math.abs(x) < 1e-6) return [0, up * Math.sign(y)];
-  if (Math.abs(y) < 1e-6) return [across * Math.sign(x), 0];
-  const reach = Math.sign(across) / Math.hypot(x / across, y / up);
-  return [x * reach, y * reach];
-}
+// Which way is forward on the screen. The places of wheels and cannons between the four main directions aren't known.
+const directions = new Map([[0, [0, -1]], [0.25, [1, 0]], [0.5, [0, 1]], [0.75, [-1, 0]]]);
+const forwardTo = orientation => directions.get(orientation % 1);
 
 // Both pairs of wheels, the front first. They are at the joints, and the front ones look backwards.
 export function wheelPlaces({joint_distance: joints}, {orientation, slope, wheels}) {
   if (!Number.isFinite(joints) || joints <= 0) return "invalid-geometry";
+  const forward = forwardTo(orientation);
+  if (!forward) return "unsupported-heading";
   if (slope && !wheels) return "missing-wheel-slopes";
+  const [x, y] = forward;
   return [1, -1].map((side, i) => {
-    const reach = side * joints / 2 * along(slope), [x, y] = around(orientation, reach, reach * upright);
-    const own = wheels?.[i] ?? {slope: 0, height: 0};
+    const reach = side * joints / 2 * along(slope), own = wheels?.[i] ?? {slope: 0, height: 0};
     return {orientation: side > 0 ? (orientation + 0.5) % 1 : orientation, slope: -side * own.slope,
-      offset: [x, y - own.height - wheelLift * Math.abs(ahead(orientation)[0])]};
+      offset: [x * reach, y * reach * upright - own.height - (x ? wheelLift : 0)]};
   });
 }
 
-// The cannon points forward and rests, with its barrel pulled back. Both parts turn and tilt around the mount.
+// The cannon points forward and rests, with its barrel pulled back. Both parts tilt around the mount.
 export function cannonPlaces(prototype, {orientation, slope}, barrel) {
   const {cannon_base_shift_when_horizontal: across = 0, cannon_base_shift_when_vertical: up = 0, cannon_base_height: height = 0,
     cannon_barrel_recoil_shiftings: recoil, cannon_parking_frame_count: parked = 0} = prototype;
@@ -43,12 +37,9 @@ export function cannonPlaces(prototype, {orientation, slope}, barrel) {
   // To the right, forward and up.
   const pulled = barrel && recoil !== undefined ? vector(recoil?.[parked], 3) : [0, 0, 0];
   if (![across, up, height].every(Number.isFinite) || !pulled) return "invalid-transform";
-  const [right, forward, above] = pulled, sin = Math.sin(tilt(slope)), cos = Math.cos(tilt(slope)), high = height + above;
-  const [x, y] = ahead(orientation), mount = Math.abs(x) > Math.abs(y) ? across : up;
-  const wide = (across + forward) * cos - high * sin, long = ((up + forward) * cos - high * sin) * camera;
-  // Nothing sensible is between a mount in front and one behind.
-  if (Math.sign(wide) !== Math.sign(long) && Math.min(Math.abs(x), Math.abs(y)) > 1e-6) return "invalid-transform";
-  const place = around(orientation, wide, long);
-  const lift = ((mount + forward) * sin + high * cos) * camera;
-  return [{orientation, slope, offset: [place[0] - right * y, place[1] + right * x * camera - lift]}];
+  const forward = forwardTo(orientation);
+  if (!forward) return "unsupported-heading";
+  const [x, y] = forward, [right, ahead, above] = pulled, sin = Math.sin(tilt(slope)), cos = Math.cos(tilt(slope));
+  const along = (x ? across : up) + ahead, high = height + above, reach = along * cos - high * sin, lift = along * sin + high * cos;
+  return [{orientation, slope, offset: [x * reach - y * right, (y * reach + x * right - lift) * camera]}];
 }

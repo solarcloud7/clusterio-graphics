@@ -62,13 +62,13 @@ test("every wheel shows its own slope, and one on level track the level picture"
 
 test("a cannon tilts with its wagon", () => {
   const group = {rotated: sheet("a", 8), sloped: sheet("b", 24), slope_angle_between_frames: 10};
-  const prototype = {...train(24), cannon_base_pictures: group, cannon_base_height: 1, cannon_base_shift_when_horizontal: -2, cannon_base_shift_when_vertical: -2};
+  const prototype = {...train(24), cannon_base_pictures: group, cannon_base_height: 1, cannon_base_shift_when_horizontal: -2.07, cannon_base_shift_when_vertical: -2.54};
   const at = (orientation, steps) => vehiclePicture(prototype, {orientation, slope: climb(steps), wheels: level}).layers.at(-1);
   const sin = Math.sin(Math.PI / 9), cos = Math.cos(Math.PI / 9), camera = Math.SQRT1_2;
   // Uphill the mount behind the middle sinks and leans back.
-  for (const [orientation, steps, x, y] of [[0.25, 2, -2 * cos - sin, (2 * sin - cos) * camera], [0.75, 2, 2 * cos + sin, (2 * sin - cos) * camera],
-    [0.25, -2, -2 * cos + sin, (-2 * sin - cos) * camera], [0, 2, 0, (2 * cos + sin + 2 * sin - cos) * camera],
-    [0.5, 2, 0, (-2 * cos - sin + 2 * sin - cos) * camera]]) {
+  for (const [orientation, steps, x, y] of [[0.25, 2, -2.07 * cos - sin, (2.07 * sin - cos) * camera], [0.75, 2, 2.07 * cos + sin, (2.07 * sin - cos) * camera],
+    [0.25, -2, -2.07 * cos + sin, (-2.07 * sin - cos) * camera], [0, 2, 0, (2.54 * cos + sin + 2.54 * sin - cos) * camera],
+    [0.5, 2, 0, (-2.54 * cos - sin + 2.54 * sin - cos) * camera]]) {
     const {shift, picture} = at(orientation, steps);
     assert.ok(Math.hypot(shift[0] - x, shift[1] - y) < 1e-9, orientation + " " + steps + ": " + shift + " is not " + [x, y]);
     assert.equal(picture.index, orientation * 24 + (steps > 0 ? 1 : 4));
@@ -81,7 +81,9 @@ test("what a ramp's picture can't show is named", () => {
   assert.equal(vehiclePicture(train(24), options).layers.length, 1);
   const flat = {...train(24), pictures: {rotated: sheet("body", 8)}};
   assert.deepEqual(vehiclePicture(flat, {...options, slope: climb(1), wheels: level}).gaps, [{path: "pictures.sloped", reason: "missing-slope-art"}]);
-  assert.deepEqual(vehiclePicture(train(24), {...options, orientation: 0.3, wheels: level}).gaps, [{path: "pictures.sloped", reason: "unsupported-heading"}]);
+  for (const wheels of [level, undefined]) assert.deepEqual(vehiclePicture(train(24), {...options, orientation: 0.2501, wheels}),
+    {layers: [], bounds: null, excluded: [{path: "pictures.rotated", reason: "orientation"}],
+      gaps: [{path: "wheels", reason: "unsupported-heading"}, {path: "pictures.sloped", reason: "unsupported-heading"}]});
   assert.deepEqual(vehiclePicture(train(20), {...options, wheels: level}).gaps, [{path: "pictures.sloped", reason: "invalid-geometry"}]);
   assert.deepEqual(vehiclePicture(train(24, {slope_angle_between_frames: 0}), {...options, wheels: level}).gaps, [{path: "pictures", reason: "invalid-geometry"}]);
   const shadow = train(24);
@@ -128,7 +130,13 @@ test("wheels on level track are level, and a vehicle that can't be on a ramp has
   const [front, back] = rampWheels(prototype, {orientation: 0.25, slope: 0.01, height: 0.02});
   assert.deepEqual([back.slope, back.height], [0, -0.02]);
   assert.ok(front.slope > 0 && front.height > 0);
+  // The game's heights have rounding errors, also below zero and above the raised level.
+  for (const [slope, height] of [[1e-7, -1e-7], [-1e-7, -1e-7], [1e-7, 3 + 1e-7]]) {
+    for (const wheel of rampWheels(prototype, {orientation: 0.25, slope, height})) assert.ok(Math.abs(wheel.slope) < 0.001 && Math.abs(wheel.height) < 0.001);
+  }
   for (const at of [{orientation: 0.3, slope: 0.1, height: 1}, {orientation: 0, slope: 0.1, height: 0.1}, {orientation: 0, slope: 0.1, height: 2.9},
+    // One end would be more than a tile above or below the ramp.
+    {orientation: 0.25, slope: 0.05, height: 1.5}, {orientation: 0.25, slope: 0.3, height: 1}, {orientation: 0.25, slope: 0.25, height: -1},
     {orientation: 0, slope: 1, height: 1}, {orientation: 0, slope: 0.1}]) assert.equal(rampWheels(prototype, at), undefined, JSON.stringify(at));
   assert.equal(rampWheels({}, {orientation: 0, slope: 0.1, height: 1}), undefined);
 });

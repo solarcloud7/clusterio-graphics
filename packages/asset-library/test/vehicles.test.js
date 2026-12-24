@@ -24,10 +24,12 @@ test("the wheels are below the body at both joints, and the front ones look back
   }
 });
 
-test("wheels on a diagonal track stay on the ellipse of the camera", () => {
-  const [front, back] = vehiclePicture(train(), {orientation: 0.375}).layers;
-  near(front.shift, [1.3093, 1.1325]);
-  near(back.shift, [-1.3093, -1.4861]);
+test("between the four main directions, the body is drawn, and wheels and cannons are named as unknown", () => {
+  for (const orientation of [0.0001, 0.125, 0.2501, 0.375, 0.9999]) {
+    const {layers, gaps} = vehiclePicture(artillery(), {orientation});
+    assert.deepEqual(layers.map(layer => layer.part), ["body"]);
+    assert.deepEqual(gaps, ["wheels", "cannon_barrel_pictures", "cannon_base_pictures"].map(path => ({path, reason: "unsupported-heading"})));
+  }
 });
 
 test("a diagonal heading shows a picture further along the sheet, because the camera looks down at an angle", () => {
@@ -75,33 +77,31 @@ test("colored parts say how to color them, and shadows and lights are left out u
 });
 
 const artillery = more => train({cannon_barrel_pictures: {rotated: sheet("barrel", 8)}, cannon_base_pictures: {rotated: sheet("base", 8)},
-  cannon_base_height: 1.5, cannon_base_shift_when_horizontal: -2, cannon_base_shift_when_vertical: -2.5, ...more});
+  cannon_base_height: 1.5, cannon_base_shift_when_horizontal: -2.07, cannon_base_shift_when_vertical: -2.54, ...more});
 const cannon = (prototype, options) => Object.fromEntries(vehiclePicture(prototype, options).layers.slice(3).map(l => [l.part, l.shift]));
 
 test("a cannon stands behind the middle, and its base hides the end of the barrel", () => {
   const lift = 1.5 * Math.SQRT1_2;
   assert.deepEqual(vehiclePicture(artillery()).layers.map(l => l.part), ["wheels", "wheels", "body", "cannon-barrel", "cannon-base"]);
-  near(cannon(artillery(), {orientation: 0})["cannon-base"], [0, 2.5 * Math.SQRT1_2 - lift]);
-  near(cannon(artillery(), {orientation: 0.25})["cannon-base"], [-2, -lift]);
-  near(cannon(artillery(), {orientation: 0.5})["cannon-base"], [0, -2.5 * Math.SQRT1_2 - lift]);
-  const [x, y] = cannon(artillery(), {orientation: 0.375})["cannon-base"];
-  near([x, y + lift], [-1.3252, -1.3252]);
+  // The two distances differ, as in the base game: -2.07 to the side and -2.54 to the north or south.
+  near(cannon(artillery(), {orientation: 0})["cannon-base"], [0, 2.54 * Math.SQRT1_2 - lift]);
+  near(cannon(artillery(), {orientation: 0.25})["cannon-base"], [-2.07, -lift]);
+  near(cannon(artillery(), {orientation: 0.5})["cannon-base"], [0, -2.54 * Math.SQRT1_2 - lift]);
+  near(cannon(artillery(), {orientation: 0.75})["cannon-base"], [2.07, -lift]);
 });
 
 test("the barrel of a resting cannon is pulled back to its parking place", () => {
   const recoil = more => artillery({cannon_barrel_recoil_shiftings: [[0, 0, 0], {x: 0.1, y: -1, z: -0.4}], cannon_parking_frame_count: 1, ...more});
   const lift = 1.1 * Math.SQRT1_2;
-  near(cannon(recoil(), {orientation: 0})["cannon-barrel"], [0.1, 3.5 * Math.SQRT1_2 - lift]);
-  near(cannon(recoil(), {orientation: 0.25})["cannon-barrel"], [-3, 0.1 * Math.SQRT1_2 - lift]);
-  near(cannon(recoil(), {orientation: 0.25})["cannon-base"], [-2, -1.5 * Math.SQRT1_2]);
-  near(cannon(recoil({cannon_parking_frame_count: 0}), {orientation: 0.25})["cannon-barrel"], [-2, -1.5 * Math.SQRT1_2]);
+  near(cannon(recoil(), {orientation: 0})["cannon-barrel"], [0.1, 3.54 * Math.SQRT1_2 - lift]);
+  near(cannon(recoil(), {orientation: 0.25})["cannon-barrel"], [-3.07, 0.1 * Math.SQRT1_2 - lift]);
+  near(cannon(recoil(), {orientation: 0.25})["cannon-base"], [-2.07, -1.5 * Math.SQRT1_2]);
+  near(cannon(recoil({cannon_parking_frame_count: 0}), {orientation: 0.25})["cannon-barrel"], [-2.07, -1.5 * Math.SQRT1_2]);
   for (const [more, reason] of [[{cannon_parking_frame_count: 5}, "invalid-transform"],
     [{cannon_barrel_recoil_shiftings_load_correction_matrix: [[1, 0, 0]]}, "unsupported-transform"]]) {
     assert.deepEqual(vehiclePicture(recoil(more)).gaps, [{path: "cannon_barrel_pictures", reason}]);
   }
-  assert.deepEqual(vehiclePicture(artillery({cannon_base_shift_when_vertical: 2}), {orientation: 0.1}).gaps.map(g => g.reason),
-    ["invalid-transform", "invalid-transform"]);
-  assert.deepEqual(vehiclePicture(artillery({cannon_base_shift_when_vertical: 0, cannon_base_shift_when_horizontal: 0}), {orientation: 0.1}).gaps, []);
+  assert.deepEqual(vehiclePicture(artillery({cannon_base_height: "1"})).gaps.map(g => g.reason), ["invalid-transform", "invalid-transform"]);
 });
 
 test("a layer shows the listed picture with the same number, so an application prepares each only once", () => {
@@ -125,7 +125,8 @@ test("a layer shows the listed picture with the same number, so an application p
   };
   for (let i = 0; i <= 200; i++) same({orientation: i / 200});
   for (const slope of [-0.15, 0.1]) for (const orientation of [0, 0.25, 0.5, 0.75]) same({orientation, slope, wheels: [{slope, height: 0}, {slope: 0, height: 0}]});
-  assert.equal(compared, 209 * 5);
+  // Between the four main directions only the body is known.
+  assert.equal(compared, 196 + (5 + 8) * 5);
 });
 
 test("a mod's vehicle with other sizes, scales and shapes of values is placed by its own values", () => {
@@ -154,7 +155,9 @@ test("a missing or unusable part is named, and the others are still drawn", () =
     [train({pictures: {rotated: sheet("body", undefined)}}), [["pictures.rotated", "invalid-geometry"]], 2],
     [train({pictures: {rotated: sheet("body", 8, {counterclockwise: true})}}), [["pictures.rotated", "unsupported-layout"]], 2],
     [train({pictures: {rotated: sheet("body", 8, {filename: undefined, stripes: [{filename: "a.png", width_in_frames: 1}]})}}), [["pictures.rotated", "unsupported-layout"]], 2],
-    [train({pictures: {rotated: sheet("body", 8, {blend_mode: "additive"})}}), [["pictures.rotated", "unsupported-effect"]], 2],
+    ...[{blend_mode: "additive"}, {premul_alpha: false}, {invert_colors: true}, {apply_special_effect: true}, {flags: ["mask"]}]
+      .map(effect => [train({pictures: {rotated: sheet("body", 8, effect)}}), [["pictures.rotated", "unsupported-effect"]], 2]),
+    [train({pictures: {rotated: sheet("body", 8, {flags: ["mask"], apply_runtime_tint: true, premul_alpha: true})}}), [], 3],
     [train({pictures: {rotated: sheet("body", 8, {shift: ["a", 0]})}}), [["pictures.rotated", "invalid-transform"]], 2],
     [train({pictures: {rotated: sheet("body", 8, {tint: {r: "red"}})}}), [["pictures.rotated", "invalid-tint"]], 2],
     [train({pictures: {rotated: sheet("body", 8), slope_angle_between_frames: 0}}), [], 3],
