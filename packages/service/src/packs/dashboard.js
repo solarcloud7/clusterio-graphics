@@ -53,7 +53,7 @@ export function dashboard(state, registry, applicationsFor, scope, downloads) {
       reason = "Waiting for " + missingMods.length + " mod archive(s).";
     } else if (value.phase === "failed") {
       phase = "failed";
-      reason = "Pack resolution failed. Check the client, mod pins and startup settings.";
+      reason = client.reason ?? "Pack resolution failed. Check the client, mod pins and startup settings.";
     } else if (value.phase === "resolving") phase = "resolving";
     else if (phase === "incomplete") reason = "Required artwork is missing.";
     else if (phase === "resolved") reason = "Definitions resolved. No application artwork has been checked.";

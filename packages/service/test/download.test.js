@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {once} from "node:events";
 import {chmodSync} from "node:fs";
-import {cp, mkdir, readFile, readdir, rename, rm, utimes, writeFile} from "node:fs/promises";
+import fsPromises, {cp, mkdir, readFile, readdir, rename, rm, utimes, writeFile} from "node:fs/promises";
 import {createServer} from "node:http";
 import {join} from "node:path";
 import test from "node:test";
@@ -11,6 +11,7 @@ import {describeMount} from "../src/acquisition/storage.js";
 import {listen, openService} from "../src/index.js";
 import {readRecord, writeRecord} from "../src/storage/store.js";
 import {base, emitDump, game, installation, sha} from "../../../test/fixtures/installation.mjs";
+import {failing} from "./faulty.mjs";
 
 const windows = process.platform === "win32";
 const supported = ["win32-x64", "linux-x64"].includes(process.platform + "-" + process.arch);
@@ -46,7 +47,7 @@ async function site(t, {respond, sums} = {}) {
   t.after(() => { server.closeAllConnections(); server.close(); });
   const clientRoot = join(f.dir, "clients");
   await mkdir(clientRoot);
-  const options = {directory: join(f.dir, "private"), clientRoot, clientDownloads: true, retryMs: 5, settleMs: 20,
+  const options = {directory: join(f.dir, "private"), clientRoot, clientDownloads: true, retryMs: 5, settleMs: 20, recheckMs: 0,
     factorioUrl: "http://127.0.0.1:" + server.address().port, run: (_, __, {cwd}) => emitDump(cwd, {item: {}, recipe: {}})};
   const api = await openService(options);
   t.after(() => api.close());
@@ -368,6 +369,17 @@ test("a client folder that can't be written is refused before anything is downlo
   t.after(() => again.close());
   assert.equal(again.dashboard().downloads.problem, null);
   assert.deepEqual(await readdir(f.clientRoot), [], "Checking left something behind");
+});
+
+test("a full disk at the start doesn't switch downloads off until a restart", {skip: !supported}, async t => {
+  const f = await site(t);
+  await f.api.close();
+  const restore = failing(t, fsPromises, "mkdtemp", path => path.startsWith(f.clientRoot.replaceAll("\\", "/")), "ENOSPC"), api = await openService(f.options);
+  t.after(() => api.close());
+  restore();
+  assert.equal(api.dashboard().downloads.problem, null);
+  api.downloadClient(wanted);
+  await t.waitFor(() => assert.equal(api.dashboard().downloads.current.phase, "ready"), {interval: 5, timeout: 20_000});
 });
 
 // The controller asks for this phase before it moves the folder.

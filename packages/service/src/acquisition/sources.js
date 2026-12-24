@@ -1,9 +1,9 @@
 import {createReadStream} from "node:fs";
-import {lstat, mkdtemp, readFile, readdir, realpath, rm} from "node:fs/promises";
+import {lstat, readFile, readdir, realpath, rm} from "node:fs/promises";
 import {isAbsolute, join, relative, resolve, sep} from "node:path";
 import yauzl from "yauzl";
 import {categories, isModRoot, textureSize} from "@solarcloud7/clusterio-asset-library/offline";
-import {check, digest, identity, isDigest, maxArchive, maxTexture, readRecord, skip, stage, writeRecord} from "../storage/store.js";
+import {check, digest, identity, isDigest, maxArchive, maxTexture, readRecord, skip, stage, stagedFolder, writeRecord} from "../storage/store.js";
 import {forEachLimit} from "../concurrency.js";
 import {Refusal, accept} from "../refusal.js";
 import {clients} from "./clients.js";
@@ -49,7 +49,8 @@ export function sources(store, options = {}) {
 
   async function publish(value) {
     const id = identity(value);
-    await writeRecord(manifestPath(id), value);
+    // Finding a known client again needs no free disk space.
+    if (!await readRecord(manifestPath(id), id).catch(() => undefined)) await writeRecord(manifestPath(id), value);
     known.delete(id);
     return id;
   }
@@ -123,7 +124,7 @@ export function sources(store, options = {}) {
   // Files already retained need only their identities. New files are moved,
   // never copied, from the private staging area after validation.
   async function importing(work) {
-    const directory = await mkdtemp(join(root, "staging", "import-"));
+    const directory = await stagedFolder(root);
     const pending = new Map();
     async function receive(stream, options) {
       const data = await stage(root, stream, {...options, directory});
@@ -175,7 +176,10 @@ export function sources(store, options = {}) {
       }
     }
     await scan("");
-    check((await lstat(join(source, "data/base/graphics/icons")).catch(() => null))?.isDirectory(),
+    const icons = await lstat(join(source, "data/base/graphics/icons")).catch(error => {
+      if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+    });
+    check(icons?.isDirectory(),
       "Missing base graphics. A full Factorio client is required, not a headless server.");
     check(files.includes(binary) && files.includes("doc-html/runtime-api.json"),
       "Missing Factorio executable or runtime API");
@@ -309,15 +313,12 @@ export function sources(store, options = {}) {
   // One lost object can be referenced by several trees. Prefer an archive
   // the controller can resupply, and request each damaged digest only once.
   function repairs(spec, game, mods) {
-    if (!store.damaged.size) return [];
     const needed = new Set(store.damaged);
     const result = [];
     for (const source of [...mods, game]) {
-      if (!source || !needed.size) continue;
-      let affected = false;
-      for (const file of source.files) {
-        if (needed.delete(file.sha256)) affected = true;
-      }
+      if (!source) continue;
+      const affected = source.external ? !registry.find(source.id)
+        : needed.size > 0 && source.files.filter(file => needed.delete(file.sha256)).length > 0;
       if (!affected) continue;
       if (source === game) result.push({kind: "installation", game: spec.game, installation: game.id});
       else result.push({kind: "archive", ...spec.mods.find(pin => pin.name === source.name)});
