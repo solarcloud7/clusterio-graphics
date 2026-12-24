@@ -34,12 +34,13 @@ async function setup(t) {
   const pack = {id: 1, exportManifest: {assets}};
   const controller = {hooks, instances: new Map([[20, instance]]), config: instance.config,
     modPacks: new Map([[1, pack], [2, {id: 2}]])};
+  const warnings = [], logger = {warn: message => warnings.push(message)};
   const open = async (services = plugins) => {
-    const connection = await AssetLibrary.connect({controller, plugins: services});
+    const connection = await AssetLibrary.connect({controller, plugins: services, logger});
     t.after(() => connection.close());
     return connection;
   };
-  return {hooks, instance, controller, open, config, pack, assets, publications, provider};
+  return {hooks, instance, controller, open, config, pack, assets, publications, provider, warnings};
 }
 
 test("unavailable providers leave reads empty even with advertised standard assets", async t => {
@@ -236,6 +237,52 @@ test("a pack without artwork says its state and the reason, and asks the plugin 
   assert.match((await pack.status()).reason, /No mod pack is selected/);
   await connection.close();
   await assert.rejects(pack.status(), {code: "CLOSED"});
+});
+
+test("one failing consumer never stops the others, and an unsubscribed one hears nothing more", async t => {
+  const {open, hooks, pack, publications, warnings} = await setup(t);
+  const connection = await open(), handle = connection.principal();
+  const calls = {first: 0, last: 0, left: 0, elsewhere: 0};
+  handle.onChange(() => { calls.first++; });
+  handle.onChange(() => { throw Error("Synthetic listener"); });
+  handle.onChange(async () => { throw Error("Synthetic promise"); });
+  const leave = handle.onChange(() => { calls.left++; });
+  handle.onChange(() => { calls.last++; });
+  (await open()).forPack(1).onChange(() => { calls.elsewhere++; });
+  const change = async revision => {
+    if (revision) publications.set(1, {packId: 1, revision, fingerprint: revision});
+    else publications.delete(1);
+    await hooks.modPacksUpdated.emit([pack]);
+  };
+  await change("a2");
+  assert.deepEqual(calls, {first: 1, last: 1, left: 1, elsewhere: 1});
+  await t.waitFor(() => assert.deepEqual(warnings.toSorted(), ["Asset Library: Error: Synthetic listener", "Asset Library: Error: Synthetic promise"]));
+  leave();
+  leave();
+  await change();
+  assert.deepEqual(calls, {first: 2, last: 2, left: 1, elsewhere: 2});
+  await connection.close();
+  await change("a3");
+  assert.deepEqual(calls, {first: 2, last: 2, left: 1, elsewhere: 3});
+});
+
+test("a failed lookup of the plugin reaches the log and leaves an empty library", async t => {
+  const {open, warnings} = await setup(t);
+  for (const [waitFor, expected] of [
+    [async () => { throw Error("Synthetic lookup"); }, /Synthetic lookup/],
+    [async () => undefined, /Catalog provider unavailable/],
+    [async () => ({catalog() {}, openReader() {}, onCatalogChanged() { throw Error("Synthetic subscription"); }}), /Synthetic subscription/],
+  ]) {
+    warnings.length = 0;
+    const connection = await open({checkEnabled: () => true, waitFor});
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /^Asset Library: /);
+    assert.match(warnings[0], expected);
+    assert.deepEqual(await connection.principal().getInventory(["item"]), []);
+  }
+  warnings.length = 0;
+  await open({checkEnabled: () => false});
+  assert.deepEqual(warnings, []);
 });
 
 test("the plugin is found by its name, or by its earlier one", async t => {
