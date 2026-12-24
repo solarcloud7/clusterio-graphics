@@ -5,9 +5,8 @@ import {ModPack, SubscriptionController} from "@clusterio/lib";
 import {artworkFixture, recorder} from "./artwork-fixture.mjs";
 import {ClientDownloadRequest, LibraryStatusRequest} from "../index.js";
 import {failureLog} from "../controller/failures.js";
-import {attachStatus, exportStates, isActive} from "../controller/status.js";
+import {attachStatus, exportStates} from "../controller/status.js";
 import {statusFixtures} from "./status-fixtures.mjs";
-import {client, pack, status} from "./status-replies.mjs";
 
 test("the status examples match the closed contract of the request", () => {
   assert.equal(LibraryStatusRequest.permission, "asset_library.status");
@@ -152,17 +151,4 @@ test("each version and pack has one export state, and finished artwork is never 
     [["waiting", null, "These mod files are missing: a 1.0.0, b 2.0.0."]]);
   assert.deepEqual(states([{...seen("waiting_for_mods"), missingMods: [{name: "maraxsis", version: "1.42.1"}]}], [], {main: true, supplying: true}),
     [["working", null, null]]);
-});
-
-test("only unfinished work is read more often", () => {
-  assert.ok(isActive(status({selected: pack({state: "resolving"})})));
-  assert.ok(isActive(status({selected: pack({state: "checking"})})));
-  assert.ok(isActive(status({selected: pack({state: "resolved", coverage: {...pack().coverage, state: "checking"}})})));
-  assert.ok(isActive(status({clients: [client({verification: "checking"})]})));
-  assert.ok(!isActive(status({clients: [client({verification: "checking", reason: "Not right now."})]})), "Nothing happens until an export needs it");
-  for (const state of ["ready", "resolved", "incomplete", "failed", "waiting_for_client", "waiting_for_mods"]) {
-    assert.ok(!isActive(status({clients: [client()], selected: pack({state})})), state);
-  }
-  assert.ok(isActive(status({exports: [{packId: 1, version: "2.1.25", state: "working", exportedAt: null, reason: null}]})));
-  assert.ok(!isActive({schema: 1, ok: false, code: "unreachable", reason: ""}));
 });

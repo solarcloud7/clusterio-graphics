@@ -1,16 +1,20 @@
 import assert from "node:assert/strict";
 import {hash} from "node:crypto";
+import {once} from "node:events";
 import {writeFile} from "node:fs/promises";
+import {createServer, request as forward} from "node:http";
 import {join} from "node:path";
 import {setImmediate as turn} from "node:timers/promises";
 import test from "node:test";
+import {exportName} from "@solarcloud7/factorio-asset-service/packs";
 import {archive, mod} from "../../../test/fixtures/installation.mjs";
 import {announcer} from "../controller/events.js";
 import {attachStatus} from "../controller/status.js";
 import {failureLog} from "../controller/failures.js";
+import {describePack} from "../controller/pack.js";
 import {AccountCheckRequest, ArtworkChangedEvent, ArtworkRequest, ClientDownloadRequest, ExportRequest, LibraryCommand, LibraryStatusEvent} from "../index.js";
 import {subscriber} from "../web/changes.js";
-import {artworkFixture, packFixture, recorder} from "./artwork-fixture.mjs";
+import {artworkFixture, factorioSite, packFixture, recorder, still} from "./artwork-fixture.mjs";
 import {cluster} from "./cluster.mjs";
 import {pack, status} from "./status-replies.mjs";
 import {statusFixtures} from "./status-fixtures.mjs";
@@ -36,13 +40,11 @@ function scripted(t, {reply = answer, account} = {}) {
     async downloadClient({version}) { s.reply = status({downloads: fetching({version})}); },
     checkAccount: () => s.checking,
   };
-  const s = {...f, reads: 0, reply, checking: {ok: true}, account, choices: []};
+  const s = {...f, client, reads: 0, reply, checking: {ok: true}, account, choices: []};
   const {changed, stop} = attachStatus(f.controller, failureLog(recorder().logger), () => ({client}), () => s.account,
     {choices: () => s.choices, target: async () => ({version: "2.1.25"})});
   return Object.assign(s, {changed, stop});
 }
-// With this the controller's own look at the library can't be what a test sees.
-const never = {busy: 3_600_000, idle: 3_600_000};
 // A busy computer can take much longer than usual.
 const until = (t, check) => t.waitFor(check, {timeout: 10_000});
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -124,32 +126,6 @@ test("a change made while a page subscribes reaches it, and so does a second one
   assert.deepEqual(page.all(), {choices: [], exports: []});
 });
 
-test("progress is told at most once a second, and a new phase at once", async t => {
-  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: 1_000_000});
-  const s = scripted(t, {reply: status({downloads: fetching({received: 1})})}), page = watch(s.open());
-  await settle();
-  page.events.length = 0;
-  for (let received = 2; received <= 20; received++) {
-    s.reply = status({downloads: fetching({received})});
-    s.changed();
-    await settle();
-    t.mock.timers.tick(100);
-  }
-  assert.equal(page.events.length, 1);
-  s.reply = status({downloads: fetching({received: 21, phase: "checking"})});
-  s.changed();
-  await settle();
-  assert.deepEqual([page.events.length, page.value("downloads").current.phase], [2, "checking"]);
-  // What was held back arrives with the next look, although nothing else happens.
-  s.reply = status({downloads: fetching({received: 22, phase: "checking"})});
-  s.changed();
-  await settle();
-  assert.equal(page.value("downloads").current.received, 21);
-  t.mock.timers.tick(2_000);
-  await settle();
-  assert.equal(page.value("downloads").current.received, 22);
-});
-
 test("a download and an account test are told when they start and end", async t => {
   const held = Promise.withResolvers(), s = scripted(t, {reply: status({downloads: {blocked: null, current: null}}), account: {username: "engineer", token: "private-token"}});
   s.checking = held.promise;
@@ -171,34 +147,36 @@ test("a download and an account test are told when they start and end", async t 
   assert.equal(page.value("downloads").current.version, "2.0.76");
 });
 
-test("the library is looked at once for all pages, and not at all while nobody watches", async t => {
+// Time passes in small steps, so every timer that is set meanwhile runs as well. Says how often the library was asked.
+async function pass(t, s, ms) {
+  const before = s.reads;
+  for (let i = 0; i < ms; i += 1_000) {
+    t.mock.timers.tick(1_000);
+    await settle();
+  }
+  return s.reads - before;
+}
+
+test("the library is asked once for all pages after a change, and never by a timer or while nobody watches", async t => {
   t.mock.timers.enable({apis: ["setTimeout", "Date"], now: 1_000_000});
   const s = scripted(t);
-  // Time passes in small steps, so every timer that is set meanwhile runs as well.
-  const pass = async ms => {
-    const before = s.reads;
-    for (let i = 0; i < ms; i += 1_000) {
-      t.mock.timers.tick(1_000);
-      await settle();
-    }
-    return s.reads - before;
-  };
   s.changed();
-  assert.equal(await pass(60_000), 0);
+  assert.equal(await pass(t, s, 60_000), 0);
   const tabs = [s.open(), s.open(), s.open()], pages = tabs.map(tab => watch(tab));
   await settle();
-  assert.equal(await pass(60_000), 6);
+  // Neither work in progress nor time is a reason to ask.
   s.reply = status({downloads: fetching({received: 5})});
-  assert.ok(await pass(60_000) >= 25, "Work in progress is looked at more often");
-  s.reply = answer;
-  await pass(10_000);
-  // One is left for another page of Clusterio, one tab is closed, and the last one keeps the timer alive.
+  s.changed();
+  assert.equal(await pass(t, s, 600_000), 1);
+  assert.deepEqual(pages.map(page => page.value("downloads").current.received), [5, 5, 5]);
+  // One is left for another page of Clusterio, one tab is closed, and the last one still counts.
   pages[0].leave();
   tabs[1].close();
-  assert.equal(await pass(60_000), 6);
+  s.changed();
+  assert.equal(await pass(t, s, 1_000), 1);
   tabs[2].close();
-  await pass(10_000);
-  assert.equal(await pass(600_000), 0);
+  s.changed();
+  assert.equal(await pass(t, s, 600_000), 0);
   // What was known then is out of date by now.
   s.reply = () => new Promise(() => {});
   const next = watch(s.open());
@@ -206,9 +184,41 @@ test("the library is looked at once for all pages, and not at all while nobody w
   assert.deepEqual([next.rows.synced, next.all()], [true, {}]);
 });
 
-test("a controller that stops says nothing more, and its timer is gone", async t => {
+test("a read that failed is tried again until it works, and not after that", async t => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: 1_000_000});
+  const s = scripted(t, {reply: () => Promise.reject(Object.assign(new Error("private"), {status: 500}))}), page = watch(s.open());
+  await settle();
+  assert.equal(await pass(t, s, 20_000), 4);
+  assert.equal(page.value("library").ok, false);
+  s.reply = answer;
+  assert.equal(await pass(t, s, 60_000), 1);
+  assert.deepEqual([page.value("library"), page.value("clients")], [{ok: true}, answer.clients]);
+});
+
+test("an account test without an answer is repeated after a while, and a refused account isn't", async t => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: 1_000_000});
+  const s = scripted(t, {reply: status({downloads: {blocked: null, current: null}}), account: {username: "engineer", token: "private-token"}});
+  const check = t.mock.method(s.client, "checkAccount"), tests = () => check.mock.callCount();
+  s.checking = {ok: false, reason: "Factorio.com is limiting requests.", refused: false};
+  const tab = s.open(), page = watch(tab);
+  await settle();
+  assert.deepEqual([tests(), await pass(t, s, 240_000), tests()], [1, 0, 1]);
+  await pass(t, s, 60_000);
+  assert.equal(tests(), 2);
+  s.checking = {ok: false, reason: "Invalid username or token.", refused: true};
+  await pass(t, s, 300_000);
+  assert.deepEqual([tests(), page.value("downloads").accountError], [3, "Invalid username or token."]);
+  await pass(t, s, 900_000);
+  assert.equal(tests(), 3);
+});
+
+test("a controller that stops says nothing more, and its timers are gone", async t => {
   t.mock.timers.enable({apis: ["setTimeout", "Date"], now: 1_000_000});
   const s = scripted(t), page = watch(s.open()), held = Promise.withResolvers();
+  await settle();
+  // One attempt is planned when it stops, and one read is still running.
+  s.reply = () => Promise.reject(Object.assign(new Error("private"), {status: 500}));
+  s.changed();
   await settle();
   page.events.length = 0;
   s.reply = () => held.promise;
@@ -217,11 +227,13 @@ test("a controller that stops says nothing more, and its timer is gone", async t
   s.stop();
   held.resolve(status());
   await settle();
-  const {reads} = s;
-  t.mock.timers.tick(60_000);
   s.changed();
+  assert.equal(await pass(t, s, 60_000), 0);
+  const other = scripted(t, {reply: () => Promise.reject(Object.assign(new Error("private"), {status: 500}))});
+  watch(other.open());
   await settle();
-  assert.deepEqual([page.events, s.reads], [[], reads]);
+  other.stop();
+  assert.deepEqual([await pass(t, other, 60_000), page.events], [0, []]);
 });
 
 test("a page that lost its connection catches up, and a resumed one asks only for what it missed", async t => {
@@ -253,7 +265,7 @@ test("a page that lost its connection catches up, and a resumed one asks only fo
 });
 
 test("a new account is tested as a whole, also when only its name changes", async t => {
-  const f = await artworkFixture(t, {fields: {"controller.factorio_username": "old", "controller.factorio_token": "old-token"}, readMs: never});
+  const f = await artworkFixture(t, {fields: {"controller.factorio_username": "old", "controller.factorio_token": "old-token"}, ...still});
   const checks = [], {fetch} = globalThis;
   t.mock.method(globalThis, "fetch", async (url, options) => {
     if (url.endsWith("/account")) {
@@ -285,7 +297,7 @@ test("a new account is tested as a whole, also when only its name changes", asyn
 const items = {item: {item: ["iron-plate"]}, fluid: {fluid: ["water"]}, recipe: {recipe: ["iron-plate"]}};
 
 test("somebody who may only browse hears about items and files, and nothing is refused", async t => {
-  const f = await packFixture(t, {items, readMs: {busy: 100, idle: 100}});
+  const f = await packFixture(t, {items, ...still});
   await f.available();
   const tab = f.open({permissions: ["asset_library.browse"]});
   const page = watch(tab, ArtworkChangedEvent), hidden = watch(tab, LibraryStatusEvent);
@@ -308,7 +320,7 @@ test("somebody who may only browse hears about items and files, and nothing is r
 });
 
 test("an instance's choice, an export and a change of its pack are announced without the library", async t => {
-  const f = await packFixture(t, {items, readMs: never}), pair = {packId: 2, version: "2.1.25"};
+  const f = await packFixture(t, {items, ...still}), pair = {packId: 2, version: "2.1.25"};
   await f.available();
   const page = watch(f);
   await until(t, () => assert.ok(page.value("choices")));
@@ -347,7 +359,7 @@ test("the items are announced for each publication and problem, and not for a re
 });
 
 test("lists that failed or were too many are announced again, once for each answer of the library", async t => {
-  const f = await packFixture(t, {items, readMs: never});
+  const f = await packFixture(t, {items, ...still});
   await f.available();
   const page = watch(f, ArtworkChangedEvent);
   await until(t, () => assert.ok(page.stamp("files")));
@@ -377,11 +389,33 @@ test("lists that failed or were too many are announced again, once for each answ
   assert.deepEqual([await look(), await look()], [[["files", "items"]], []]);
 });
 
+test("a page is told to ask again for a list that failed, and nobody is asked again after that", async t => {
+  const f = await packFixture(t, {items, ...still, timers: {...still.timers, listRetryMs: 100}});
+  await f.available();
+  const page = watch(f, ArtworkChangedEvent);
+  await until(t, () => assert.ok(page.stamp("files")));
+  await wait(200);
+  page.events.length = 0;
+  const ask = () => f.control.send(new ArtworkRequest({action: "items", search: "", offset: 0, limit: 10})), {fetch} = globalThis;
+  const {mock} = t.mock.method(globalThis, "fetch", async (url, options) => url.includes("/revisions/") || url.endsWith("/sources")
+    ? Response.json({error: "Not now"}, {status: 503}) : fetch(url, options));
+  assert.ok((await ask()).error);
+  // The library still can't answer, so the page would only fail again.
+  await wait(400);
+  assert.ok(page.events.every(([part, ...others]) => part === "files" && !others.length));
+  mock.restore();
+  await until(t, () => assert.deepEqual(page.events.at(-1), ["files", "items"]));
+  page.events.length = 0;
+  const asked = requests(t);
+  await wait(400);
+  assert.deepEqual([asked, page.events], [[], []]);
+});
+
 test("a mod file that stays missing is announced once, and its arrival at once", {timeout: 60_000}, async t => {
   let held = Promise.resolve();
   const release = Promise.withResolvers();
   t.after(() => release.resolve());
-  const f = await packFixture(t, {items, readMs: never, hold: () => held}), missing = "The mod file lost 1.0.0 is missing.";
+  const f = await packFixture(t, {items, ...still, hold: () => held}), missing = "The mod file lost 1.0.0 is missing.";
   await f.available();
   // Clusterio's administrators have the status and the lists without any permission of this plugin.
   const tab = f.open({permissions: ["core.admin"]}), page = watch(tab), lists = watch(tab, ArtworkChangedEvent), shown = [];
@@ -418,7 +452,7 @@ test("an export is announced when it starts, ends and fails, and when another mo
   const release = Promise.withResolvers();
   // The service waits for Factorio before it closes, also after a failed check.
   t.after(() => release.resolve());
-  const f = await packFixture(t, {items, readMs: never, hold: () => held}), page = watch(f), pack = f.packs.get(2);
+  const f = await packFixture(t, {items, ...still, hold: () => held}), page = watch(f), pack = f.packs.get(2);
   await f.available();
   const row = () => page.value("exports")?.find(({packId}) => packId === 2);
   const start = async () => assert.deepEqual(await f.control.send(new ExportRequest({packId: 2, version: "2.1.25"})), {});
@@ -442,24 +476,285 @@ test("an export is announced when it starts, ends and fails, and when another mo
 });
 
 test("a tab that lost the permission no longer counts, and a stopped controller asks and says nothing", async t => {
-  const f = await packFixture(t, {items, readMs: {busy: 50, idle: 50}});
+  const f = await packFixture(t, {items, ...still});
   await f.available();
-  const asked = [], {fetch} = globalThis;
-  t.mock.method(globalThis, "fetch", (url, options) => {
-    asked.push(new URL(url).pathname.split("/").at(-1));
-    return fetch(url, options);
-  });
-  const tab = f.open(), page = watch(tab), lists = watch(tab, ArtworkChangedEvent);
+  const asked = requests(t), tab = f.open(), page = watch(tab), lists = watch(tab, ArtworkChangedEvent);
   await until(t, () => assert.ok(page.value("library") && lists.stamp("files")));
   tab.allow(["asset_library.browse"]);
   await wait(200);
   asked.length = 0;
-  await until(t, () => assert.ok(asked.filter(name => name === "sources").length > 2));
-  assert.ok(!asked.includes("dashboard"), "Nobody may see the status now");
+  await importExtra(f, "1.0.0");
+  await until(t, () => assert.ok(asked.includes("GET sources")));
+  await f.hooks.modPacksUpdated.invoke([]);
+  await wait(200);
+  assert.ok(!asked.includes("GET dashboard"), "Nobody may see the status now");
   const other = watch(f);
   await until(t, () => assert.ok(other.value("library")));
-  other.events.length = lists.events.length = 0;
   await f.hooks.shutdown.invoke();
+  other.events.length = lists.events.length = asked.length = 0;
+  await importExtra(f, "2.0.0");
+  await f.service.declare("atlas", {required: [plate]});
   await wait(300);
-  assert.deepEqual([other.events, lists.events], [[], []]);
+  assert.deepEqual([other.events, lists.events, asked], [[], [], []]);
+});
+
+const plate = {kind: "icon", category: "item", name: "iron-plate"};
+const name = "clusterio.default";
+
+// What the controller asks the library for, without the open connection for its announcements.
+function requests(t) {
+  const asked = [], {fetch} = globalThis;
+  t.mock.method(globalThis, "fetch", (url, options) => {
+    asked.push(options.method + " " + new URL(url).pathname.split("/").at(-1));
+    return fetch(url, options);
+  });
+  return asked;
+}
+
+async function importExtra({service}, version) {
+  const info = {name: "extra", version}, bytes = await archive(6, {}, info, "extra_" + version);
+  await service.importMod({...info, sha1: hash("sha1", bytes)}, [bytes]);
+}
+
+test("a download reaches every page piece by piece while no timer asks", {timeout: 60_000}, async t => {
+  const site = await factorioSite(t, 10_000);
+  const f = await artworkFixture(t, {timers: still.timers, library: {...still.library, clientDownloads: true, factorioUrl: site.url},
+    fields: {"controller.factorio_username": "engineer", "controller.factorio_token": "private-token"}});
+  const pages = [watch(f), watch(f.open())], everywhere = check => until(t, () => pages.forEach(page => check(page.value("downloads")?.current)));
+  await until(t, () => assert.ok(pages.every(page => page.value("downloads"))));
+  assert.deepEqual(await f.control.send(new ClientDownloadRequest({version: "2.1.26"})), {});
+  // The library counts what it got and says so at most once a second.
+  for (const least of [1, 1_000]) {
+    await everywhere(current => {
+      site.send(50);
+      assert.deepEqual([current?.phase, current?.total, current?.received >= least], ["downloading", 10_000, true]);
+    });
+  }
+  site.send(10_000);
+  await everywhere(current => assert.deepEqual([current.phase, /checksum/.test(current.reason)], ["failed", true]));
+});
+
+test("what the library announces changes the default pack, the exports and the files at once", {timeout: 60_000}, async t => {
+  const f = await packFixture(t, {items, ...still, register: undefined}), page = watch(f), lists = watch(f, ArtworkChangedEvent);
+  // The pack waits for its Factorio version. Nobody tells the controller but the library.
+  await until(t, () => assert.deepEqual([f.provider.status(1).state, page.value("missingClients")?.length], ["acquiring", 1]));
+  await f.service.importInstallation(f.registration);
+  await f.available();
+  await until(t, () => assert.deepEqual([page.value("missingClients"), page.value("selected").state], [[], "resolved"]));
+  // An application says what it needs, and then something that the pack doesn't have.
+  await f.service.declare("atlas", {required: [plate]});
+  await until(t, () => assert.deepEqual([f.provider.status(1).state, page.value("selected").state], ["ready", "ready"]));
+  await f.service.declare("atlas", {required: [{...plate, name: "nothing"}]});
+  await until(t, () => assert.deepEqual([f.provider.status(1).state, page.value("selected").state], ["incomplete", "incomplete"]));
+  const stamp = lists.stamp("files");
+  await importExtra(f, "1.0.0");
+  await until(t, () => assert.ok(lists.stamp("files") > stamp));
+  // Another program exports this pack for the same controller.
+  const {spec} = await specOf(f, 2);
+  await f.service.select(exportName(name, {version: "2.1.25", packId: 2}), spec, {packId: 2});
+  await until(t, () => assert.equal(page.value("exports").find(({packId}) => packId === 2)?.state, "ready"));
+});
+
+async function specOf({controller, packs}, id) {
+  const {game, settings, mods} = describePack(packs.get(id), {gameVersion: undefined, modStore: controller.modStore});
+  return {spec: {game, settings, mods}};
+}
+
+test("a pack that always fails runs Factorio once for each attempt, and then everything is quiet", {timeout: 60_000}, async t => {
+  let runs = 0;
+  const hold = () => { runs++; throw new Error("Factorio stopped."); };
+  const f = await packFixture(t, {items, hold, ...still}), page = watch(f), failed = () => until(t, () => assert.equal(f.provider.status(1).state, "failed"));
+  await failed();
+  const asked = requests(t);
+  for (const expected of [1, 2]) {
+    await wait(700);
+    assert.equal(runs, expected);
+    page.events.length = asked.length = 0;
+    await wait(500);
+    assert.deepEqual([asked, page.events], [[], []]);
+    if (expected === 1) await f.control.send(new LibraryCommand("rebuild", 1));
+  }
+  // With a wait between the attempts, nothing comes on top of them.
+  runs = 0;
+  const started = Date.now(), other = await packFixture(t, {items, hold, ...still, timers: {...still.timers, retryMs: 400}});
+  await until(t, () => assert.ok(runs >= 4));
+  assert.ok(Date.now() - started >= 3 * 400, runs + " runs");
+  await other.hooks.shutdown.invoke();
+});
+
+test("a finished pack is left alone, and one that waits for a file here is tried again", {timeout: 60_000}, async t => {
+  const f = await packFixture(t, {items, ...still, timers: {...still.timers, retryMs: 50}});
+  await f.available();
+  await wait(300);
+  const asked = requests(t);
+  await wait(500);
+  assert.deepEqual(asked, []);
+  // Nothing says that a file was put into the folder.
+  const file = join(f.controller.modStore.modsDirectory, "lost_1.0.0.zip"), info = {name: "lost", version: "1.0.0"};
+  const bytes = await archive(5, {}, info, "lost_1.0.0"), pin = {...info, sha1: hash("sha1", bytes)};
+  f.controller.modStore.files.set("lost_1.0.0.zip", pin);
+  f.pack.mods.set("lost", {...pin, enabled: true});
+  await f.hooks.modPacksUpdated.invoke([f.pack]);
+  await until(t, () => assert.equal(f.provider.status(1).detail, "The mod file lost 1.0.0 is missing."));
+  await writeFile(file, bytes);
+  await f.available();
+});
+
+test("a lost connection isn't a broken export, and nothing that happened meanwhile is missed", {timeout: 60_000}, async t => {
+  const f = await packFixture(t, {items, ...still}), page = watch(f), lists = watch(f, ArtworkChangedEvent);
+  await f.available();
+  await until(t, () => assert.ok(page.value("selected")?.state === "resolved" && lists.stamp("files")));
+  const publication = f.provider.catalog(1), before = f.log.length, stamp = lists.stamp("files");
+  await f.http.close();
+  await until(t, () => assert.deepEqual([page.value("library").ok, f.provider.status(1).state], [false, "waiting"]));
+  assert.equal(f.provider.status(1).detail, "The controller could not reach the Asset Library.");
+  assert.equal(f.provider.catalog(1), publication);
+  assert.equal(page.value("selected").state, "resolved", "The page keeps what it knows");
+  await f.service.declare("atlas", {required: [plate]});
+  await importExtra(f, "1.0.0");
+  await f.restart();
+  await until(t, () => assert.deepEqual([page.value("library").ok, page.value("selected").state, f.provider.status(1).state], [true, "ready", "ready"]));
+  await until(t, () => assert.ok(lists.stamp("files") > stamp));
+  assert.equal(f.provider.catalog(1), publication);
+  // One line says that it is gone, whoever noticed it, and one that it is back.
+  const lines = f.log.slice(before).map(([level, text]) => [level, text.replace(/ failed\..*/, " failed")]);
+  assert.deepEqual([lines.length, lines[0][0], lines[1]], [2, "warn", ["info", "The Asset Library can be reached again."]], JSON.stringify(lines));
+});
+
+test("a token that is refused withdraws the artwork, and it returns by itself", {timeout: 60_000}, async t => {
+  const f = await packFixture(t, {items, ...still}), {fetch} = globalThis;
+  await f.available();
+  await wait(200);
+  const {mock} = t.mock.method(globalThis, "fetch", async () => Response.json({error: "No"}, {status: 401}));
+  // The read that follows this is the first one to be refused.
+  await f.service.declare("atlas", {required: [plate]});
+  await until(t, () => assert.deepEqual([f.provider.catalog(1), f.provider.status(1).detail],
+    [undefined, "The Asset Library doesn't accept the controller's token."]));
+  mock.restore();
+  assert.equal(globalThis.fetch, fetch);
+  await f.service.declare("atlas", {required: [{...plate, name: "nothing"}]});
+  await f.available();
+  assert.equal(f.provider.status(1).state, "incomplete");
+});
+
+test("a change during a synchronization is looked at afterwards", {timeout: 60_000}, async t => {
+  const f = await packFixture(t, {items, ...still}), {fetch} = globalThis;
+  await f.available();
+  await wait(200);
+  let late = true;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const reply = await fetch(url, options);
+    if (url.endsWith("/retry") && late) {
+      late = false;
+      // The answer is on its way when an application changes what it needs.
+      await f.service.declare("atlas", {required: [plate]});
+      await wait(300);
+    }
+    return reply;
+  });
+  await f.control.send(new LibraryCommand("rebuild", 1));
+  await until(t, () => assert.deepEqual([late, f.provider.status(1).state], [false, "ready"]));
+});
+
+test("another controller with the same selection takes turns with this one and doesn't fight it", {timeout: 60_000}, async t => {
+  const f = await packFixture(t, {items, ...still, timers: {...still.timers, retryMs: 1_500}}), {spec} = await specOf(f, 1);
+  await f.available();
+  const other = await f.service.select(name, {...spec, settings: undefined}, {packId: 9});
+  await until(t, () => assert.deepEqual([f.provider.catalog(1), f.provider.status(1).state], [undefined, "waiting"]));
+  assert.equal(f.provider.status(1).detail, "The Asset Library has something else than this controller selected.");
+  await wait(500);
+  assert.equal(f.service.pointer(name).generation, other.generation, "It isn't taken back at once");
+  await f.available();
+  assert.notEqual(f.service.pointer(name).generation, other.generation);
+  await f.service.remove(name);
+  await until(t, () => assert.equal(f.provider.catalog(1), undefined));
+  await f.available();
+});
+
+test("another build of the same Factorio version prepares the pack again", {timeout: 60_000}, async t => {
+  const f = await packFixture(t, {items, ...still}), {fetch} = globalThis;
+  await f.available();
+  await wait(200);
+  let selected = 0;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (options.method === "POST" && url.endsWith("/" + name)) selected++;
+    const reply = await fetch(url, options);
+    return options.method === "GET" && url.includes("/selections/") && !selected
+      ? Response.json({...await reply.json(), outdated: true}) : reply;
+  });
+  // Its first message after a restart names every part.
+  await f.http.close();
+  await f.restart();
+  await until(t, () => assert.equal(selected, 1));
+  await f.available();
+});
+
+test("a library that can't announce anything is asked instead, and still runs Factorio only once", {timeout: 60_000}, async t => {
+  let broken = false, runs = 0;
+  const f = await packFixture(t, {items, ...still, timers: {...still.timers, pollMs: 100}, hold() {
+    runs++;
+    if (broken) throw new Error("Factorio stopped.");
+  }});
+  await f.available();
+  // Like the service of version 0.9.0, this one doesn't know the address of the announcements.
+  const old = createServer((request, response) => {
+    if (request.url === "/v1/events") return response.writeHead(404, {"content-type": "application/json"}).end("{}");
+    request.pipe(forward(f.http.url + request.url, {method: request.method, headers: request.headers}, answer => {
+      response.writeHead(answer.statusCode, answer.headers);
+      answer.pipe(response);
+    }));
+  }).listen(0, "127.0.0.1");
+  t.after(() => { old.closeAllConnections(); old.close(); });
+  await once(old, "listening");
+  f.fields["asset_library.service_url"] = "http://127.0.0.1:" + old.address().port;
+  await f.hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
+  await f.available();
+  const page = watch(f);
+  await until(t, () => assert.equal(page.value("selected")?.state, "resolved"));
+  await f.service.declare("atlas", {required: [plate]});
+  await until(t, () => assert.deepEqual([page.value("selected").state, f.provider.status(1).state], ["ready", "ready"]));
+  broken = true;
+  runs = 0;
+  await f.change(1);
+  await until(t, () => assert.equal(f.provider.status(1).state, "failed"));
+  await wait(600);
+  assert.equal(runs, 1);
+});
+
+test("only the library and the selection that are used now are listened to", {timeout: 60_000}, async t => {
+  const f = await packFixture(t, {items, ...still}), old = await packFixture(t, {items, ...still});
+  await Promise.all([f.available(), old.available()]);
+  const lists = watch(f, ArtworkChangedEvent);
+  await until(t, () => assert.ok(lists.stamp("files")));
+  const set = async (field, value) => {
+    f.fields[field] = value;
+    await f.hooks.controllerConfigFieldChanged.invoke(field);
+    await f.available();
+    await wait(300);
+  };
+  const {url} = f.http, asked = requests(t);
+  const quiet = async (act, expected) => {
+    lists.events.length = asked.length = 0;
+    await act();
+    if (expected) await until(t, () => assert.ok(lists.events.length));
+    await wait(300);
+    assert.equal(lists.events.length > 0, expected);
+  };
+  // Its own controller listens to the other library as well, but has no page that wants a list.
+  await old.hooks.shutdown.invoke();
+  await set("asset_library.service_url", old.http.url);
+  await quiet(() => importExtra(f, "1.0.0"), false);
+  await quiet(() => importExtra(old, "1.0.0"), true);
+  await set("asset_library.service_url", url);
+  await quiet(() => importExtra(old, "2.0.0"), false);
+  await quiet(() => importExtra(f, "2.0.0"), true);
+  // This controller may not use another selection, but it doesn't follow the earlier one any more either.
+  f.fields["asset_library.service_selection"] = "second";
+  await f.hooks.controllerConfigFieldChanged.invoke("asset_library.service_selection");
+  await until(t, () => assert.equal(f.provider.status(1).state, "failed"));
+  await wait(300);
+  asked.length = 0;
+  await f.service.remove(name);
+  await wait(300);
+  assert.deepEqual(asked, []);
 });

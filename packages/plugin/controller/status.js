@@ -1,12 +1,11 @@
 import {hash} from "node:crypto";
-import {isDeepStrictEqual} from "node:util";
 import {Value} from "@sinclair/typebox/value";
-import {announcer, defaultReadMs, reader} from "./events.js";
+import {announcer, reader} from "./events.js";
 import {editionOf} from "./pack.js";
 import {finished, pairKey} from "./exports.js";
 import {explain, isUnanswered, plain} from "./failures.js";
 import {missingMods as listMissing} from "./mods.js";
-import {AccountCheckRequest, ClientDownloadRequest, GameFolderRequest, LibraryStatusEvent, LibraryStatusRequest, isUnread} from "../index.js";
+import {AccountCheckRequest, ClientDownloadRequest, GameFolderRequest, LibraryStatusEvent, LibraryStatusRequest} from "../index.js";
 
 const failure = (code, reason) => ({schema: 1, ok: false, code, reason});
 const incompatible = () => failure("incompatible", "The service does not support this status format.");
@@ -49,22 +48,10 @@ export function exportStates({exports = [], prepared = []}, inputKey, jobOf, isD
   return rows;
 }
 
-// Work that is still going on in the library.
-export function isActive(status) {
-  if (!status.ok) return false;
-  const phase = status.downloads?.current?.phase;
-  return !!status.downloads?.accountChecking || !!phase && !["ready", "failed"].includes(phase) || status.clients.some(client => client.verification === "checking" && !isUnread(client))
-    || status.exports?.some(({state}) => state === "working")
-    || ["checking", "resolving"].includes(status.selected?.state) || status.selected?.coverage.state === "checking";
-}
-
 // What a page keeps up to date. Without an answer of the library, the other parts stay as they were.
 export function partsOf({ok, code, reason, clients, missingClients, exports = [], choices = [], downloads = null, selected}) {
   return ok ? {library: {ok}, clients, missingClients, exports, choices, downloads, selected} : {library: {ok, code, reason}};
 }
-
-const progressMs = 1_000;
-const withoutProgress = downloads => downloads?.current ? {...downloads, current: {...downloads.current, received: 0}} : downloads;
 
 const same = account => account && hash("sha256", JSON.stringify([account.username, account.token]));
 
@@ -72,22 +59,16 @@ const same = account => account && hash("sha256", JSON.stringify([account.userna
 // and `inputKey` identifies a pack as it is now with one Factorio version.
 export function attachStatus(controller, failures, current, account = () => undefined, {setup = () => undefined, audit = () => {}, target = async () => undefined,
   saving = () => false, inputKey = () => undefined, jobs = () => [], jobOf = () => undefined, choices = () => [],
-  folder = () => undefined, retestMs = 5 * 60_000, readMs = defaultReadMs} = {}) {
-  let tested, testing;
+  folder = () => undefined, retestMs = 5 * 60_000, listRetryMs} = {}) {
+  let tested, testing, retest;
   const events = announcer(controller, LibraryStatusEvent, () => changed());
   const {changed, stop} = reader({
-    read: compose, watched: events.watched,
+    read: compose, watched: events.watched, retryMs: listRetryMs,
     // Nobody keeps this up to date now, so the next page waits for a new answer.
     rest: events.forget,
-    use(status) {
-      const parts = partsOf(status), known = events.row("downloads");
-      // Progress alone waits until the next read if a page has just heard about it.
-      if (known && parts.downloads?.current && Date.now() - known.updatedAtMs < progressMs
-        && isDeepStrictEqual(withoutProgress(parts.downloads), withoutProgress(known.value))) parts.downloads = known.value;
-      events.set(parts);
-    },
-    pause: status => status && isActive(status) ? readMs.busy : readMs.idle,
-    failed: error => failures.failed("status", error),
+    use: status => events.set(partsOf(status)),
+    failed: ({code}) => ["unavailable", "unreachable"].includes(code),
+    broke: error => failures.failed("status", error),
   });
 
   // Ask factorio.com. Remember the answer for the saved account until it changes or somebody tests it again.
@@ -110,16 +91,26 @@ export function attachStatus(controller, failures, current, account = () => unde
       error = failure.status === 404 ? "Upgrade the Asset Library service. It can't test an account."
         : "The Asset Library couldn't test the account.";
     }
-    if (!error || key === same(account())) tested = {key, at: new Date().toISOString(), error, refused};
+    if (!error || key === same(account())) {
+      const result = tested = {key, at: new Date().toISOString(), error, refused};
+      clearTimeout(retest);
+      if (error && !refused) {
+        // There was no answer about the account, such as while factorio.com limits requests. Nobody announces the end
+        // of that, so wait a few minutes before another attempt.
+        retest = setTimeout(() => {
+          result.due = true;
+          changed();
+        }, retestMs);
+        retest.unref();
+      }
+    }
     return error;
   }
 
-  // Somebody who opens the page sees whether the saved account works. An answer is kept. Without one, such as
-  // while factorio.com limits requests, ask again after a few minutes.
+  // Somebody who opens the page sees whether the saved account works. An answer is kept.
   function testSaved(client, saved) {
     const key = same(saved);
-    const unanswered = tested?.error && !tested.refused && Date.now() - Date.parse(tested.at) > retestMs;
-    if (!key || saving() || tested?.key === key && !unanswered || testing === key) return;
+    if (!key || saving() || tested?.key === key && !tested.due || testing === key) return;
     testing = key;
     void test(client, saved).finally(() => {
       if (testing === key) testing = undefined;
@@ -219,5 +210,8 @@ export function attachStatus(controller, failures, current, account = () => unde
     }
   });
 
-  return {changed, stop};
+  return {changed, stop() {
+    stop();
+    clearTimeout(retest);
+  }};
 }

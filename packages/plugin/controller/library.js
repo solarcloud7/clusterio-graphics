@@ -50,6 +50,7 @@ export function localLibrary({config, logger, failures, onChange, retryMs = 5_00
     // It counts as an outage until the library answers again.
     failures.tell("process", "The Asset Library stopped. " + reason + (cause ? " " + cause : ""), {outage: true});
     onChange();
+    // Nothing says when it would work, and one attempt after another would keep the computer busy.
     timer = setTimeout(launch, retryMs);
     timer.unref();
   }

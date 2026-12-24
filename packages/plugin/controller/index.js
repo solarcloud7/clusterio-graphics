@@ -1,11 +1,11 @@
 import {isDeepStrictEqual} from "node:util";
-import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+import {AssetLibrary, errorCodes} from "@solarcloud7/clusterio-asset-library";
 import {controllerOf} from "@solarcloud7/factorio-asset-service/packs";
 import {ArtworkChangedEvent, LibraryCommand, isDigest} from "../index.js";
 import {attachStatus} from "./status.js";
 import {attachArtwork} from "./artwork.js";
 import {instanceChoices} from "./choices.js";
-import {announcer, defaultReadMs, reader} from "./events.js";
+import {announcer, reader} from "./events.js";
 import {exporter} from "./exports.js";
 import {describeError, explain, failureLog, isOutage, isRejection, oneLine, tidy, unprepared} from "./failures.js";
 import {itemReaders, unavailable} from "./items.js";
@@ -37,6 +37,13 @@ const tokenMs = 1_000;
 
 // The states of a synchronization that ends with artwork.
 const finished = new Set(["ready", "resolved", "incomplete"]);
+// Without a mod pack there is nothing left to do.
+const unfinished = ({spec, state, error}) => !!error || !!spec && !finished.has(state);
+
+// Whether the library says the same about a selection as before. Not all of its answers have the empty lists.
+const essence = ({generation, revision, phase, requirementsKey, missing = [], gaps = [], error, outdated = false} = {}) =>
+  [generation, revision, phase, requirementsKey, missing, gaps, error, outdated];
+const sameAnswer = (a, b) => isDeepStrictEqual(essence(a), essence(b));
 
 // Name what the library still needs.
 function absence(missing = []) {
@@ -45,7 +52,7 @@ function absence(missing = []) {
 }
 
 export default async function setupController({controller, plugin, logger: output}, {
-  token = process.env.FACTORIO_ASSET_CONTROLLER_TOKEN, retryMs = 30_000, readMs = defaultReadMs, service,
+  token = process.env.FACTORIO_ASSET_CONTROLLER_TOKEN, retryMs = 30_000, listRetryMs, pollMs, service,
 } = {}) {
   const {config, hooks} = controller, logger = tidy(output);
   const principal = () => config.get("controller.default_mod_pack_id");
@@ -54,7 +61,7 @@ export default async function setupController({controller, plugin, logger: outpu
   let coverage = "";
   // Sources absent from the current publication.
   let absent = [];
-  let current, publication, session, endpoint, timer, saving, stopped = false;
+  let current, publication, session, followed, endpoint, timer, saving, stopped = false;
   const pack = () => controller.modPacks.get(principal());
   let local;
   // The service would take such a name for an export of another controller.
@@ -93,7 +100,10 @@ export default async function setupController({controller, plugin, logger: outpu
     value => openSnapshot(value, () => {}), openPair);
   changes.add(items.clear);
   const clearArtwork = attachArtwork(controller, failures, () => stopped ? undefined : session, items, () => setup(),
-    () => { unlisted = true; });
+    () => {
+      unlisted = true;
+      retryFiles();
+    });
 
   // The library can't know why this controller withdrew its artwork, or what is wrong with a file here.
   function problem() {
@@ -113,7 +123,7 @@ export default async function setupController({controller, plugin, logger: outpu
     },
     saving: () => !!saving, inputKey,
     jobs: exports.jobs, jobOf: exports.jobOf,
-    choices: instanceChoices(config, logger), readMs,
+    choices: instanceChoices(config, logger), listRetryMs,
   });
 
   // What a page lists. Only the fact that it changed is announced, and the page then asks for its own list.
@@ -126,8 +136,8 @@ export default async function setupController({controller, plugin, logger: outpu
     listed = now;
     artwork.set({items: [turn, attempt]});
   }
-  const {changed: filesChanged, stop: stopFiles} = reader({
-    watched: artwork.watched,
+  const {changed: filesChanged, retry: retryFiles, stop: stopFiles} = reader({
+    watched: artwork.watched, retryMs: listRetryMs,
     // A failure here only counts as another list. A page that asks for it as well gets and logs the reason.
     read: async () => session ? session.listSources().then(sources => ({sources}), error => ({error: explain(error)})) : {error: setup()},
     use(found) {
@@ -138,8 +148,8 @@ export default async function setupController({controller, plugin, logger: outpu
       }
       artwork.set({items: [turn, attempt], files: [attempt, found]});
     },
-    pause: () => readMs.idle,
-    failed: error => failures.failed("files", error),
+    failed: ({error}) => !!error && !!session,
+    broke: error => failures.failed("files", error),
   });
 
   // The page saves the name of an account and then its token. The new name isn't tested with the old token in between.
@@ -186,6 +196,8 @@ export default async function setupController({controller, plugin, logger: outpu
     changed();
   }
 
+  // Wait before another attempt at unfinished work. Nothing announces that it would work now. That is also true for a
+  // mod file or a Factorio version that somebody put into a folder: it is only found when the pack needs it again.
   function schedule() {
     clearTimeout(timer);
     timer = setTimeout(() => refresh(true), retryMs);
@@ -279,7 +291,7 @@ export default async function setupController({controller, plugin, logger: outpu
     const before = await client.pointer(name);
     if (!live()) return;
     if (!spec) {
-      if (before.generation) await client.remove(name, before.generation);
+      job.result = before.generation ? await client.remove(name, before.generation) : before;
       return;
     }
     if (!before.iconLimits) {
@@ -301,6 +313,7 @@ export default async function setupController({controller, plugin, logger: outpu
       : client.select(name, {game, settings, mods}, {packId, expected: before.generation ?? null}));
     if (!live()) return;
     verify(result, job, keep ? before : undefined);
+    job.result = result;
     offer(job, result);
     // The library works on a new selection that has nothing to show before it gets these files. The old artwork
     // doesn't belong to it.
@@ -316,6 +329,7 @@ export default async function setupController({controller, plugin, logger: outpu
       result = await wait(() => client.retry(name, generation));
       if (!live()) return;
       verify(result, job, {generation, revision});
+      job.result = result;
       if (problem) offer(job, result);
     }
     if (problem && result.missing?.length) throw problem;
@@ -335,10 +349,80 @@ export default async function setupController({controller, plugin, logger: outpu
     job.error = error;
   }
 
+  // Artwork that is finished has no attempt planned, so make one and see what is wrong. It tells an outage from a
+  // refusal and keeps or withdraws the artwork accordingly.
+  function doubt() {
+    if (!stopped && !unfinished(current)) refresh(true);
+  }
+
+  // The library says something else than at the end of the last synchronization. This can be older than that end, so
+  // read it again before anything happens.
+  async function compare() {
+    const job = current, {client, name} = job;
+    if (stopped || !client) return;
+    if (job.busy) return void (job.unsure = true);
+    // After a failure the next attempt is planned already.
+    if (job.error && !job.error.local) return;
+    let status;
+    try { status = await client.forPack(name).status(); } catch {
+      if (job === current) doubt();
+      return;
+    }
+    if (job !== current || job.busy || stopped) return;
+    if (sameAnswer(status, job.result)) return;
+    if (job.spec) {
+      // Somebody else selected something for this controller. Taking that back at once would never end between two
+      // controllers with the same selection, so it waits like any other attempt.
+      try { verify(status, job, job.result); } catch (error) {
+        failures.failed("synchronization", error);
+        return announce(reject(error));
+      }
+    }
+    // Its end is announced as well.
+    if (status.phase !== "resolving") refresh(true);
+  }
+
+  // Everything the library announces. A new connection starts with every part, so nothing is missed in between.
+  function heard({parts, selections}) {
+    if (parts.includes("dashboard")) statusChanged();
+    if (parts.includes("sources")) filesChanged();
+    if (!parts.includes("selections") || selections) return;
+    // Without names, other Factorio versions can be used now. One of them can be what the pack waits for, or replace
+    // the one it was prepared with. The subscription of the selection says neither.
+    if (!current.busy && current.result?.missing?.some(({kind}) => kind === "installation")) refresh(true);
+    else void compare();
+  }
+
+  // Closing the session also ends everything that listens to it.
+  function open(url, token) {
+    const client = AssetLibrary.connectService({url, token, pollMs,
+      onError(error) {
+        // Icons that a list leaves out, or a mistake in this plugin. Everything else is a check of the selection that
+        // failed, such as after a lost connection, and says nothing about the artwork.
+        if (error?.code === "INCOMPLETE_INVENTORY" || !errorCodes.includes(error?.code)) {
+          failures.tell("inventory", "Asset Library: " + describeError(error));
+        } else doubt();
+      },
+      onRestored() {
+        if (!stopped && current.error && !current.error.local) refresh(true);
+      }});
+    client.onChange(heard);
+    followed = undefined;
+    return client;
+  }
+
+  function follow(name) {
+    if (followed?.name === name) return;
+    followed?.leave();
+    followed = {name, leave: session.forPack(name).onChange(status => {
+      // The controller's own attempts are announced too. `resolving` is only their start.
+      if (status.phase !== "resolving" && !sameAnswer(status, current.result)) void compare();
+    })};
+  }
+
   function connect(job, url, token) {
     try {
-      job.client = session ??= AssetLibrary.connectService({url, token,
-        onError: error => failures.tell("inventory", "Asset Library: " + describeError(error))});
+      job.client = session ??= open(url, token);
     } catch (error) {
       job.state = "failed";
       job.detail = setup();
@@ -384,6 +468,7 @@ export default async function setupController({controller, plugin, logger: outpu
     announce(withdrawn);
     if (!job.client) return;
     job.busy = true;
+    follow(name);
     void synchronize(job).then(() => {
       if (job === current && !stopped) failures.worked("synchronization");
     }, error => {
@@ -391,7 +476,8 @@ export default async function setupController({controller, plugin, logger: outpu
     }).finally(() => {
       job.busy = false;
       if (job !== current || stopped) return;
-      schedule();
+      if (unfinished(job)) schedule();
+      if (job.unsure) void compare();
       changed();
     });
   }

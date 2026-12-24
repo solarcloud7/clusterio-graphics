@@ -483,6 +483,7 @@ test("the controller tries again by itself after a consumer's read was refused",
     if (url.endsWith("/retry")) { asked.resolve(); await never.promise; }
     return fetch(url, options);
   });
+  void f.command({action: "rebuild", packId: 1});
   await asked.promise;
   await assert.rejects(snapshot.getIcon(item), {status: 403});
   mock.restore();

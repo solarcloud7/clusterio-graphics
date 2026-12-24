@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {once} from "node:events";
+import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {createServer} from "node:http";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {AsyncHook, ModPack, ModStore} from "@clusterio/lib";
@@ -21,9 +23,34 @@ export function recorder() {
   return {log, warnings, logger};
 }
 
-export async function artworkFixture(t, {run = assert.fail, register, modPacks = new Map(), modStore, fields: extra, readMs} = {}) {
-  const directory = await mkdtemp(join(tmpdir(), "artwork-test-"));
-  const service = await openService({directory, run});
+// Longer than any test. With this, only an event can bring a change: nothing is tried again, nobody looks at the disk,
+// and the library's client doesn't ask by itself.
+const never = 3_600_000;
+export const still = Object.freeze({timers: {retryMs: never, listRetryMs: never, pollMs: never}, library: {watchMs: never}});
+
+// The parts of factorio.com that a download needs. Every account works. `send` gives the next piece of the only file.
+export async function factorioSite(t, size) {
+  let file;
+  const server = createServer((request, response) => {
+    if (request.url.startsWith("/download/sha256sums/")) {
+      return response.end(["win_2.1.26.zip", "linux_2.1.26.tar.xz"].map(name => "0".repeat(64) + "  factorio-space-age_" + name + "\n").join(""));
+    }
+    response.writeHead(200, {"content-type": "application/octet-stream", "content-length": size});
+    // A test of the account asks for one byte only.
+    if (request.headers.range) return void response.flushHeaders();
+    file = response;
+    response.flushHeaders();
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  return {url: "http://127.0.0.1:" + server.address().port,
+    send(bytes) { file?.write(Buffer.alloc(bytes)); }};
+}
+
+export async function artworkFixture(t, {run = assert.fail, register, modPacks = new Map(), modStore, fields: extra, timers, library} = {}) {
+  const directory = await mkdtemp(join(tmpdir(), "artwork-test-")), clientRoot = join(directory, "clients");
+  await mkdir(clientRoot);
+  const service = await openService({directory, run, clientRoot, ...library});
   await register?.(service);
   const credentials = {readToken: "reader", controllerToken: "controller"};
   let http = await listen(service, credentials);
@@ -43,7 +70,7 @@ export async function artworkFixture(t, {run = assert.fail, register, modPacks =
     await rm(directory, {recursive: true, force: true, maxRetries: 4});
   });
   const {log, warnings, logger} = recorder();
-  const provider = await setupController({controller, plugin, logger}, {token: "controller", readMs});
+  const provider = await setupController({controller, plugin, logger}, {token: "controller", ...timers});
   return {control, link, status, open, denied, handlers, service, http, directory, fields, hooks, controller, provider, log, warnings,
     async restart() { http = await listen(service, {...credentials, port}); }};
 }
@@ -60,7 +87,7 @@ export function icon(seed, side = 64) {
 
 // The controller's default pack, resolved from generated icons. Each entry in items is a category's
 // types and names. A name in absent declares a picture that doesn't exist.
-export async function packFixture(t, {items, absent = [], hold = () => {}, readMs}) {
+export async function packFixture(t, {items, absent = [], hold = () => {}, ...options}) {
   const f = await scenario(t);
   const base = join(f.client, "data/base");
   const runtime = join(f.client, "doc-html/runtime-api.json");
@@ -99,10 +126,10 @@ export async function packFixture(t, {items, absent = [], hold = () => {}, readM
     },
     register: service => service.importInstallation(f.registration),
     modPacks: packs, modStore: new ModStore(f.dir, new Map([["paint_1.0.0.zip", f.paint]])),
-    fields: {"controller.default_mod_pack_id": 1}, readMs,
+    fields: {"controller.default_mod_pack_id": 1}, ...options,
   });
   const {fields, hooks, provider} = fixture;
-  return {...fixture, packs, pack: packs.get(1),
+  return {...fixture, packs, pack: packs.get(1), registration: f.registration,
     async choose(id) {
       fields["controller.default_mod_pack_id"] = id;
       await hooks.controllerConfigFieldChanged.invoke("controller.default_mod_pack_id");
