@@ -196,13 +196,17 @@ It compares, in this order:
 3. the x of the entity, so the east is in front
 4. `secondaryDrawOrder`
 
-Equal parts keep their order, so pass the layers of an entity as they came. The type of
-an entity, its size and when it was built don't matter. Use the centre of the entity,
-which is its position in the game.
+Equal parts keep their order, so pass the layers of an entity as they came. Use the
+centre of the entity, which is its position in the game. Which one was built first
+doesn't matter.
 
 A pipe is `{renderLayer: "object"}`. Rails name theirs in `pictures.render_layers` of
-the prototype. The order is for ordinary artwork, not for shadows and lights. An
-unknown render layer throws a `TypeError`.
+the prototype. `beltParts` gives none, so choose one for a belt. An unknown render
+layer throws a `TypeError`.
+
+The order was compared with pictures of the game for pipes beside machines, tanks and
+pumps. Belts, rails, and parts with a position of their own in
+`working_visualisations` weren't. It is for ordinary artwork, not for shadows and lights.
 
 In a browser without a bundler, serve `machines/`, `images/layers.js` and
 `pipes/index.js` from the same folders as in this package.
