@@ -262,6 +262,7 @@ export function sources(store, options = {}) {
         }
         const file = layout.files.find(({path}) => path === "info.json");
         accept(file, "Missing source metadata");
+        accept(file.size <= 1024 ** 2, "Oversized source metadata");
         const info = await metadata(file, batch).catch(error => { throw error instanceof SyntaxError ? new Refusal("Invalid mod metadata") : error; });
         accept(info?.name === name && info.version === version, "Mod metadata mismatch for " + name);
         const id = await batch.commit({kind: "mod", name, version, ...layout.finish()});

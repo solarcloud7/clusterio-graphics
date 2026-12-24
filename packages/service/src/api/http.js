@@ -62,6 +62,7 @@ async function route(service, request, role) {
   const method = request.method;
   const read = method === "GET", post = method === "POST";
   if (version !== "v1") fail(404, "Unknown API version");
+  request.collection = collection;
   function permit(condition) {
     if (!role.admin && !condition) fail(403, "Not authorized for this operation");
   }
@@ -139,7 +140,7 @@ export async function listen(service, options) {
   const logged = new Map();
   // A page asks for many pictures at once, so the same fault is written once a minute.
   function report(request, status, error) {
-    const [, , collection] = request.url.split(/[/?]/), text = [request.method, collection, status].join(" ") + ". " + describe(error);
+    const text = [request.method, request.collection, status].join(" ") + ". " + describe(error);
     const now = Date.now();
     for (const [key, at] of logged) if (now - at > 60_000) logged.delete(key);
     if (logged.has(text)) return;
@@ -167,8 +168,8 @@ export async function listen(service, options) {
     } catch (error) {
       request.resume();
       const {status, message} = answer(error);
-      // Nobody waits for the answer to an interrupted request, and its end is no fault.
-      if (!(error instanceof Refusal) && !request.errored) report(request, status, error);
+      // A caller who hangs up is no fault. A failed disk write also ends the request, but with its own error.
+      if (!(error instanceof Refusal) && request.errored?.code !== "ECONNRESET") report(request, status, error);
       response.writeHead(status, {"content-type": "application/json"});
       response.end(JSON.stringify({error: message}));
     }

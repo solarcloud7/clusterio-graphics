@@ -409,7 +409,7 @@ test("a passing disk fault in the library leaves the published artwork in place"
   assert.match(f.provider.status(1).detail, /couldn't do this right now/);
   faulty = false;
   await f.control.send(new LibraryCommand("rebuild", 1));
-  await t.waitFor(() => assert.notEqual(f.provider.status(1).state, "waiting"));
+  await t.waitFor(() => assert.equal(f.provider.status(1).state, "resolved"), {timeout: 5000});
   assert.equal(f.provider.catalog(1), published);
   assert.deepEqual(names(await f.list()), names(before));
 });

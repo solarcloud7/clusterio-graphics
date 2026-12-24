@@ -11,8 +11,8 @@ export function accept(value, message, status) {
   if (!value) throw new Refusal(message, status);
 }
 
-// The system can recover from these by itself.
-const passing = new Set(["EAGAIN", "EBUSY", "EIO", "EMFILE", "ENFILE", "ENOMEM", "ENOSPC", "ETIMEDOUT"]);
+// The system can recover from these by itself. EIO is not one of them, because a bad sector stays bad.
+const passing = new Set(["EAGAIN", "EBUSY", "EMFILE", "ENFILE", "ENOMEM", "ENOSPC", "ETIMEDOUT"]);
 
 export function answer(error) {
   if (error instanceof Refusal) return {status: error.status, message: error.message};
@@ -21,14 +21,16 @@ export function answer(error) {
 }
 
 // Describe a fault for the log, without tokens, addresses or folders of this computer.
-export function describe(error) {
+export function describe(error, depth = 0) {
   if (!(error instanceof Error)) return "Unknown error";
   const {code, syscall, message, cause} = error;
-  // The message of a system error repeats its path.
-  const text = syscall ? [code, syscall].join(" ") : message.split("\n")[0]
+  // The message of a system error repeats its path, and a program that can't start puts it in syscall too.
+  const text = syscall ? [code, String(syscall).split(" ")[0]].join(" ") : String(message).split("\n")[0]
+    .replace(/^(Command failed):.*/, "$1")
     .replace(/\b[a-z]+:\/\/\S+/gi, "<address>")
     .replace(/(["'`])(?:[a-z]:)?[\\/].*?\1/gi, "<path>")
-    .replace(/(?<![\w.<>])(?:[a-z]:)?[\\/]\S+/gi, "<path>").slice(0, 300);
+    // Without quotes nothing says where a path with spaces ends.
+    .replace(/(?<![\w.<>])(?:[a-z]:)?[\\/]\S.*/gi, "<path>").slice(0, 300);
   const place = /([\w.-]+\.js:\d+):\d+/.exec(error.stack?.slice(String(error.stack).indexOf("\n    at ")) ?? "")?.[1];
-  return text + (place ? " (" + place + ")" : "") + (cause instanceof Error ? ". Cause: " + describe(cause) : "");
+  return text + (place ? " (" + place + ")" : "") + (cause instanceof Error && depth < 3 ? ". Cause: " + describe(cause, depth + 1) : "");
 }

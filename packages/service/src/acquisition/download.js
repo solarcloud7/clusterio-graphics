@@ -83,7 +83,7 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
 
   function request({version, edition, username, token} = {}) {
     accept(build, reason);
-    accept(exact(version) && Object.hasOwn(products, edition), "Invalid Factorio version or edition");
+    accept(exact(version) && typeof edition === "string" && Object.hasOwn(products, edition), "Invalid Factorio version or edition");
     accept([username, token].every(value => typeof value === "string" && value && value.length <= 256),
       "A Factorio username and token are required");
     return {version, edition, username, token};

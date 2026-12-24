@@ -11,7 +11,7 @@ export function sourceFile(pack, path) {
   const root = pack.roots.get(name);
   const entry = root?.source.entries.get(root.prefix + relative);
   accept(entry, "Missing original", 404);
-  check(entry.png, "Damaged or unsupported PNG");
+  accept(entry.png, "Damaged or unsupported PNG", 404);
   return entry;
 }
 

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import {createReadStream} from "node:fs";
+import fs, {createReadStream} from "node:fs";
 import fsPromises, {readFile, rm, writeFile} from "node:fs/promises";
 import {syncBuiltinESMExports} from "node:module";
+import {connect} from "node:net";
 import {join} from "node:path";
+import {Writable} from "node:stream";
 import test from "node:test";
 import {listen, openService} from "../src/index.js";
 import {answer, describe, Refusal} from "../src/refusal.js";
@@ -25,7 +27,7 @@ async function setup(t) {
       headers: {authorization: "Bearer private-token", "content-type": Buffer.isBuffer(value) ? "application/zip" : "application/json"}});
     return [reply.status, reply.headers.get("content-type") === "application/json" ? (await reply.json()).error : undefined];
   }
-  return {...f, service, revision, lines, send};
+  return {...f, service, revision, lines, send, url: http.url};
 }
 
 test("a refused request says what is wrong with it, and is never logged as a fault", async t => {
@@ -57,9 +59,10 @@ test("a refused request says what is wrong with it, and is never logged as a fau
 
 test("an archive that can't be read is refused, whatever is broken in it", async t => {
   const f = await setup(t), whole = await archive(120), pin = bytes => ({name: "paint", version: "1.0.0", sha1: sha(bytes, "sha1")});
+  const large = await archive(120, {"info.json": Buffer.alloc(1024 ** 2 + 1, " ")});
   const damaged = Buffer.from(whole);
   damaged.fill(0xff, 60, 90);
-  for (const bytes of [Buffer.from("not a zip"), whole.subarray(0, whole.length - 40), damaged]) {
+  for (const bytes of [Buffer.from("not a zip"), whole.subarray(0, whole.length - 40), damaged, large]) {
     await assert.rejects(f.service.importMod(pin(bytes), [bytes]), error => error instanceof Refusal && error.status === 400);
   }
 });
@@ -99,7 +102,44 @@ test("an unforeseen error is a fault, and its log line hides addresses and folde
   // A status on any other error doesn't make it a refusal.
   assert.equal(answer(Object.assign(new Error("odd"), {status: 400})).status, 500);
   const cause = Object.assign(new Error("ENOENT: no such file, open '/home/me/x'"), {code: "ENOENT", syscall: "open"});
+  // A bad sector doesn't pass by itself, so one picture may not hold up the others.
+  assert.equal(answer(Object.assign(new Error("bad sector"), {code: "EIO"})).status, 500);
+  const spawned = Object.assign(new Error("spawn /home/me/factorio ENOENT"), {code: "ENOENT", syscall: "spawn /home/me/factorio"});
+  assert.match(describe(spawned), /^ENOENT spawn \(/);
+  assert.match(describe(new Error("Command failed: C:\\Program Files\\x.exe --config C:\\Users\\John Smith\\a.ini")), /^Command failed \(/);
+  assert.match(describe(new Error("No access to C:\\Users\\John Smith\\a.ini")), /^No access to <path> \(/);
+  const loop = new Error("Loop");
+  loop.cause = loop;
+  assert.match(describe(loop), /^Loop/);
   const text = describe(new Error("Failed at https://factorio.com/get?token=abc in 'C:\\Users\\me\\a b.zip' and /srv/games/x\nsecret", {cause}));
   assert.match(text, /^Failed at <address> in <path> and <path> \(faults\.test\.js:\d+\)\. Cause: ENOENT open/);
   assert(!/token|Users|srv|home|secret/.test(text), text);
+});
+
+test("a full disk during a large upload is logged, and a caller who hangs up is not", async t => {
+  const f = await setup(t), {lines, paint} = f, address = "/v1/archives/" + paint.sha1 + "?name=paint&version=1.0.0";
+  t.mock.method(fs, "createWriteStream", () => new Writable({write: (chunk, encoding, done) =>
+    done(Object.assign(new Error("ENOSPC: no space left on device, write"), {code: "ENOSPC", syscall: "write"}))}));
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  // The disk fails while most of the file is still on its way.
+  const socket = connect(new URL(f.url).port, "127.0.0.1");
+  t.after(() => socket.destroy());
+  socket.on("error", () => {});
+  const head = "PUT " + address + " HTTP/1.1\r\nhost: x\r\nauthorization: Bearer private-token\r\ncontent-type: application/zip\r\ncontent-length: 5000000\r\n\r\n";
+  socket.write(head);
+  socket.write(Buffer.alloc(200_000));
+  await t.waitFor(() => assert.match(lines.join(), /PUT archives 503\. ENOSPC write/), {timeout: 5000});
+  lines.length = 0;
+  t.mock.restoreAll();
+  syncBuiltinESMExports();
+  const quitter = connect(new URL(f.url).port, "127.0.0.1");
+  quitter.on("error", () => {});
+  quitter.write(head);
+  quitter.write(Buffer.alloc(200_000));
+  const staged = async () => (await fsPromises.readdir(join(f.options.directory, "staging"))).length;
+  await t.waitFor(async () => assert.equal(await staged(), 1), {timeout: 5000});
+  quitter.resetAndDestroy();
+  await t.waitFor(async () => assert.equal(await staged(), 0), {timeout: 5000});
+  assert.deepEqual(lines, []);
 });
