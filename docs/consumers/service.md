@@ -22,7 +22,7 @@ A pending selection without a revision cannot yet be pinned. Its error has the c
 
 The client polls status every five seconds while subscribed. Subscribers to one selection in a session share that check. It reports changes in requirements, coverage gaps, loss and repair even without a revision change. Call `status()` to get the initial report or to check immediately. Changes between two polls can go unobserved.
 
-An outage reaches `onError` once, however long it lasts and however many selections you follow. `onRestored` is called once when all of them answer again. A different kind of failure, such as a refused token, is announced on its own. A listener that is still busy does not delay the others. When it is done, it gets the latest state and skips the ones in between.
+An outage reaches `onError` once, however long it lasts and however many selections you follow. `onRestored` is called once when all of them answer again. A different kind of failure, such as a refused token, is announced on its own. A listener that is still busy does not delay the others. When it is done, it gets the latest state and skips the ones in between. If `onError` itself throws, Node prints a warning and the checks go on.
 
 A pinned original lookup uses the revision's retained manifests. Downloading an already identified prepared image needs a valid revision record and its verified prepared PNG. Both can succeed if the definition dump is unavailable. A new prototype lookup needs the effective definitions.
 

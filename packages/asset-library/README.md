@@ -59,7 +59,7 @@ Original textures keep their full frame layout. Request dimensions or PNG bytes 
 
 Each error of a connection has a stable `code`, such as `SELECTION_UNAVAILABLE` with the `phase` and `reason`. On a controller connection, `await pack.status()` says why a pack has no artwork. `onError` hears of an outage once, and `onRestored` when it is over. The [consumer guide](https://github.com/solarcloud7/clusterio-graphics/blob/main/docs/consumers/integrating.md) lists the codes and states.
 
-`AssetLibrary.connect(context)` finds the Asset Library plugin by its `assetLibrary` property, whatever the plugin is called.
+`AssetLibrary.connect(context)` finds the Asset Library plugin by its `assetLibraryProvider` property, whatever the plugin is called.
 
 Test your program with `createTestLibrary({icons})` from `@solarcloud7/clusterio-asset-library/testing`. It runs the library's own code with generated pictures, so you need no double that you write yourself. The guide has [a complete test](https://github.com/solarcloud7/clusterio-graphics/blob/main/docs/consumers/integrating.md#test-your-program).
 
