@@ -59,6 +59,7 @@
     "./offline": "./offline/index.js",
     "./belts": "./belts/index.js",
     "./pipes": "./pipes/index.js",
+    "./testing": "./testing.js",
     "./rails": "./rails/index.js",
     "./rails/elevated": "./rails/elevated.js",
     "./rails/signals": "./rails/signals.js"

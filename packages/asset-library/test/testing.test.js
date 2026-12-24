@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {AssetLibrary, createTestLibrary, pixelDigestV1} from "@solarcloud7/clusterio-asset-library";
+import {AssetLibrary, pixelDigestV1} from "@solarcloud7/clusterio-asset-library";
+import {createTestLibrary} from "@solarcloud7/clusterio-asset-library/testing";
 
 const plate = {type: "item", name: "iron-plate"};
 

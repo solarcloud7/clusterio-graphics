@@ -124,11 +124,11 @@ export async function connect({controller, plugin, plugins, logger}) {
   }
 
   // Ask the plugin each time. Its state can change while the artwork stays the same.
-  /** @returns {import("../index.js").AssetPackStatus} */
+  /** @returns {import("../index.js").PackAvailability} */
   function status(kind, id) {
     check();
     const {packId, exists, publication} = resolve(controller, kind, id, provider);
-    /** @type {(reason: string) => import("../index.js").AssetPackStatus} */
+    /** @type {(reason: string) => import("../index.js").PackAvailability} */
     const without = reason => ({packId, state: "unavailable", available: false, reason});
     if (!provider && searching) return {...without(problem ?? "The plugins of the controller are still loading."), state: "checking"};
     if (!provider) return without(problem ?? "No plugin offers the Asset Library.");

@@ -1,4 +1,4 @@
-import type {AssetContext, AssetHook, AssetPackState} from "./index.js";
+import type {AssetContext, PackState} from "./index.js";
 
 export interface TestIcon {
   type: string;
@@ -11,13 +11,14 @@ export interface TestIcon {
   color?: readonly [number, number, number, number];
 }
 
-type Hook = AssetHook & {invoke(...args: unknown[]): Promise<unknown>};
+type Hooks = NonNullable<AssetContext["controller"]["hooks"]>;
+type Hook = NonNullable<Hooks["shutdown"]> & {invoke(...args: unknown[]): Promise<unknown>};
 export interface TestLibrary {
   /** Pass this to `AssetLibrary.connect`, or merge it into the context of your own plugin. */
   context: AssetContext & {
     logger: {warn(message: string): void};
     controller: {
-      hooks: Record<keyof NonNullable<AssetContext["controller"]["hooks"]>, Hook>;
+      hooks: Record<keyof Hooks, Hook>;
       modPacks: Map<number, unknown>;
       instances: Map<number, unknown>;
     };
@@ -30,7 +31,7 @@ export interface TestLibrary {
   /** Replace all icons, as when the controller's default mod pack changed. */
   publish(icons: readonly TestIcon[]): void;
   /** Take all icons away. */
-  withdraw(options?: {state?: AssetPackState; reason?: string}): void;
+  withdraw(options?: {state?: PackState; reason?: string}): void;
   /** Let every read fail while the icons stay published, as during an outage of the service. */
   interrupt(error?: Error): void;
   restore(): void;

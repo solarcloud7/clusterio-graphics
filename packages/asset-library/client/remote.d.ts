@@ -93,8 +93,6 @@ export interface AssetLayer {
 
 export interface AssetResult {
   revision: string;
-  /** The service applied the icon size limit. */
-  capped?: boolean;
   kind: "original" | "sprite" | "icon";
   name?: string;
   type?: string;

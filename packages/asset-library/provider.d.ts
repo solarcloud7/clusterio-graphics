@@ -1,8 +1,11 @@
 import type {CatalogIndex, DefinitionIdentity, ModPin} from "./index.js";
 
+// Types marked as internal only describe the functions below. Their names can change.
+
 /** Lowercase hexadecimal SHA-256. */
 export function digest(data: string | Uint8Array): string;
 
+/** @internal */
 export interface CatalogScope {
   packId: number;
   revision: string;
@@ -15,7 +18,7 @@ export interface CatalogScope {
 /** Throws if the index is damaged or belongs to another pack or revision. */
 export function validateIndex(index: CatalogIndex, scope: CatalogScope): void;
 
-/** Verified catalog data that can cross a worker boundary. */
+/** Verified catalog data that can cross a worker boundary. @internal */
 export interface CatalogData {
   fingerprint: string;
   files: {path: string; size: number; identity: string}[];
@@ -28,15 +31,17 @@ export interface CatalogData {
 export function readPublication(directory: string, spec: CatalogScope, openReader: true): Promise<CatalogData>;
 export function readPublication(directory: string, spec: CatalogScope, openReader?: false): Promise<{fingerprint: string}>;
 
+/** @internal */
 export interface CatalogPublication {
   packId: number;
   revision: string;
   fingerprint: string;
   directory: string;
 }
+/** @internal */
 export interface EncodedIcon {width: number; height: number; png: Buffer}
 type Pixels = {width: number; height: number; data: Buffer};
-/** Answers only while its publication is current. */
+/** Answers only while its publication is current. @internal */
 export interface CatalogReader {
   readonly definitionIdentity: DefinitionIdentity | undefined;
   getExactPixels(type: string, name: string): Pixels | undefined;

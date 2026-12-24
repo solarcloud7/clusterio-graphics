@@ -78,7 +78,7 @@ export async function explainArtwork(pack) {
 | `incompatible` | Upgrade the service |
 | `unknown` | The plugin is too old to say, or its state is newer than your copy of this library. `reason` can still help |
 
-`available` tells whether icons can be read now. Artwork that was already published stays available during an outage, so `waiting` and `available` can be true together. `packStates` lists all states, and TypeScript users can import `AssetPackState`.
+`available` tells whether icons can be read now. Artwork that was already published stays available during an outage, so `waiting` and `available` can be true together. `packStates` lists all states, and TypeScript users can import `PackState`.
 
 When artwork changes or goes away, `snapshot.assertCurrent()` throws from then on and `onChange` calls your listener. In a listener, `available` is always current. `state` and `reason` describe the last check, so they can still be the earlier ones while a new version or mod pack is being checked. The call that found the failure rejects with its own error, or with `STALE` if the artwork was replaced meanwhile.
 
@@ -167,7 +167,7 @@ Use the test kit instead of a library that you write yourself. It runs the code 
 ```js
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {createTestLibrary} from "@solarcloud7/clusterio-asset-library";
+import {createTestLibrary} from "@solarcloud7/clusterio-asset-library/testing";
 import {watchCluster} from "./watch-cluster.js";
 
 test("the preview follows the artwork", async () => {

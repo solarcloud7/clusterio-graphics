@@ -165,7 +165,7 @@ export const double: AssetPack = {snapshot: async () => { throw new Error("empty
   getIcon: async () => undefined, getSignalIcon: async () => undefined, listIcons: async () => [], getInventory: async () => []};
 export const why = async (pack: AssetPack) => (await pack.status?.())?.reason;
 
-import {createTestLibrary, type TestIcon} from "@solarcloud7/clusterio-asset-library";
+import {createTestLibrary, type TestIcon} from "@solarcloud7/clusterio-asset-library/testing";
 
 export async function kit() {
   const icon: TestIcon = {type: "tool", name: "science", category: "item", color: [1, 2, 3, 255]};

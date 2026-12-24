@@ -61,7 +61,7 @@ Each error of a connection has a stable `code`, such as `SELECTION_UNAVAILABLE` 
 
 `AssetLibrary.connect(context)` finds the Asset Library plugin by its `assetLibrary` property, whatever the plugin is called.
 
-Test your program with `createTestLibrary({icons})`. It runs the library's own code with generated pictures, so you need no double that you write yourself. The guide has [a complete test](https://github.com/solarcloud7/clusterio-graphics/blob/main/docs/consumers/integrating.md#test-your-program).
+Test your program with `createTestLibrary({icons})` from `@solarcloud7/clusterio-asset-library/testing`. It runs the library's own code with generated pictures, so you need no double that you write yourself. The guide has [a complete test](https://github.com/solarcloud7/clusterio-graphics/blob/main/docs/consumers/integrating.md#test-your-program).
 
 ## Ground rail bodies
 

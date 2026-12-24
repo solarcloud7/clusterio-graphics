@@ -69,7 +69,7 @@ export function validateLibrary(key, pkg, paths, version) {
   assert.deepEqual(paths.toSorted(), files, `Unexpected contents of ${key}`);
   assert.deepEqual(pkg.exports, {".": "./index.js", "./provider": "./provider.js",
     "./offline": "./offline/index.js", "./belts": "./belts/index.js", "./pipes": "./pipes/index.js",
-    "./rails": "./rails/index.js",
+    "./testing": "./testing.js", "./rails": "./rails/index.js",
     "./rails/elevated": "./rails/elevated.js", "./rails/signals": "./rails/signals.js"});
   assert.deepEqual(pkg.dependencies, {pngjs: "7.0.0", yauzl: "3.4.0"});
   assert.deepEqual(pkg.optionalDependencies, {sharp: "0.35.6"});

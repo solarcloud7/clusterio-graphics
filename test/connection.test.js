@@ -430,7 +430,7 @@ test("an offer that arrives after the connection closed is ignored", async t => 
 });
 
 test("a plugin that keeps its own connection under the name of the offer is no offer", async t => {
-  const {open, provider, controller, warnings} = await setup(t);
+  const {provider, controller, warnings} = await setup(t);
   const {plugins, loaded} = load(controller, {bystander: async () => ({assetLibraryProvider: {principal() {}, close() {}}}),
     consumer: async () => ({assetLibraryProvider: provider}), text: async () => ({assetLibraryProvider: "soon"})});
   await loaded;

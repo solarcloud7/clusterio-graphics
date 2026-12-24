@@ -1,11 +1,16 @@
 import type {DefinitionIdentity, ModPin, ResolvedDefinitions} from "../index.js";
 
+// Types marked as internal only describe the functions below. Their names can change.
+
 /** The largest side of a capped icon, by category. */
 export const limits: Readonly<Record<string, number>>;
 
+/** @internal */
 export type Prototypes = Record<string, Record<string, number>>;
+/** @internal */
 export interface PixelBuffer {width: number; height: number; data: Buffer}
 
+/** @internal */
 export interface IconLayer {
   icon: string;
   icon_size?: number;
@@ -13,11 +18,14 @@ export interface IconLayer {
   shift?: readonly [number, number] | {x: number; y: number};
   tint?: Tint;
 }
+/** @internal */
 export interface IconSpec {
   layers: readonly IconLayer[];
   size?: number;
 }
+/** @internal */
 export type Tint = readonly number[] | {r?: number; g?: number; b?: number; a?: number};
+/** @internal */
 export interface IconLayout {
   size: number;
   layers: {icon: string; sha256?: string; native: number; side: number; left: number; top: number; tint: number[]}[];
@@ -45,16 +53,18 @@ export function categories(bytes: Buffer, game: string): {prototypes: Prototypes
 /** The version, build and edition on the first line of a Factorio log. */
 export function factorioBuild(log: string): {game: string; build: number; full: boolean} | undefined;
 
+/** @internal */
 export interface FactorioRuntime {
   build: number;
   edition: "full" | "steam" | "headless";
   checksums: Record<string, string>;
   prototypeChecksum: string;
 }
+/** @internal */
 export type RunFactorio = (binary: string, args: string[], options: {
   cwd: string; timeout: number; env?: Record<string, string>;
 }) => Promise<unknown>;
-/** Verified inputs of one Factorio run. `prepare` puts the mod files into the private folder. */
+/** Verified inputs of one Factorio run. `prepare` puts the mod files into the private folder. @internal */
 export interface RunRequest {
   inputs: {game: string; mods: readonly ModPin[]};
   manifest: readonly {name: string; enabled: boolean}[];
@@ -63,6 +73,7 @@ export interface RunRequest {
   privateHome?: boolean;
   measured?: (milliseconds: number) => void;
 }
+/** @internal */
 export interface DefinitionRequest extends RunRequest {
   inputs: Pick<DefinitionIdentity,
     "game" | "mods" | "executableSha256" | "runtimeApiSha256" | "scriptsSha256" | "settingsSha256">;

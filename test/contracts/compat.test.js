@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import {join} from "node:path";
 import test from "node:test";
-import {AssetLibrary, createTestLibrary} from "@solarcloud7/clusterio-asset-library";
+import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+import {createTestLibrary} from "@solarcloud7/clusterio-asset-library/testing";
 import {listen, openService} from "../../packages/service/src/index.js";
 import {fixtureSources} from "../fixtures/open-chat-relay.mjs";
 import {image} from "../fixtures/installation.mjs";

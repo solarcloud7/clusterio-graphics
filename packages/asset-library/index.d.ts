@@ -1,7 +1,6 @@
 /// <reference types="node" />
 import type {AssetService, ServiceOptions} from "./client/remote.js";
 export type * from "./client/remote.js";
-export {createTestLibrary, type TestIcon, type TestLibrary} from "./testing.js";
 
 export type IconSource = "enhanced";
 export type IconQuery = {name: string; source?: IconSource} & (
@@ -101,11 +100,11 @@ export const packStates: readonly [
   /** The plugin is too old to say, or its state is newer than this library. */
   "unknown",
 ];
-export type AssetPackState = (typeof packStates)[number];
+export type PackState = (typeof packStates)[number];
 
-export interface AssetPackStatus {
+export interface PackAvailability {
   packId?: number;
-  state: AssetPackState;
+  state: PackState;
   /** Whether icons can be read now. Published artwork can stay available during `waiting`. */
   available: boolean;
   reason?: string;
@@ -115,7 +114,7 @@ export interface AssetPack extends AssetReader {
   snapshot(): Promise<AssetSnapshot>;
   onChange(listener: () => void): () => void;
   /** Why this pack has artwork or not. Only packs of a controller connection have this. */
-  status?(): Promise<AssetPackStatus>;
+  status?(): Promise<PackAvailability>;
 }
 
 export interface AssetConnection {
@@ -127,11 +126,6 @@ export interface AssetConnection {
   close(): Promise<void>;
 }
 
-export interface AssetHook {
-  attach(name: string, handler: (...args: any[]) => any): unknown;
-  detach(name: string): unknown;
-}
-
 /** What Clusterio passes to a controller plugin. Only the parts that the library uses are listed. */
 export interface AssetContext {
   logger?: {warn(message: string): unknown};
@@ -140,7 +134,10 @@ export interface AssetContext {
   controller: {
     /** The connection follows these events and closes with the controller. */
     hooks?: {readonly [event in "modPacksUpdated" | "instancesUpdated" | "instanceStatusChanged"
-      | "controllerConfigFieldChanged" | "instanceConfigFieldChanged" | "shutdown"]?: AssetHook};
+      | "controllerConfigFieldChanged" | "instanceConfigFieldChanged" | "shutdown"]?: {
+      attach(name: string, handler: (...args: any[]) => any): unknown;
+      detach(name: string): unknown;
+    }};
     modPacks: {get(id: number): unknown};
     instances: {get(id: number): unknown};
     config: {get(field: string): unknown};
