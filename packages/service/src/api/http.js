@@ -119,6 +119,7 @@ async function route(service, request, role) {
     }
   } else if (collection === "revisions") {
     if (post && action === "rail-profile" && parts.length === 4) return service.railProfile(name);
+    if (read && ["belts", "pipes"].includes(action) && parts.length === 4) return service[action](name);
     if (post && action === "batch" && parts.length === 4) return service.batch(name, await body(request));
     if (read && action === "icons" && parts.length === 5) {
       return service.listIcons(name, id, {capped: url.searchParams.get("capped") === "true"});

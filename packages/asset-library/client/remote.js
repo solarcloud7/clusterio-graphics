@@ -1,3 +1,5 @@
+import {beltRuleVersion} from "../belts/index.js";
+import {pipeRuleVersion} from "../pipes/index.js";
 import {isDeepStrictEqual} from "node:util";
 import {profileGap} from "../rails/index.js";
 import {limits} from "../reader/internal.js";
@@ -69,6 +71,17 @@ function pinned(io, info, current, onError, {capped} = {}) {
     return {...profile, definitionIdentity: structuredClone(pinned)};
   }
 
+  // Attach the original sheet to each row, so that several rows of one sheet share a single download.
+  async function connected(kind, ruleVersion, attach) {
+    const {rows, gaps, ...answer} = await io.request(base + "/" + kind);
+    if (answer.revision !== revision || answer.ruleVersion !== ruleVersion) throw conflict("Unexpected " + kind + " answer");
+    const sheet = ({path, ...source}) => io.image(selection, {...source, original: path}, "original");
+    return {rows: rows.map(row => attach(row, sheet)), gaps};
+  }
+  const getBelts = () => connected("belts", beltRuleVersion, (row, sheet) => ({...row, image: sheet(row.source)}));
+  const getPipes = () => connected("pipes", pipeRuleVersion, (row, sheet) => ({...row, pictures: Object.fromEntries(
+    Object.entries(row.pictures).map(([name, layers]) => [name, layers.map(layer => ({...layer, image: sheet(layer.source)}))]))}));
+
   async function getIcon(query) {
     if (query.source !== undefined && query.source !== "enhanced") throw new TypeError("Unknown icon source");
     return (await batch([{...query, kind: "icon", capped}]))[0].image;
@@ -111,7 +124,7 @@ function pinned(io, info, current, onError, {capped} = {}) {
   }
   return Object.freeze({
     name, revision, identity: generation, packId, definitionIdentity: info.definitionIdentity,
-    batch: queries => batch(queries), railProfile, getIcon, listIcons, getInventory, isCurrent,
+    batch: queries => batch(queries), railProfile, getBelts, getPipes, getIcon, listIcons, getInventory, isCurrent,
     async assertCurrent() { if (!await isCurrent()) throw new Error("Stale asset snapshot"); },
     getSignalIcon: signal => getIcon(signalQuery(signal)),
     async getLayers(query) { return (await batch([{...query, kind: "sprite"}]))[0]; },

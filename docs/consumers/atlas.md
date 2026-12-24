@@ -41,6 +41,39 @@ The shared resolver also supports versioned mod ZIPs. The native sprite build us
 
 Omit the optional catalog binding to use the local Spidertron crop. If original texture access fails, keep serving the last accepted sheets and placement metadata together.
 
+## Belts and pipes
+
+The library names the pictures. Atlas knows where a belt is and what is next to it, so it chooses the name.
+
+```mermaid
+flowchart LR
+  G["Belt definition and original sheet"] --> L["Asset Library<br/>names each direction, curve and end"]
+  L -->|"once for each pack"| T["Table and unchanged sheet"]
+  T --> A["Atlas<br/>direction, neighbours, tick"]
+  A --> D["Any number of belts drawn from one sheet"]
+```
+
+```js
+import {beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";
+import {pipePicture} from "@solarcloud7/clusterio-asset-library/pipes";
+
+const {rows: belts, gaps} = await snapshot.getBelts();
+const belt = belts.find(({name}) => name === "turbo-transport-belt");
+const sheet = await belt.image.toPNG(); // The game's own file, nothing is cut
+const frame = beltFrame(belt, {tick, x, y});
+const {parts, unknown} = beltParts(belt, {direction: 4, shape: "straight", inputs: 0, outputs: 1, frame});
+
+const {rows: pipes} = await snapshot.getPipes();
+const [layer] = pipes[0].pictures[pipePicture({north: true, east: false, south: true, west: false})];
+```
+
+- `beltParts` returns the parts from back to front. Each has a rectangle in the sheet and an offset in tiles. An open end reaches onto the next tile.
+- Give `inputs` and `outputs` only when they are known. Otherwise the end is listed in `unknown`, and Atlas decides.
+- The rules need no network and no Node, so a page can load `belts/index.js` and `pipes/index.js` directly.
+- Without `tick`, a belt shows its first frame. Turbo belts use the other half of their frames on every second tile.
+- Belts and pipes that can't be read are listed in `gaps` with the reason, and the others still work.
+- Pipes have two more pictures with a window, `straight_vertical_window` and `straight_horizontal_window`. These tables leave them out.
+
 ## Why keep the local crop?
 
 Use `await snapshot.getIcon({type: "spider-vehicle", name: "spidertron"})` to request the marker. The catalog cannot infer which runtime pack the map represents. The programmatic builder checks the trusted association between the Atlas pack digest and the catalog’s pack ID, revision and fingerprint before and after opening a reader.

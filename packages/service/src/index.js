@@ -4,6 +4,8 @@ import {claim} from "./storage/lease.js";
 import {downloads} from "./acquisition/download.js";
 import {sources} from "./acquisition/sources.js";
 import {railMeasurements} from "./definitions/rail-ids.js";
+import {beltTables} from "./assets/belts.js";
+import {pipeTables} from "./assets/pipes.js";
 import {railProfile} from "./assets/rail-profile.js";
 import {definitions} from "./definitions/resolve.js";
 import {assets} from "./assets/library.js";
@@ -63,6 +65,8 @@ async function initialize(store, options) {
       return {installation: game?.id, mods: mods.map(({id, name, version}) => ({id, name, version})), missing};
     },
     ...assignments,
+    async belts(revision) { return beltTables(await resolver.open(revision)); },
+    async pipes(revision) { return pipeTables(await resolver.open(revision)); },
     async railProfile(revision) { return railProfile(await resolver.open(revision), measure); },
     async batch(revision, requests) {
       const originals = Array.isArray(requests) && requests.every(query => query?.kind === "original");

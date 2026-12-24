@@ -8,6 +8,8 @@ export const libraries = ["asset-library"];
 export const releaseDir = "dist/asset-library";
 const files = [
   "README.md",
+  "belts/index.d.ts",
+  "belts/index.js",
   "client/connection.js",
   "client/remote.d.ts",
   "client/remote.js",
@@ -25,6 +27,8 @@ const files = [
   "offline/sources.js",
   "offline/textures.js",
   "package.json",
+  "pipes/index.d.ts",
+  "pipes/index.js",
   "provider.js",
   "rails/elevated.d.ts",
   "rails/elevated.js",
@@ -59,7 +63,8 @@ export function validateLibrary(key, pkg, paths, version) {
   assert.deepEqual(pkg.publishConfig, {access: "public", registry: "https://registry.npmjs.org/"});
   assert.deepEqual(paths.toSorted(), files, `Unexpected contents of ${key}`);
   assert.deepEqual(pkg.exports, {".": "./index.js", "./provider": "./provider.js",
-    "./offline": "./offline/index.js", "./rails": "./rails/index.js",
+    "./offline": "./offline/index.js", "./belts": "./belts/index.js", "./pipes": "./pipes/index.js",
+    "./rails": "./rails/index.js",
     "./rails/elevated": "./rails/elevated.js", "./rails/signals": "./rails/signals.js"});
   assert.deepEqual(pkg.dependencies, {pngjs: "7.0.0", yauzl: "3.4.0"});
   assert.deepEqual(pkg.optionalDependencies, {sharp: "0.35.6"});

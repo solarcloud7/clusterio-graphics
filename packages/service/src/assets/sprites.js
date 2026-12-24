@@ -6,7 +6,7 @@ const compass = ["north", "north-northeast", "northeast", "east-northeast",
   "southwest", "west-southwest", "west", "west-northwest", "northwest", "north-northwest"];
 export const railway = [["stone_path_background", "stone_path_lower"], ["stone_path", "stone_path"],
   ["ties", "tie"], ["backplates", "screw"], ["metals", "metal"]];
-const own = (object, key) => object && Object.hasOwn(object, key) ? object[key] : undefined;
+export const own = (object, key) => object && Object.hasOwn(object, key) ? object[key] : undefined;
 
 function index(value, count, field) {
   check(Number.isSafeInteger(count) && count > 0 && Number.isSafeInteger(value) && value >= 0 && value < count,
