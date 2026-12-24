@@ -1,17 +1,20 @@
 import assert from "node:assert/strict";
 import {once} from "node:events";
-import {readFile, rm, writeFile} from "node:fs/promises";
-import {get} from "node:http";
+import fsPromises, {readFile, rm, writeFile} from "node:fs/promises";
+import {ServerResponse, get} from "node:http";
 import {connect} from "node:net";
 import {join} from "node:path";
 import test from "node:test";
 import {setImmediate as turn, setTimeout as wait} from "node:timers/promises";
 import Ajv from "ajv";
 import {serviceParts} from "@solarcloud7/clusterio-asset-library";
+import {eventStreams} from "../src/api/events.js";
+import {changes} from "../src/changes.js";
 import {listen, openService} from "../src/index.js";
 import {selections} from "../src/packs/selections.js";
 import {image, installation, sha} from "../../../test/fixtures/installation.mjs";
 import {item, scenario, settings, signal} from "../../../test/fixtures/lifecycle.mjs";
+import {replace} from "./faulty.mjs";
 
 const schema = JSON.parse(await readFile(new URL("../../../contracts/asset-service.v1.json", import.meta.url)));
 const isChange = new Ajv({strictRequired: false, allowUnionTypes: true, strictTypes: false}).addSchema(schema, "api").getSchema("api#/definitions/change");
@@ -83,6 +86,87 @@ test("a preparation is announced when it starts and when it ends", async t => {
   await turn();
   assert.equal(phases.at(-1), "available");
   leave();
+});
+
+test("a declaration is announced once, and the check that follows it isn't news", async t => {
+  const f = await scenario(t), service = await openService({...f.options, watchMs: 3_600_000});
+  t.after(() => service.close());
+  await service.importInstallation(f.registration);
+  await service.importMod(f.paint, [f.bytes]);
+  await service.select("default", f.spec);
+  const {messages, during} = heard(service);
+  // The check saves what it found, which is a second change of the selection's record.
+  await during(() => service.declare("atlas", {required: [item]}));
+  assert.equal(service.dashboard().exports.length, 0);
+  assert.equal(messages.filter(({parts}) => parts.includes("selections")).length, 1, JSON.stringify(messages));
+});
+
+test("a status that starts to fail is announced, and so is its end", async t => {
+  const f = await scenario(t), first = await openService(f.options);
+  t.after(() => first.close());
+  await first.importInstallation(f.registration);
+  await first.importMod(f.paint, [f.bytes]);
+  const {revision} = await first.select("default", f.spec);
+  await first.close();
+  // After a restart, nothing of the revision is in memory.
+  const service = await openService({...f.options, watchMs: 3_600_000});
+  t.after(() => service.close());
+  const {during} = heard(service), file = join(f.options.directory, "revisions", revision + ".json"), bytes = await readFile(file);
+  const fails = () => assert.rejects(service.status("default"), /saved result/);
+  assert.deepEqual(await during(() => service.status("default")), [[], []]);
+  await rm(file);
+  assert.deepEqual(await during(fails), [["selections"], ["default"]]);
+  assert.deepEqual(await during(fails), [[], []]);
+  await writeFile(file, bytes);
+  assert.deepEqual(await during(() => service.status("default")), [["selections"], ["default"]]);
+});
+
+test("many selections at once are announced as all of them", async () => {
+  const {announce, onChange} = changes(), heard = [];
+  onChange(change => heard.push(change));
+  for (const count of [100, 101]) {
+    for (let i = 0; i < count; i++) announce("selections", "pack" + i);
+    await turn();
+  }
+  assert.equal(heard[0].selections.length, 100);
+  assert.deepEqual(heard.slice(1), [{parts: ["selections"]}]);
+});
+
+test("the service stops after the look at the files that is running, and starts no other one", async t => {
+  const f = await scenario(t), service = await openService({...f.options, watchMs: 5});
+  t.after(() => service.close());
+  await service.importInstallation(f.registration);
+  await service.importMod(f.paint, [f.bytes]);
+  service.onChange(() => {});
+  // Each selection needs a file that the other one doesn't.
+  const object = bytes => join(f.options.directory, "objects", sha(bytes).slice(0, 2), sha(bytes));
+  const files = {first: object(image([10, 15])), second: object(image([77]))}, reached = Promise.withResolvers(), gate = Promise.withResolvers();
+  for (const [name, required] of [["first", signal], ["second", item]]) {
+    await service.select(name, f.spec);
+    await service.declare(name, {selections: [name], required: [required]});
+    await service.status(name);
+  }
+  const real = fsPromises.lstat;
+  let blocked = false, later = 0;
+  replace(t, fsPromises, "lstat", async (file, ...rest) => {
+    if (blocked && file === files.second) later++;
+    if (file === files.first) {
+      blocked = true;
+      reached.resolve();
+      await gate.promise;
+    }
+    return real(file, ...rest);
+  });
+  t.after(gate.resolve);
+  await reached.promise;
+  const closed = service.close().then(() => "closed");
+  // The look can still write, so the folder must stay locked.
+  assert.equal(await Promise.race([closed, wait(100, "waiting")]), "waiting");
+  await readFile(join(f.options.directory, "writer.lock"));
+  gate.resolve();
+  await closed;
+  assert.equal(later, 0);
+  await assert.rejects(readFile(join(f.options.directory, "writer.lock")), {code: "ENOENT"});
 });
 
 test("a file that is deleted or repaired on the disk is announced, although nobody asks again", async t => {
@@ -206,6 +290,34 @@ test("open streams end when the service stops and don't hold it up, also for a l
   assert.equal(await ended, true, "The answer has a proper end");
   assert.equal(listeners.size, 0);
   tell({parts: ["selections"]});
+});
+
+test("a request that arrives while the service stops gets no stream", async t => {
+  const {url, close, listeners} = await announcer(t), socket = connect({port: new URL(url).port, host: "127.0.0.1"});
+  t.after(() => socket.destroy());
+  let answers = "";
+  socket.setEncoding("utf8").on("data", text => { answers += text; }).on("error", () => {});
+  const request = "GET /v1/events HTTP/1.1\r\nhost: x\r\n";
+  // The answer to the first request proves that the start of the second one has arrived with it.
+  socket.write(request + "\r\n" + request);
+  await t.waitFor(() => assert.match(answers, /401/));
+  const closed = close();
+  socket.write("authorization: Bearer reader\r\n\r\n");
+  await t.waitFor(() => assert.match(answers, /503.*The Asset Library is stopping/s));
+  // As after any other answer, the connection stays open for further requests.
+  socket.end();
+  await closed;
+  assert.equal(listeners.size, 0);
+});
+
+test("the stop drops the messages that a listener hasn't taken", () => {
+  const leave = () => {}, streams = eventStreams({onChange: () => leave});
+  // Without a connection, nobody takes what is written.
+  const response = new ServerResponse({method: "GET"});
+  streams.start(response, {});
+  assert(response.writableLength > 0);
+  streams.close();
+  assert.equal(response.destroyed, true);
 });
 
 test("a listener that doesn't read is cut off before its messages fill the memory", async t => {

@@ -565,6 +565,43 @@ test("a busy system never counts as missing artwork in the status", async t => {
   assert.deepEqual((await api.status(selection)).gaps, []);
 });
 
+test("the dashboard hears of a new check, a confirmed build, and trouble with a file and its end", async t => {
+  const f = await mounted(t), started = Promise.withResolvers(), release = Promise.withResolvers();
+  const api = await openService({...f.options, ...quick, log: () => {}, async run(...args) {
+    started.resolve();
+    await release.promise;
+    return f.options.run(...args);
+  }});
+  t.after(() => api.close());
+  const client = () => api.dashboard().clients[0], turn = () => new Promise(done => { setImmediate(done); });
+  // What a page shows that reads the dashboard at every announcement, and only then.
+  let shown = client();
+  t.after(api.onChange(({parts}) => { if (parts.includes("dashboard")) shown = client(); }));
+  const {verifiedAt} = shown;
+  const pending = api.select(selection, spec);
+  await started.promise;
+  await turn();
+  assert.notEqual(client().verifiedAt, verifiedAt);
+  assert.equal(shown.verifiedAt, client().verifiedAt);
+  // Another selection takes its place, so the end of this one changes only the client.
+  await api.select(selection, {...spec, mods: [base, {name: "missing", version: "1.0.0", sha1: "a".repeat(40)}]});
+  await turn();
+  assert.equal(shown.build, "unknown");
+  release.resolve();
+  await assert.rejects(pending, {status: 409});
+  await turn();
+  assert.deepEqual([shown.build, shown.edition], [88022, "full"]);
+  const [file] = (await api.listArtwork(shown.manifest)).files, read = () => api.sourceOriginal(shown.manifest, file.path, file.sha256, file.size);
+  const restore = interrupt(t, f.file, "EIO");
+  await assert.rejects(read(), {code: "EIO"});
+  await turn();
+  assert.match(shown.reason, /can't be read/);
+  restore();
+  await read();
+  await turn();
+  assert.equal(shown.reason, null);
+});
+
 test("a client that breaks and is repaired is announced, and an unchanged one never", async t => {
   const f = await mounted(t), api = await openService({...f.options, ...quick, log: () => {}});
   t.after(() => api.close());
