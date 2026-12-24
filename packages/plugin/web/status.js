@@ -1,9 +1,8 @@
 import {ControllerConfigSetFieldRequest, ControllerConfigSetPropRequest, FactorioVersionsRequest} from "@clusterio/lib";
-import {AccountCheckRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, LibraryStatusRequest} from "../index.js";
+import {AccountCheckRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest} from "../index.js";
 
 export function libraryStatusClient(control) {
   return Object.freeze({
-    getStatus() { return control.send(new LibraryStatusRequest({})); },
     downloadClient(version, packId) { return control.send(new ClientDownloadRequest({version, ...(packId !== undefined && {packId})})); },
     exportArtwork({version, packId}) { return control.send(new ExportRequest({version, packId})); },
     // Only decides what is exported for this instance. The game server keeps its own settings.

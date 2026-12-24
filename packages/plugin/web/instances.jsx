@@ -27,7 +27,6 @@ function Row({row, status, options, packs, access, client, onView, onChoose}) {
     setError();
     try { setError((await send())?.error); } catch (failure) { setError(failure.message); }
     setBusy(false);
-    access.refresh();
   }
   useEffect(() => setError(undefined), [version, packId]);
   const choose = change => act(() => onChoose(row, {version, packId, ...change}));

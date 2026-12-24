@@ -1,0 +1,356 @@
+import assert from "node:assert/strict";
+import {hash} from "node:crypto";
+import {setImmediate as turn} from "node:timers/promises";
+import test from "node:test";
+import {archive, mod} from "../../../test/fixtures/installation.mjs";
+import {announcer} from "../controller/events.js";
+import {attachStatus} from "../controller/status.js";
+import {failureLog} from "../controller/failures.js";
+import {AccountCheckRequest, ArtworkChangedEvent, ArtworkRequest, ClientDownloadRequest, ExportRequest, LibraryCommand, LibraryStatusEvent} from "../index.js";
+import {subscriber} from "../web/changes.js";
+import {artworkFixture, packFixture, recorder} from "./artwork-fixture.mjs";
+import {cluster} from "./cluster.mjs";
+import {pack, status} from "./status-replies.mjs";
+import {statusFixtures} from "./status-fixtures.mjs";
+
+const answer = statusFixtures.ready;
+const fetching = change => ({blocked: null, current: {...statusFixtures.downloading.downloads.current, ...change}});
+
+// The subscriptions of one open page. `events` holds the parts that each event named.
+function watch({control}, Event = LibraryStatusEvent) {
+  const rows = subscriber(control, Event), events = [];
+  const leave = rows.subscribe(event => event && events.push(event.updates.map(({id}) => id).sort()));
+  const value = id => rows.getSnapshot()[0].get(id)?.value, stamp = id => rows.getSnapshot()[0].get(id)?.updatedAtMs;
+  return {rows, events, leave, value, stamp, all: () => Object.fromEntries([...rows.getSnapshot()[0]].map(([id, {value}]) => [id, value]))};
+}
+
+// The real status with a library that answers what the test says. `reads` counts how often it was asked.
+function scripted(t, {reply = answer, account} = {}) {
+  const f = cluster(), client = {
+    async dashboard() {
+      s.reads++;
+      return structuredClone(await (typeof s.reply === "function" ? s.reply() : s.reply));
+    },
+    async downloadClient({version}) { s.reply = status({downloads: fetching({version})}); },
+    checkAccount: () => s.checking,
+  };
+  const s = {...f, reads: 0, reply, checking: {ok: true}, account, choices: []};
+  const {changed, stop} = attachStatus(f.controller, failureLog(recorder().logger), () => ({client}), () => s.account,
+    {choices: () => s.choices, target: async () => ({version: "2.1.25"})});
+  return Object.assign(s, {changed, stop});
+}
+// With this the controller's own look at the library can't be what a test sees.
+const never = {busy: 3_600_000, idle: 3_600_000};
+// A busy computer can take much longer than usual.
+const until = (t, check) => t.waitFor(check, {timeout: 10_000});
+const settle = async () => { for (let i = 0; i < 5; i++) await turn(); };
+
+test("a page gets the whole status once and then only the parts that changed", async t => {
+  const s = scripted(t), page = watch(s.open());
+  await settle();
+  assert.deepEqual(page.events.splice(0), [["choices", "clients", "downloads", "exports", "library", "missingClients", "selected"]]);
+  assert.deepEqual([page.value("library"), page.value("clients")], [{ok: true}, answer.clients]);
+  s.choices = [{instanceId: 7, packId: 3, version: "2.1.25"}];
+  s.changed();
+  await settle();
+  assert.deepEqual([page.events.splice(0), page.value("choices")], [[["choices"]], s.choices]);
+  s.changed();
+  await settle();
+  assert.deepEqual(page.events, [], "Nothing changed, so nothing is sent");
+  // A failure says why and leaves the last answer in place.
+  s.reply = () => Promise.reject(Object.assign(new Error("private"), {status: 500}));
+  s.changed();
+  await settle();
+  assert.deepEqual(page.events, [["library"]]);
+  assert.deepEqual([page.value("library").ok, page.value("clients")], [false, answer.clients]);
+});
+
+test("two changes during one read give one event, and the last state wins", async t => {
+  const s = scripted(t), held = [], page = watch(s.open());
+  await settle();
+  page.events.length = 0;
+  const states = ["resolving", "failed", "incomplete"], library = {state: undefined};
+  // Each read sees the state from when it started, however late its answer arrives.
+  s.reply = () => {
+    const seen = status({selected: pack({packId: 12, state: library.state})});
+    return new Promise(resolve => held.push(() => resolve({...seen, missingClients: [{...statusFixtures.waiting.missingClients[0], reason: library.state}]})));
+  };
+  const before = s.reads;
+  for (const state of states) {
+    library.state = state;
+    s.changed();
+    await settle();
+  }
+  assert.equal(held.length, 1);
+  held.shift()();
+  await settle();
+  assert.deepEqual(page.events, [], "The first answer is older than the last change");
+  held.shift()();
+  await settle();
+  assert.deepEqual([s.reads - before, held.length, page.events.length], [2, 0, 1]);
+  assert.equal(page.value("missingClients")[0].reason, "incomplete");
+});
+
+test("a page that opens during a read hears at once what is known, and then the newer state", async t => {
+  const s = scripted(t), first = watch(s.open());
+  await settle();
+  const held = Promise.withResolvers();
+  s.reply = () => held.promise;
+  s.changed();
+  const late = watch(s.open());
+  await settle();
+  assert.deepEqual(late.all(), first.all());
+  assert.ok(late.value("selected") === null && late.rows.synced);
+  held.resolve(status({missingClients: statusFixtures.waiting.missingClients}));
+  await settle();
+  assert.deepEqual(late.value("missingClients"), statusFixtures.waiting.missingClients);
+  assert.deepEqual(late.all(), first.all());
+});
+
+test("a change right after a page subscribed isn't undone by the answer to its subscription", async t => {
+  // Even two changes in the same millisecond are both seen.
+  t.mock.timers.enable({apis: ["Date"], now: 1_000_000});
+  const {open, controller} = cluster(), events = announcer(controller, LibraryStatusEvent, () => {});
+  events.set({choices: [], exports: []});
+  const page = watch(open()), choices = [{instanceId: 7, packId: 3, version: "2.1.25"}];
+  events.set({choices});
+  await settle();
+  assert.deepEqual(page.all(), {choices, exports: []});
+  events.set({choices: []});
+  await settle();
+  assert.deepEqual(page.all(), {choices: [], exports: []});
+});
+
+test("progress is told at most once a second, and a new phase at once", async t => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: 1_000_000});
+  const s = scripted(t, {reply: status({downloads: fetching({received: 1})})}), page = watch(s.open());
+  await settle();
+  page.events.length = 0;
+  for (let received = 2; received <= 20; received++) {
+    s.reply = status({downloads: fetching({received})});
+    s.changed();
+    await settle();
+    t.mock.timers.tick(100);
+  }
+  assert.equal(page.events.length, 1);
+  s.reply = status({downloads: fetching({received: 21, phase: "checking"})});
+  s.changed();
+  await settle();
+  assert.deepEqual([page.events.length, page.value("downloads").current.phase], [2, "checking"]);
+  // What was held back arrives with the next look, although nothing else happens.
+  s.reply = status({downloads: fetching({received: 22, phase: "checking"})});
+  s.changed();
+  await settle();
+  assert.equal(page.value("downloads").current.received, 21);
+  t.mock.timers.tick(2_000);
+  await settle();
+  assert.equal(page.value("downloads").current.received, 22);
+});
+
+test("a download and an account test are told when they start and end", async t => {
+  const held = Promise.withResolvers(), s = scripted(t, {reply: status({downloads: {blocked: null, current: null}}), account: {username: "engineer", token: "private-token"}});
+  s.checking = held.promise;
+  const tab = s.open(), page = watch(tab), account = () => {
+    const {accountChecking, accountTestedAt, accountError} = page.value("downloads");
+    return [accountChecking, !!accountTestedAt, accountError];
+  };
+  await settle();
+  assert.deepEqual(account(), [true, false, null]);
+  held.resolve({ok: false, reason: "Invalid username or token.", refused: true});
+  await settle();
+  assert.deepEqual(account(), [false, true, "Invalid username or token."]);
+  s.checking = {ok: true};
+  assert.deepEqual(await tab.control.send(new AccountCheckRequest({})), {});
+  await settle();
+  assert.deepEqual(account(), [false, true, null]);
+  assert.deepEqual(await tab.control.send(new ClientDownloadRequest({version: "2.0.76"})), {});
+  await settle();
+  assert.equal(page.value("downloads").current.version, "2.0.76");
+});
+
+test("the library is looked at once for all pages, and not at all while nobody watches", async t => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: 1_000_000});
+  const s = scripted(t);
+  // Time passes in small steps, so every timer that is set meanwhile runs as well.
+  const pass = async ms => {
+    const before = s.reads;
+    for (let i = 0; i < ms; i += 1_000) {
+      t.mock.timers.tick(1_000);
+      await settle();
+    }
+    return s.reads - before;
+  };
+  s.changed();
+  assert.equal(await pass(60_000), 0);
+  const tabs = [s.open(), s.open(), s.open()], pages = tabs.map(tab => watch(tab));
+  await settle();
+  assert.equal(await pass(60_000), 6);
+  s.reply = status({downloads: fetching({received: 5})});
+  assert.ok(await pass(60_000) >= 25, "Work in progress is looked at more often");
+  s.reply = answer;
+  await pass(10_000);
+  // One is left for another page of Clusterio, one tab is closed, and the last one keeps the timer alive.
+  pages[0].leave();
+  tabs[1].close();
+  assert.equal(await pass(60_000), 6);
+  tabs[2].close();
+  await pass(10_000);
+  assert.equal(await pass(600_000), 0);
+  // What was known then is out of date by now.
+  s.reply = () => new Promise(() => {});
+  const next = watch(s.open());
+  await settle();
+  assert.deepEqual([next.rows.synced, next.all()], [true, {}]);
+});
+
+test("a controller that stops says nothing more, and its timer is gone", async t => {
+  t.mock.timers.enable({apis: ["setTimeout", "Date"], now: 1_000_000});
+  const s = scripted(t), page = watch(s.open()), held = Promise.withResolvers();
+  await settle();
+  page.events.length = 0;
+  s.reply = () => held.promise;
+  s.changed();
+  await settle();
+  s.stop();
+  held.resolve(status());
+  await settle();
+  const {reads} = s;
+  t.mock.timers.tick(60_000);
+  s.changed();
+  await settle();
+  assert.deepEqual([page.events, s.reads], [[], reads]);
+});
+
+test("a page that lost its connection catches up, and a resumed one asks only for what it missed", async t => {
+  const s = scripted(t), tab = s.open(), page = watch(tab);
+  await settle();
+  const {connector} = tab.control;
+  connector.emit("close");
+  s.controller.subscriptions.unsubscribeLink(tab.link);
+  assert.equal(page.rows.synced, false);
+  s.choices = [{instanceId: 7, packId: 3, version: "2.1.25"}];
+  s.changed();
+  await settle();
+  assert.deepEqual(page.value("choices"), []);
+  connector.emit("connect");
+  await settle();
+  assert.deepEqual([page.rows.synced, page.value("choices")], [true, s.choices]);
+  // Somebody who comes back to the page has everything but the last change.
+  page.leave();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await settle();
+  const other = watch(s.open());
+  s.choices = [];
+  s.changed();
+  await settle();
+  page.events.length = 0;
+  page.rows.subscribe(event => event && page.events.push(event.updates.map(({id}) => id)));
+  await settle();
+  assert.deepEqual([page.events[0], page.all()], [["choices"], other.all()]);
+});
+
+test("a new account is tested once its token is saved, never with the old token", async t => {
+  const f = await artworkFixture(t, {fields: {"controller.factorio_username": "old", "controller.factorio_token": "old-token"}, readMs: never});
+  const checks = [], {fetch} = globalThis;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.endsWith("/account")) {
+      const {username, token} = JSON.parse(options.body);
+      checks.push(username + " " + token);
+      return Response.json({ok: true});
+    }
+    const reply = await fetch(url, options);
+    return url.endsWith("/dashboard") ? Response.json({...await reply.json(), downloads: {blocked: null, account: false, current: null}}) : reply;
+  });
+  f.controller.factorioVersions = {get: async () => [{version: "2.1.25", stable: true}]};
+  const page = watch(f), set = async (field, value) => {
+    f.fields[field] = value;
+    await f.hooks.controllerConfigFieldChanged.invoke(field);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  };
+  await until(t, () => assert.ok(page.value("downloads")?.accountTestedAt));
+  await set("controller.factorio_username", "new");
+  await set("controller.factorio_token", "new-token");
+  await until(t, () => assert.deepEqual([page.value("downloads").username, !!page.value("downloads").accountTestedAt], ["new", true]));
+  assert.deepEqual(checks, ["old old-token", "new new-token"]);
+});
+
+const items = {item: {item: ["iron-plate"]}, fluid: {fluid: ["water"]}, recipe: {recipe: ["iron-plate"]}};
+
+test("somebody who may only browse hears about items and files, and nothing is refused", async t => {
+  const f = await packFixture(t, {items, readMs: {busy: 100, idle: 100}});
+  await f.available();
+  const tab = f.open({permissions: ["asset_library.browse"]});
+  const page = watch(tab, ArtworkChangedEvent), hidden = watch(tab, LibraryStatusEvent);
+  await until(t, () => assert.ok(page.stamp("items") && page.stamp("files")));
+  tab.control.connector.emit("connect");
+  await settle();
+  await until(t, () => assert.ok(page.stamp("items") && page.stamp("files")));
+  let stamp = page.stamp("items");
+  await f.change(1);
+  await until(t, () => assert.ok(page.stamp("items") > stamp));
+  await f.available();
+  stamp = page.stamp("files");
+  const bytes = await archive(3, {"graphics/new.png": "bad"}, {...mod, version: "3.0.0"}, mod.name + "_3.0.0");
+  await f.service.importMod({...mod, version: "3.0.0", sha1: hash("sha1", bytes)}, [bytes]);
+  await until(t, () => assert.ok(page.stamp("files") > stamp));
+  assert.deepEqual([hidden.events, hidden.all(), f.denied], [[], {}, []]);
+  // Only the fact that something changed is sent.
+  assert.deepEqual(Object.keys(page.rows.values.get("items")).sort(), ["id", "isDeleted", "updatedAtMs"]);
+  assert.ok(f.log.every(([, text]) => !text.includes("denied")));
+});
+
+test("an instance's choice, an export and a change of its pack are announced without the library", async t => {
+  const f = await packFixture(t, {items, readMs: never}), pair = {packId: 2, version: "2.1.25"};
+  await f.available();
+  const page = watch(f);
+  await until(t, () => assert.ok(page.value("choices")));
+  f.fields["asset_library.instance_artwork"] = {7: pair};
+  await f.hooks.controllerConfigFieldChanged.invoke("asset_library.instance_artwork");
+  await until(t, () => assert.deepEqual(page.value("choices"), [{instanceId: 7, ...pair}]));
+  const state = () => page.value("exports").find(({packId}) => packId === 2)?.state;
+  assert.deepEqual(await f.control.send(new ExportRequest(pair)), {});
+  await until(t, () => assert.equal(state(), "ready"));
+  f.packs.get(2).settings.startup.set("option", {value: 1});
+  await f.hooks.modPacksUpdated.invoke([f.packs.get(2)]);
+  await until(t, () => assert.equal(state(), "changed"));
+});
+
+test("the items are announced for each publication and problem, and not for a repeated synchronization", async t => {
+  const f = await packFixture(t, {items});
+  await f.available();
+  const page = watch(f, ArtworkChangedEvent);
+  await until(t, () => assert.ok(page.stamp("files")));
+  const next = async act => {
+    const stamp = page.stamp("items");
+    await act();
+    await until(t, () => assert.ok(page.stamp("items") > stamp));
+  };
+  await new Promise(resolve => setTimeout(resolve, 200));
+  await next(() => f.choose(null));
+  await next(() => f.choose(1));
+  await f.available();
+  await until(t, () => assert.equal(f.provider.status(1).state, "resolved"));
+  await settle();
+  const stamp = page.stamp("items");
+  await f.control.send(new LibraryCommand("rebuild", 1));
+  await until(t, () => assert.equal(f.provider.status(1).state, "resolved"));
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(page.stamp("items"), stamp);
+});
+
+test("a list that failed is announced again as soon as the library answers", async t => {
+  const f = await packFixture(t, {items, readMs: {busy: 100, idle: 100}});
+  await f.available();
+  const page = watch(f, ArtworkChangedEvent);
+  await until(t, () => assert.ok(page.stamp("files")));
+  // Only the list of items fails, so nothing else tells the controller about it.
+  const {fetch} = globalThis;
+  const {mock} = t.mock.method(globalThis, "fetch", async (url, options) => url.includes("/snapshot") || url.includes("/revisions/")
+    ? Response.json({error: "Busy"}, {status: 503}) : fetch(url, options));
+  const before = page.stamp("items");
+  const list = () => f.control.send(new ArtworkRequest({action: "items", search: "", offset: 0, limit: 10}));
+  assert.ok((await list()).error);
+  mock.restore();
+  await until(t, () => assert.ok(page.stamp("items") > before));
+  assert.equal((await list()).total, 3);
+});
