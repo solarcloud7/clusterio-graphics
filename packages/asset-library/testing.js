@@ -93,7 +93,7 @@ export function createTestLibrary({icons = [], packId = 1} = {}) {
     },
     openSnapshot,
   };
-  const plugin = {...library, assetLibrary: library};
+  const plugin = {...library, assetLibraryProvider: library};
 
   const hooks = {modPacksUpdated: hook(), instancesUpdated: hook(), instanceStatusChanged: hook(),
     controllerConfigFieldChanged: hook(), instanceConfigFieldChanged: hook(), shutdown: hook()};

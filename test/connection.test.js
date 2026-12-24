@@ -341,7 +341,12 @@ function load(controller, entrypoints) {
   controller.pluginInfos = [...settled.keys()].map(name => ({name, controllerEntrypoint: "controller.js"}));
   controller.loadedPlugins = new Set();
   const asked = [];
-  const plugins = {checkEnabled: name => settled.has(name), waitFor(name) { asked.push(name); return settled.get(name).promise; }};
+  // The real loader stops waiting after 30 seconds unless it is told otherwise.
+  const plugins = {checkEnabled: name => settled.has(name), waitFor(name, timeoutMs = 30_000) {
+    asked.push(name);
+    const late = new Promise(resolve => { setTimeout(resolve, timeoutMs).unref(); });
+    return Promise.race([settled.get(name).promise, late]);
+  }};
   const loaded = Promise.all(controller.pluginInfos.map(async ({name}) => settled.get(name).resolve(await entrypoints[name](plugins))))
     .then(() => { controller.loadedPlugins = new Set(controller.pluginInfos); });
   return {plugins, asked, loaded};
@@ -361,7 +366,7 @@ test("a plugin with any name is found by its offer, and no two consumers wait fo
   // Both consumers finish loading while the library still starts.
   await Promise.all(["first", "second"].map(plugins.waitFor));
   assert.deepEqual(await Promise.all(packs.map(async pack => (await pack.status()).available)), [false, false]);
-  slow.resolve({assetLibrary: provider});
+  slow.resolve({assetLibraryProvider: provider});
   await loaded;
   await t.waitFor(() => assert.equal(changed.mock.callCount(), 2));
   for (const pack of packs) assert.equal((await pack.getIcon(planet)).width, 128);
@@ -372,7 +377,7 @@ test("a plugin with any name is found by its offer, and no two consumers wait fo
 
 test("a plugin with a known name can offer the library too, and then no other plugin is asked", async t => {
   const {open, provider, controller} = await setup(t);
-  const {plugins, asked, loaded} = load(controller, {asset_library: async () => ({assetLibrary: provider}), other: async () => ({})});
+  const {plugins, asked, loaded} = load(controller, {asset_library: async () => ({assetLibraryProvider: provider}), other: async () => ({})});
   await loaded;
   assert.equal((await (await open(plugins)).principal().getIcon(planet)).width, 128);
   assert.deepEqual(asked, ["asset_library"]);
@@ -383,10 +388,10 @@ test("the log and the status name the plugin that can't be used and what it lack
   for (const [entrypoints, reason, logged = ""] of [
     [{graphics: async () => ({catalog() {}})}, "The plugin graphics lacks onCatalogChanged and openSnapshot."],
     [{asset_library: async () => undefined}, "The plugin asset_library did not load."],
-    [{artwork: async () => ({assetLibrary: {...provider, openReader: undefined}}), other: async () => ({})}, "The plugin artwork lacks openSnapshot."],
-    [{artwork: async () => ({assetLibrary: {...provider, onCatalogChanged() {}}})},
+    [{artwork: async () => ({assetLibraryProvider: {...provider, openReader: undefined}}), other: async () => ({})}, "The plugin artwork lacks openSnapshot."],
+    [{artwork: async () => ({assetLibraryProvider: {...provider, onCatalogChanged() {}}})},
       "The plugin artwork gave no way to unsubscribe from onCatalogChanged."],
-    [{artwork: async () => ({get assetLibrary() { throw Error("Synthetic offer"); }})}, "The plugin artwork failed.", " Error: Synthetic offer"],
+    [{artwork: async () => ({get assetLibraryProvider() { throw Error("Synthetic offer"); }})}, "The plugin artwork failed.", " Error: Synthetic offer"],
   ]) {
     warnings.length = 0;
     const {plugins, loaded} = load(controller, entrypoints);
@@ -408,7 +413,7 @@ test("a late offer whose catalog fails is logged and does not end the process", 
   const late = Promise.withResolvers();
   const {plugins, loaded} = load(controller, {artwork: () => late.promise});
   (await open(plugins)).principal().onChange(() => {});
-  late.resolve({assetLibrary: {...provider, catalog() { throw Error("Synthetic catalog"); }}});
+  late.resolve({assetLibraryProvider: {...provider, catalog() { throw Error("Synthetic catalog"); }}});
   await loaded;
   await t.waitFor(() => assert.deepEqual(warnings, ["Asset Library: Error: Synthetic catalog"]));
 });
@@ -418,14 +423,67 @@ test("an offer that arrives after the connection closed is ignored", async t => 
   const late = Promise.withResolvers(), subscribe = t.mock.method(provider, "onCatalogChanged");
   const {plugins, loaded} = load(controller, {artwork: () => late.promise});
   await (await open(plugins)).close();
-  late.resolve({assetLibrary: provider});
+  late.resolve({assetLibraryProvider: provider});
   await loaded;
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(subscribe.mock.callCount(), 0);
 });
 
+test("a plugin that keeps its own connection under the name of the offer is no offer", async t => {
+  const {open, provider, controller, warnings} = await setup(t);
+  const {plugins, loaded} = load(controller, {bystander: async () => ({assetLibraryProvider: {principal() {}, close() {}}}),
+    consumer: async () => ({assetLibraryProvider: provider}), text: async () => ({assetLibraryProvider: "soon"})});
+  await loaded;
+  const connection = await AssetLibrary.connect({controller, plugins, plugin: {name: "consumer"}, logger: {warn: message => warnings.push(message)}});
+  assert.equal((await connection.principal().status()).available, false);
+  assert.deepEqual(warnings, []);
+  await connection.close();
+});
+
+test("with two offers the log says which one is used", async t => {
+  const {open, provider, controller, warnings} = await setup(t);
+  const second = {...provider, onCatalogChanged: t.mock.fn(() => () => {})};
+  const {plugins, loaded} = load(controller, {artwork: async () => ({assetLibraryProvider: provider}),
+    copy: async () => ({assetLibraryProvider: second}), broken: async () => ({assetLibraryProvider: {catalog() {}}})});
+  await loaded;
+  assert.equal((await (await open(plugins)).principal().getIcon(planet)).width, 128);
+  assert.deepEqual(warnings, ["Asset Library: Two plugins offer the Asset Library. Using artwork and not copy."]);
+  assert.equal(second.onCatalogChanged.mock.callCount(), 0);
+});
+
+test("while plugins load, the status says that the search goes on", async t => {
+  const {open, controller} = await setup(t);
+  const other = Promise.withResolvers();
+  const {plugins, loaded} = load(controller, {other: () => other.promise});
+  const pack = (await open(plugins)).principal();
+  assert.deepEqual(await pack.status(), {packId: 1, state: "checking", available: false, reason: "The plugins of the controller are still loading."});
+  other.resolve({});
+  await loaded;
+  await t.waitFor(async () => assert.deepEqual(await pack.status(),
+    {packId: 1, state: "unavailable", available: false, reason: "No plugin offers the Asset Library."}));
+});
+
+test("a library that takes longer than half a minute to load holds nobody up and is still found", async t => {
+  const {open, provider, controller, warnings} = await setup(t);
+  const slow = Promise.withResolvers(), changed = t.mock.fn();
+  const {plugins, asked} = load(controller, {asset_library: () => slow.promise});
+  t.mock.timers.enable({apis: ["setTimeout"]});
+  const opening = open(plugins);
+  t.mock.timers.tick(30_000);
+  const pack = (await opening).principal();
+  pack.onChange(changed);
+  const reason = "The plugin asset_library is still loading. Its artwork appears when it is ready.";
+  assert.deepEqual(await pack.status(), {packId: 1, state: "checking", available: false, reason});
+  assert.deepEqual(warnings, ["Asset Library: Catalog provider unavailable. " + reason]);
+  t.mock.timers.reset();
+  slow.resolve({assetLibraryProvider: provider});
+  await t.waitFor(() => assert.equal(changed.mock.callCount(), 1));
+  assert.equal((await pack.getIcon(planet)).width, 128);
+  assert.deepEqual(asked, ["asset_library"]);
+});
+
 test("without an offer the plugin is found by its name, or by its earlier one", async t => {
-  const {open, provider} = await setup(t);
+  const {open, provider, warnings} = await setup(t);
   for (const [enabled, expected] of [[["asset_library"], "asset_library"], [["graphics"], "graphics"], [["graphics", "asset_library"], "asset_library"]]) {
     const asked = [];
     const connection = await open({checkEnabled: name => enabled.includes(name), waitFor: async name => { asked.push(name); return provider; }});
@@ -433,4 +491,9 @@ test("without an offer the plugin is found by its name, or by its earlier one", 
     assert.deepEqual(asked, [expected]);
     await connection.close();
   }
+  // Only one name is ever waited for. A second one would double the wait and the warnings.
+  const waitFor = t.mock.fn(async () => undefined);
+  await open({checkEnabled: () => true, waitFor});
+  assert.equal(waitFor.mock.callCount(), 1);
+  assert.deepEqual(warnings, ["Asset Library: Catalog provider unavailable. The plugin asset_library did not load."]);
 });

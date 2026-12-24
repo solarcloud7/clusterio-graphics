@@ -24,7 +24,7 @@ export interface TestLibrary {
     plugins: {checkEnabled(name: string): boolean; waitFor(name: string): Promise<unknown>};
   };
   /** What the Asset Library plugin returns. Use it if your tests have their own list of plugins. */
-  plugin: {assetLibrary: object};
+  plugin: {assetLibraryProvider: object};
   /** What reached the log. */
   warnings: string[];
   /** Replace all icons, as when the controller's default mod pack changed. */

@@ -11,17 +11,31 @@ export const packStates = Object.freeze([
 
 // These two work without an offer. The plugin was called "graphics" before.
 const names = ["asset_library", "graphics"];
+const reads = ["openSnapshot", "openReader"], methods = ["catalog", "onCatalogChanged", ...reads];
+const has = (library, key) => typeof library?.[key] === "function";
 
-// Follow a plugin that offers the library as `assetLibrary`. One with a known name can be the library itself.
-function follow(name, api, refresh) {
-  const library = api?.assetLibrary ?? (names.includes(name) ? api : undefined);
-  if (!library) return names.includes(name) ? {problem: "did not load"} : {};
-  const missing = ["catalog", "onCatalogChanged"].filter(key => typeof library[key] !== "function");
-  if (typeof library.openSnapshot !== "function" && typeof library.openReader !== "function") missing.push("openSnapshot");
-  if (missing.length) return {problem: "lacks " + missing.join(" and ")};
-  const unsubscribe = library.onCatalogChanged(refresh);
-  if (typeof unsubscribe !== "function") return {problem: "gave no way to unsubscribe from onCatalogChanged"};
-  return {library, unsubscribe};
+// Hold up the start of the consumer only this long. A library that takes longer to load arrives as a change.
+const startMs = 30_000, loadMs = 10 * 60_000;
+
+// A plugin offers the library as `assetLibraryProvider`. One with a known name can be the library itself.
+function offered(name, api) {
+  const offer = api?.assetLibraryProvider;
+  if (methods.some(key => has(offer, key))) return offer;
+  if (names.includes(name)) return api;
+}
+
+function flaw(library) {
+  if (!library) return "did not load";
+  const missing = ["catalog", "onCatalogChanged"].filter(key => !has(library, key));
+  if (!reads.some(key => has(library, key))) missing.push("openSnapshot");
+  return missing.length ? "lacks " + missing.join(" and ") : undefined;
+}
+
+// Says whether the task was done in time. It goes on in any case.
+async function within(ms, task) {
+  let timer;
+  const late = new Promise(resolve => { timer = setTimeout(resolve, ms, false); });
+  try { return await Promise.race([task.then(() => true), late]); } finally { clearTimeout(timer); }
 }
 
 function resolve(controller, kind, id, provider) {
@@ -45,46 +59,56 @@ function same(a, b) {
   return a.packId === b.packId && a.exists === b.exists && a.publication === b.publication;
 }
 
-export async function connect({controller, plugins, logger}) {
+export async function connect({controller, plugin, plugins, logger}) {
   const warn = error => logger?.warn("Asset Library: " + error);
   const name = "asset-library-" + randomUUID();
   // Keep generations for snapshots across removal and restoration. The connection
   // does not retain readers for these watches.
   const detach = [], watches = new Map();
-  let closed = false, provider, problem;
+  let closed = false, searching = false, provider, chosen, problem;
   await discover().catch(warn);
   function check() {
     if (closed) throw failure("CLOSED", "Asset Library connection closed");
   }
 
   async function look(name) {
-    let found;
     try {
-      const api = await plugins.waitFor(name);
-      if (provider || closed) return;
-      found = follow(name, api, refreshAll);
-    } catch (error) { found = {problem: "failed", error}; }
-    if (found.library) {
-      provider = found.library;
-      detach.push(found.unsubscribe);
-      refreshAll();
-    } else if (found.problem) {
-      problem = "The plugin " + name + " " + found.problem + ".";
-      // A consumer can show the reason to anyone. The error of another plugin stays in the log.
-      warn("Catalog provider unavailable. " + problem + (found.error ? " " + found.error : ""));
-    }
+      const library = offered(name, await plugins.waitFor(name, loadMs));
+      if (closed || !library && !names.includes(name)) return;
+      const wrong = flaw(library);
+      if (!provider) return wrong ? refuse(name, wrong) : follow(name, library);
+      if (!wrong) warn("Two plugins offer the Asset Library. Using " + chosen + " and not " + name + ".");
+    } catch (error) { if (!provider && !closed) refuse(name, "failed", error); }
+  }
+
+  function follow(name, library) {
+    const unsubscribe = library.onCatalogChanged(refreshAll);
+    if (typeof unsubscribe !== "function") return refuse(name, "gave no way to unsubscribe from onCatalogChanged");
+    provider = library;
+    chosen = name;
+    detach.push(unsubscribe);
+    try { refreshAll(); } catch (error) { warn(error); }
+  }
+
+  // A consumer can show the reason to anyone. The error of another plugin stays in the log.
+  function refuse(name, wrong, error) {
+    problem = "The plugin " + name + " " + wrong + ".";
+    warn("Catalog provider unavailable. " + problem + (error ? " " + error : ""));
   }
 
   // Plugins load at the same time. A plugin that waited here for every other one would also wait for itself,
-  // so only the known names can hold up its start. An offer by another plugin arrives as a change.
+  // so only a known name can hold up its start. An offer by another plugin arrives as a change.
   async function discover() {
     if (!plugins) return;
-    for (const name of names) if (!provider && plugins.checkEnabled(name)) await look(name);
-    if (provider) return;
-    const others = (controller.pluginInfos ?? []).filter(info =>
-      info.controllerEntrypoint && !names.includes(info.name) && plugins.checkEnabled(info.name));
-    const search = Promise.all(others.map(info => look(info.name))).catch(warn);
-    if (others.every(info => controller.loadedPlugins?.has(info))) await search;
+    const known = names.find(name => plugins.checkEnabled(name));
+    const others = (controller.pluginInfos ?? []).filter(({name, controllerEntrypoint}) =>
+      controllerEntrypoint && !names.includes(name) && name !== plugin?.name && plugins.checkEnabled(name));
+    searching = true;
+    const first = known ? look(known) : Promise.resolve();
+    const search = first.then(() => provider || closed ? undefined : Promise.all(others.map(({name}) => look(name))))
+      .finally(() => { searching = false; });
+    const done = await within(startMs, others.every(info => controller.loadedPlugins?.has(info)) ? search : first);
+    if (!done && known) refuse(known, "is still loading. Its artwork appears when it is ready");
   }
 
   function open(kind, id) {
@@ -106,6 +130,7 @@ export async function connect({controller, plugins, logger}) {
     const {packId, exists, publication} = resolve(controller, kind, id, provider);
     /** @type {(reason: string) => import("../index.js").AssetPackStatus} */
     const without = reason => ({packId, state: "unavailable", available: false, reason});
+    if (!provider && searching) return {...without(problem ?? "The plugins of the controller are still loading."), state: "checking"};
     if (!provider) return without(problem ?? "No plugin offers the Asset Library.");
     if (packId === undefined) return without(kind === "instance" ? "This instance does not exist or has no mod pack." : "No mod pack is selected.");
     if (!exists && packId === controller.config.get("controller.default_mod_pack_id")) return without("This mod pack does not exist.");

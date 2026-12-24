@@ -175,7 +175,7 @@ export async function kit() {
   library.withdraw({state: "failed", reason: "example"});
   await library.context.controller.hooks.modPacksUpdated.invoke([]);
   await library.stop();
-  return [connection, library.plugin.assetLibrary, library.warnings];
+  return [connection, library.plugin.assetLibraryProvider, library.warnings];
 }
 
 import {beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";

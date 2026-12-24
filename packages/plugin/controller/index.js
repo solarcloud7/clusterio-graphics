@@ -361,6 +361,6 @@ export default async function setupController({controller, plugin, logger}, {
     },
     openSnapshot: value => openSnapshot(value, reject),
     // Other plugins find the library by this property, whatever this plugin is called.
-    get assetLibrary() { return this; },
+    get assetLibraryProvider() { return this; },
   };
 }

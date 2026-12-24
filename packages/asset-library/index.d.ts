@@ -85,7 +85,7 @@ export interface AssetSnapshot extends AssetReader {
 export const packStates: readonly [
   /** Nothing can be published. No plugin or service is set up, or this is not the controller's default pack. */
   "unavailable",
-  /** The first check of this selection has not finished. */
+  /** The plugins are still loading, or the first check of this selection has not finished. */
   "checking",
   /** The service can't be reached or a file is missing. The plugin tries again by itself. */
   "waiting",
@@ -135,6 +135,8 @@ export interface AssetHook {
 /** What Clusterio passes to a controller plugin. Only the parts that the library uses are listed. */
 export interface AssetContext {
   logger?: {warn(message: string): unknown};
+  /** Your own plugin, which is never asked for the library. */
+  plugin?: {readonly name: string};
   controller: {
     /** The connection follows these events and closes with the controller. */
     hooks?: {readonly [event in "modPacksUpdated" | "instancesUpdated" | "instanceStatusChanged"
@@ -142,11 +144,12 @@ export interface AssetContext {
     modPacks: {get(id: number): unknown};
     instances: {get(id: number): unknown};
     config: {get(field: string): unknown};
-    /** Lets the library find a plugin by its `assetLibrary` property, whatever the plugin is called. */
+    /** The library needs these two to find a plugin by its `assetLibraryProvider`, whatever the plugin is called.
+     *  Clusterio has them. They are no promise to your program, which can leave them out of its own doubles. */
     pluginInfos?: readonly {name: string; controllerEntrypoint?: string}[];
     loadedPlugins?: {has(info: unknown): boolean};
   };
-  plugins?: {checkEnabled(name: string): boolean; waitFor(name: string): Promise<unknown>};
+  plugins?: {checkEnabled(name: string): boolean; waitFor(name: string, timeoutMs?: number): Promise<unknown>};
 }
 
 export type AssetRoots = Readonly<Record<string, string>>;

@@ -70,7 +70,7 @@ export async function explainArtwork(pack) {
 | State | Meaning |
 | --- | --- |
 | `unavailable` | No plugin or service is set up, or this pack is not the controller's default |
-| `checking`, `resolving` | The first check or the preparation has not finished |
+| `checking`, `resolving` | The plugins are still loading, or the first check or the preparation has not finished |
 | `acquiring` | The service waits for a Factorio client or for mods. `reason` names them |
 | `waiting` | The service can't be reached or a file is missing. The plugin tries again by itself |
 | `resolved`, `ready`, `incomplete` | Icons can be read. `resolved` means that no application declared what it needs, and `incomplete` that some of it is missing |
@@ -126,12 +126,14 @@ A refused request also has the HTTP `status`. Some other errors have an invented
 
 ## How the library finds the plugin
 
-The Asset Library plugin offers its interface as the property `assetLibrary` of the object that it returns to Clusterio. `AssetLibrary.connect(context)` accepts that offer from a plugin with any name, so a new name can't break your program. Pass the `controller` and `plugins` that Clusterio gave you.
+The Asset Library plugin offers its interface as the property `assetLibraryProvider` of the object that it returns to Clusterio. `AssetLibrary.connect(context)` accepts that offer from a plugin with any name, so a new name can't break your program. Pass the `controller`, `plugins` and `logger` that Clusterio gave you. If you also pass `plugin`, your own plugin is never asked.
 
-1. A plugin with the name `asset_library`, or its earlier name `graphics`, is asked first. `connect` waits until it has loaded, so its artwork is there at once. These two also work without the property.
-2. If neither can be used, `connect` returns and the library asks every other enabled controller plugin in the background. When one offers the library, `onChange` calls your listener. `connect` can't wait for that during startup, because plugins that wait for each other hold up the controller. After startup it does wait, and the artwork is there at once.
+1. The enabled plugin with the name `asset_library`, or otherwise the one with its earlier name `graphics`, is asked first. `connect` waits until it has loaded, so its artwork is there at once. These two also work without the property. If loading takes longer than 30 seconds, `connect` returns, and `onChange` calls your listener when the artwork is there.
+2. If it can't be used, `connect` returns and the library asks every other enabled controller plugin in the background. When one offers the library, `onChange` calls your listener. `connect` can't wait for that during startup, because plugins that wait for each other hold up the controller. After startup it does wait, and the artwork is there at once.
 
-If a plugin was found but can't be used, the log names it and says what is wrong, such as `Asset Library: Catalog provider unavailable. The plugin graphics lacks openSnapshot.` The [status](#say-why-there-is-no-artwork) of each pack gives the same reason. Without any such plugin nothing is logged, because the library is optional.
+The search ends 10 minutes after `connect`. A library that takes even longer to load is found after the next restart of the controller. Until the search ends, the state is `checking`.
+
+If a plugin was found but can't be used, the log names it and says what is wrong, such as `Asset Library: Catalog provider unavailable. The plugin graphics lacks openSnapshot.` The [status](#say-why-there-is-no-artwork) of each pack gives the same reason. If two plugins offer the library, the first one that has loaded is used and the log names both. Without any such plugin nothing is logged, because the library is optional.
 
 ## Select an image
 
