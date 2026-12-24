@@ -67,7 +67,13 @@
     "reader/internal.js",
     "reader/selection.js",
     "testing.d.ts",
-    "testing.js"
+    "testing.js",
+    "vehicles/index.d.ts",
+    "vehicles/index.js",
+    "vehicles/places.js",
+    "vehicles/ramps.js",
+    "vehicles/reasons.js",
+    "vehicles/sheets.js"
   ],
   "exports": {
     ".": "./index.js",
@@ -79,7 +85,8 @@
     "./testing": "./testing.js",
     "./rails": "./rails/index.js",
     "./rails/elevated": "./rails/elevated.js",
-    "./rails/signals": "./rails/signals.js"
+    "./rails/signals": "./rails/signals.js",
+    "./vehicles": "./vehicles/index.js"
   },
   "dependencies": {
     "pngjs": "7.0.0",

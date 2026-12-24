@@ -11,8 +11,9 @@ import {hasArt, leftovers} from "./leftovers.js";
 import {optionGaps} from "./options.js";
 import {entityOrder, renderLayers} from "./order.js";
 import {tints} from "./tints.js";
-import {color, layerRole} from "../images/layers.js";
+import {color, layerRole, pictureBounds, specialEffect} from "../images/layers.js";
 
+export {pictureBounds} from "../images/layers.js";
 export {drawingOrder, renderLayers} from "./order.js";
 export {applyTints, recipeTints} from "./tints.js";
 export {connectionStates} from "./connections.js";
@@ -41,18 +42,6 @@ const indirect = new Map([
   ["fluid_box", "connections"], ["input_fluid_box", "connections"], ["output_fluid_box", "connections"],
   ["fluid_boxes", "connections"], ["integration_patch", "ground-effect"], ["frozen_patch", "frozen"],
 ]);
-
-export function pictureBounds(layers) {
-  if (!layers.length) return null;
-  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-  for (const {x, y, width, height} of layers) {
-    left = Math.min(left, x);
-    top = Math.min(top, y);
-    right = Math.max(right, x + width);
-    bottom = Math.max(bottom, y + height);
-  }
-  return {width: right - left, height: bottom - top, anchorX: -left, anchorY: -top};
-}
 
 export function machinePicture(prototype, options = {}) {
   const layers = [], gaps = optionGaps(options), excluded = [];
@@ -97,12 +86,7 @@ export function machinePicture(prototype, options = {}) {
   function place(sprite, path, context) {
     const role = context.role ?? layerRole(sprite), blend = sprite.blend_mode ?? "normal";
     if (!roles.includes(role)) return exclude(path, role);
-    // Only a glow or light may come with another blend. How a body or shadow with one looks isn't documented.
-    if ((blend !== "normal" && (role === "body" || role === "shadow")) || sprite.premul_alpha === false ||
-        sprite.invert_colors || sprite.apply_special_effect ||
-        (Array.isArray(sprite.flags) && sprite.flags.includes("mask") && !sprite.apply_runtime_tint)) {
-      return gap(path, "unsupported-effect");
-    }
+    if (specialEffect(sprite, role)) return gap(path, "unsupported-effect");
     if (!renderLayers.includes(context.renderLayer)) return gap(path, "unsupported-render-layer");
     if (!Number.isSafeInteger(context.order)) return gap(path, "invalid-order");
     if ((sprite.direction_count ?? 1) !== 1 || (sprite.variation_count ?? 1) !== 1) {

@@ -10,6 +10,25 @@ export function color(value) {
 export const layerRole = sprite =>
   sprite.draw_as_shadow ? "shadow" : sprite.draw_as_glow ? "glow" : sprite.draw_as_light ? "light" : "body";
 
+// Whether a sprite needs a way of drawing that a layer can't describe. Only a glow or light may come with another blend.
+// How a body or shadow with one looks isn't documented.
+export const specialEffect = (sprite, role) => ((sprite.blend_mode ?? "normal") !== "normal" && (role === "body" || role === "shadow")) ||
+  sprite.premul_alpha === false || !!sprite.invert_colors || !!sprite.apply_special_effect ||
+  (Array.isArray(sprite.flags) && sprite.flags.includes("mask") && !sprite.apply_runtime_tint);
+
+// The rectangle around all layers of a picture, and where its origin is in there.
+export function pictureBounds(layers) {
+  if (!layers.length) return null;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const {x, y, width, height} of layers) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x + width);
+    bottom = Math.max(bottom, y + height);
+  }
+  return {width: right - left, height: bottom - top, anchorX: -left, anchorY: -top};
+}
+
 // Where the first cell of a sprite is in its file, and how large each cell is.
 export function sheetOf({x, y, position, width, height, size}) {
   // Factorio reads `position` only when both `x` and `y` are 0.

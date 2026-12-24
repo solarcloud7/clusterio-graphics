@@ -43,7 +43,7 @@ try {
       const runtime = /^(README\.md|package\.json|[\w-]+\.(js|d\.ts))$/.test(path);
       const web = pkg === "plugin" && /^dist\/web\/(manifest\.json|static\/[\w-]+\.js(\.map)?)$/.test(path);
       const scene = pkg === "capture" && ["control.lua", "upperRegular-line.json"].includes(path);
-      const client = pkg === "asset-library" && /^(belts|client|reader|images|machines|offline|pipes|rails)\/[\w-]+\.(js|d\.ts)$/.test(path);
+      const client = pkg === "asset-library" && /^(belts|client|reader|images|machines|offline|pipes|rails|vehicles)\/[\w-]+\.(js|d\.ts)$/.test(path);
       const controller = pkg === "plugin" && /^(controller\/[\w-]+\.js|web\/[\w-]+\.(js|jsx|css))$/.test(path);
       const service = pkg === "service" && (path === "src/definitions/rail-ids.lua" ||
         /^(cli|src(\/(acquisition|api|assets|definitions|storage|packs|processing))?)\/[\w-]+\.js$/.test(path));
@@ -67,6 +67,7 @@ try {
     "asset-library/rails/elevated.js", "asset-library/rails/elevated.d.ts",
     "asset-library/rails/signals.js", "asset-library/rails/signals.d.ts",
     "asset-library/machines/index.js", "asset-library/machines/index.d.ts",
+    "asset-library/vehicles/index.js", "asset-library/vehicles/index.d.ts",
     "service/src/definitions/rail-ids.lua", "service/cli/main.js", "service/src/index.js"]) {
     assert.ok((await stat(join(workspace, "packages", path))).size > 0, path);
   }

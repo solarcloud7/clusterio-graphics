@@ -232,6 +232,89 @@ The library follows these rules too, but no saved picture proves them:
 Belts, rails, trains, and parts with a position of their own in
 `working_visualisations` weren't compared.
 
+## Locomotives and wagons offline
+
+`@solarcloud7/clusterio-asset-library/vehicles` does the same for locomotives and
+for cargo, fluid and artillery wagons, also those of mods. You know where a train
+is. The library knows which pictures it has there and where its wheels and its
+cannon go.
+
+```js
+import {drawingOrder} from "@solarcloud7/clusterio-asset-library/machines";
+import {rampWheels, vehiclePicture} from "@solarcloud7/clusterio-asset-library/vehicles";
+
+// `position` and `drawData` are `position` and `draw_data` of a vehicle's `LuaEntity`. `drawLayer` is yours, as for machines.
+export function drawTrain(vehicles, drawLayer) {
+  const parts = vehicles.flatMap(({prototype, position: {x, y}, drawData, elevated, color}) => {
+    const {orientation, slope, height, position} = drawData;
+    const wheels = slope ? rampWheels(prototype, {orientation, slope, height}) : undefined;
+    const {layers, gaps} = vehiclePicture(prototype, {orientation, slope, wheels, elevated});
+    for (const {path, reason} of gaps) console.warn("Missing in the picture:", path, reason);
+    return layers.map(layer => ({x, y, layer, at: position, color: layer.runtimeTint ? color : undefined}));
+  });
+  // Every wheel comes before every body, so sort the whole train and not each vehicle.
+  for (const {layer, at, color} of parts.sort(drawingOrder)) drawLayer(layer, at.x * 64 + layer.x, at.y * 64 + layer.y, color);
+}
+```
+
+`layers`, `excluded`, `gaps`, `bounds` and the colors are as for machines. `bounds`
+and all positions belong to `draw_data.position`. The game has already moved that
+position up by the height of the track, and along the track by an amount that depends
+on `vertical_selection_shift`. So draw at `draw_data.position`, and use the position of
+the entity only for `drawingOrder`.
+`x` and `y` are whole pixels, so together with a position between two pixels they can
+be one off. For the game's own pixel, add `shift`, the middle of the layer in tiles, to
+the position, subtract half the size, and round only the result.
+`vehicleGapReasons` lists all reasons for a gap.
+
+Each layer also says what it is in `part`: `wheels`, `body`, `mask` for the part that
+gets the color of the train, `cannon-barrel`, `cannon-base` or `lights`.
+
+| Option | Meaning |
+| --- | --- |
+| `orientation` | Where the front points, from 0 to 1: 0 north, 0.25 east |
+| `slope` | The height that the vehicle gains for each tile, positive when its front is higher. The default is 0 |
+| `wheels` | The slope and height of the front and then the back wheels. Without them, a vehicle on a slope has no wheels and a gap |
+| `elevated` | `true` for the raised level. It changes only `renderLayer` |
+| `pixelsPerTile`, `roles` | As for machines |
+
+A thousand locomotives use the same pictures. `vehicleCells(prototype)` lists each of
+them once, so you can prepare them all. The layer shows
+`cells[layer.picture.index]` of the sheet with the same `path`.
+
+The library knows wheels, cannons and ramps only in exactly the four main directions,
+because the game's pictures for ramps show no others. If your `orientation` can be off
+by a calculation error, such as 0.2501, round it first. Otherwise a train loses its
+wheels and cannon, and on a slope also its body. `gaps` names each missing part with
+`unsupported-heading`.
+
+`rampWheels` calculates `wheels` for the game's rail ramp. It returns `undefined` for a
+height and slope that no vehicle can have there. For another track, give your own
+`wheels`. A height alone never changes a picture.
+
+The definitions of the game don't say everything. This was measured in pictures and
+data of Factorio 2.1.25:
+
+- On a rail ramp, the track climbs 3 tiles over a length of 14, along a cosine. Of 105
+  wheels on ramps, 99 had the same picture as in the game and 6 the one next to it.
+- Wheels are 0.25 tiles higher when a train points east or west. When it points north or
+  south, they are closer together by a factor of 0.866. All vehicles that were measured
+  have a `joint_distance` of 4, so other distances are assumed to behave the same.
+- Between two pictures of a level body, the game cuts off instead of rounding. That
+  comes from one wagon on a diagonal track.
+- A cannon rests, points forward and has its barrel pulled back, as
+  `cannon_parking_frame_count` says. The doors of a wagon are closed.
+- `renderLayer` and `secondaryDrawOrder`. It isn't certain which of two coupled wagons is
+  in front. `drawingOrder` puts the southern or eastern one there.
+
+These are gaps: the wheels and the cannon between the four main directions, such as on a
+curve, and shadows on a ramp or on the raised level. The only picture of wheels on a
+diagonal track didn't confirm the calculated places. The others were never compared
+with the game. On a curve you still get the body.
+
+In a browser without a bundler, serve `vehicles/`, `machines/`, `images/layers.js` and
+`pipes/index.js` from the same folders as in this package.
+
 ## Ground rail bodies
 
 Use a direct service snapshot to build a static rail catalog. The first explicit
