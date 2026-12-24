@@ -1,6 +1,6 @@
 import {randomUUID} from "node:crypto";
 import {ArtworkRequest} from "../index.js";
-import {explain} from "./failures.js";
+import {explain, isTimeout, isUnanswered} from "./failures.js";
 
 // Bound each control message. Retain a verified response only while it is
 // crossing the link. Subsequent chunks never cause another service read.
@@ -75,8 +75,8 @@ export function attachArtwork(controller, failures, current, items, setup) {
       if (error.exportFailed) return {error: error.message};
       failures.failed(area, error);
       if (error.status === 401 || error.status === 403) return {error: "Service denied access to retained artwork."};
-      if (error.name === "TimeoutError") return {error: "The Asset Library timed out. Try again shortly."};
-      if (error instanceof TypeError && error.cause) {
+      if (isTimeout(error)) return {error: "The Asset Library timed out. Try again shortly."};
+      if (isUnanswered(error)) {
         return {error: "The controller could not reach the Asset Library. Check the service and its configured URL."};
       }
       if (listing) return {error: "The library couldn't read this pack's items. Try again shortly."};

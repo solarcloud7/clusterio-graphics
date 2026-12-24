@@ -1,7 +1,7 @@
 import {hash} from "node:crypto";
+import {isVersion} from "../index.js";
 
 const digest = value => hash("sha256", value);
-const version = /^\d+\.\d+\.\d+$/;
 const checksum = /^[a-f0-9]{40}$/;
 const byName = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 
@@ -9,13 +9,18 @@ const byName = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 export const editionOf = pack => [...pack?.mods.values() ?? []].some(({name, enabled, sha1}) => enabled && !sha1
   && ["space-age", "quality", "elevated-rails", "recycler"].includes(name)) ? "expansion" : "alpha";
 
+// Two packs with the same key have the same artwork. The service builds it the same way in its packs/dashboard.js.
+// A test compares both.
+export const requestKey = ({game, mods, settings}) =>
+  digest(JSON.stringify({game, mods, settingsSha256: digest(Buffer.from(settings ?? "", "base64"))}));
+
 // Only effective startup inputs participate. Clusterio's export files, locale,
 // runtime settings, pack title and disabled mods are immaterial to the build.
 export function describePack(pack, {gameVersion, modStore} = {}) {
   if (!pack || pack.isDeleted) return undefined;
   // The chosen version decides. The one written on the pack only counts when nobody chose.
   const game = gameVersion || pack.factorioVersion;
-  if (!Number.isSafeInteger(pack.id) || !version.test(game)) {
+  if (!Number.isSafeInteger(pack.id) || !isVersion(game)) {
     throw Object.assign(new Error("Choose an exact Factorio version for this pack"), {code: "UNPINNED"});
   }
   const names = value => pack.constructor.getBuiltinModNames(value);
@@ -24,7 +29,7 @@ export function describePack(pack, {gameVersion, modStore} = {}) {
   for (const mod of pack.mods.values()) {
     if (!mod.enabled) continue;
     const {name} = mod;
-    if (!/^[\w .-]+$/.test(name) || !version.test(mod.version)) throw new Error("Invalid mod pin");
+    if (!/^[\w .-]+$/.test(name) || !isVersion(mod.version)) throw new Error("The mod pack lists " + name + " with the version " + mod.version + ", which can't be used");
     if (builtin.has(name)) mods.push({name, version: game});
     // Another Factorio version has this one built in. Here it doesn't exist.
     else if (elsewhere.has(name) && !mod.sha1) continue;
@@ -50,9 +55,7 @@ export function describePack(pack, {gameVersion, modStore} = {}) {
   startup.settings.startup = new Map([...(pack.settings?.startup ?? [])].sort(([a], [b]) => byName(a, b)));
   // The standalone importer omits mod-settings.dat for Factorio defaults.
   // An empty controller map expresses precisely that same selection.
-  const settings = startup.settings.startup.size ? startup.toModSettingsDat() : undefined;
-  const inputs = {game, mods, settingsSha256: digest(settings ?? "")};
+  const dat = startup.settings.startup.size ? startup.toModSettingsDat() : undefined, settings = dat?.toString("base64");
   // A controller change detector only. The service chooses the verified revision.
-  return {packId: pack.id, ...inputs, settings: settings?.toString("base64"),
-    inputKey: digest(JSON.stringify(inputs))};
+  return {packId: pack.id, game, mods, settings, settingsSha256: digest(dat ?? ""), inputKey: requestKey({game, mods, settings})};
 }

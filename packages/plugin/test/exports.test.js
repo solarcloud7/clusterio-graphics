@@ -3,10 +3,13 @@ import test from "node:test";
 import {mkdtemp, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {ModPack} from "@clusterio/lib";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {listen, openService} from "../../service/src/index.js";
 import * as names from "../../service/src/packs/dashboard.js";
+import {parseSpec} from "../../service/src/packs/spec.js";
 import {exportName, exporter} from "../controller/exports.js";
+import {describePack} from "../controller/pack.js";
 import {recorder} from "./artwork-fixture.mjs";
 
 const version = "2.1.25", pair = {packId: 2, version};
@@ -88,6 +91,20 @@ test("the plugin and the service agree on the name of an exported selection", ()
     assert.equal(names.controllerOf(name), controller);
   }
   assert.equal(names.controllerOf("cluster:test"), "cluster:test");
+});
+
+test("the plugin and the service give a pack the same key", () => {
+  const pack = Object.assign(new ModPack(), {id: 1, factorioVersion: version});
+  for (const [name, change] of [["zebra", {sha1: "1".repeat(40)}], ["base", {}], ["Alien", {sha1: "2".repeat(40)}], ["quality", {}]]) {
+    pack.mods.set(name, {name, version: change.sha1 ? "1.2.3" : version, enabled: true, ...change});
+  }
+  const keys = [undefined, {value: true}, {value: 7}].map(option => {
+    if (option) pack.settings.startup.set("option", option);
+    const {inputKey, ...spec} = describePack(pack);
+    assert.equal(names.requestKey(parseSpec(spec)), inputKey);
+    return inputKey;
+  });
+  assert.equal(new Set(keys).size, 3);
 });
 
 test("two controllers with similar names can't change or see each other's selections", async t => {

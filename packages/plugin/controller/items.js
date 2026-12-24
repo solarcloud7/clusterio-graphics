@@ -1,5 +1,6 @@
 import {randomUUID} from "node:crypto";
 import {itemCategories} from "../index.js";
+import {isOutage, isRejection, isUnanswered} from "./failures.js";
 
 // Each message reads its icons one after another, so this also bounds the requests to the service.
 const perConnection = 4, inTotal = 32;
@@ -11,8 +12,7 @@ const key = ({type, name}) => JSON.stringify([type, name]);
 const isName = value => typeof value === "string" && value.length > 0 && value.length <= 512;
 
 // An unreadable image, or one the library fails on, says nothing about the others. An outage or a rejection affects them all.
-const affectsAll = ({status, name, cause}) =>
-  name === "TimeoutError" || !!cause || status !== undefined && ![400, 404, 500].includes(status);
+const affectsAll = error => isUnanswered(error) || isRejection(error) || isOutage(error) && error.status !== 500;
 
 // Explain why there is nothing to list.
 function unavailable({job, pack}) {

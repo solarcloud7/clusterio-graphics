@@ -884,6 +884,26 @@ test("the same failure is logged once with its cause, until the reason changes o
   assert.equal(f.log.filter(([level]) => level === "warn").length, 1, "A new failure is logged again");
 });
 
+test("a failed download, account test, pack and connection are logged", async t => {
+  const f = await environment(t, async () => { throw new Error("Factorio stopped"); });
+  await f.wait(1, "failed");
+  assert.match(f.warnings.at(-1), /artwork of mod pack 1 couldn't be prepared\. .*Factorio stopped/);
+  assert.equal(f.provider.status(1).available, false);
+  Object.assign(f.fields, {"controller.factorio_username": "somebody", "controller.factorio_token": "private-token"});
+  const {mock} = t.mock.method(globalThis, "fetch", respond(503));
+  assert.deepEqual(await f.request(ClientDownloadRequest, {version: "2.1.26"}), {error: "The Asset Library couldn't start the download."});
+  assert.equal(f.warnings.at(-1), "Asset Library download failed. Synthetic 503");
+  mock.restore();
+  const refused = t.mock.method(globalThis, "fetch", respond(500)).mock;
+  assert.deepEqual(await f.request(AccountCheckRequest, {}), {error: "The Asset Library couldn't test the account."});
+  assert.equal(f.warnings.at(-1), "Asset Library account test failed. Synthetic 500");
+  refused.restore();
+  f.fields["asset_library.service_url"] = "not an address";
+  await f.hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
+  assert.equal(f.warnings.at(-1), "The address or token of the Asset Library is invalid.");
+  assert.equal(f.provider.status(1).state, "failed");
+});
+
 test("what a user did is logged with their name, and never with a token", async t => {
   const f = await environment(t);
   await f.wait(1);

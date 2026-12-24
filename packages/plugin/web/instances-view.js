@@ -1,3 +1,4 @@
+import {isVersion} from "../index.js";
 import {megabytes} from "./format.js";
 import {when} from "./status-view.js";
 
@@ -10,7 +11,7 @@ const usable = ({verification, edition}) => verification === "verified" && editi
 export function versions(status, releases = [], also = []) {
   const installed = new Set(status.clients.filter(usable).map(({version}) => version));
   const stable = new Set(releases.filter(release => release.stable).map(({version}) => version));
-  return [...new Set([...installed, ...releases.map(({version}) => version), ...also.filter(Boolean)])].filter(version => /^\d+\.\d+\.\d+$/.test(version)
+  return [...new Set([...installed, ...releases.map(({version}) => version), ...also.filter(Boolean)])].filter(version => isVersion(version)
     && Number(version.split(".")[0]) >= 2).sort(newestFirst).map(value => ({value, label: value, installed: installed.has(value), stable: stable.has(value)}));
 }
 
@@ -53,7 +54,7 @@ export const packProblem = ({selected}) => selected?.state === "failed" && selec
 
 // Servers can name a release line, such as 2.1 or stable. Use the newest installed match, or else the newest release.
 export function exact(target, options) {
-  if (options.some(({value}) => value === target) || /^\d+\.\d+\.\d+$/.test(target ?? "")) return target;
+  if (options.some(({value}) => value === target) || isVersion(target)) return target;
   const stable = target === "stable" ? options.filter(option => option.stable) : [];
   const match = /^\d+\.\d+$/.test(target ?? "") ? options.filter(({value}) => value.startsWith(target + ".")) : stable.length ? stable : options;
   return (match.find(({installed}) => installed) ?? match[0])?.value;

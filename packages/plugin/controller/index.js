@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from "node:util";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
-import {LibraryCommand} from "../index.js";
+import {LibraryCommand, isDigest} from "../index.js";
 import {attachStatus} from "./status.js";
 import {attachArtwork} from "./artwork.js";
 import {instanceChoices} from "./choices.js";
@@ -9,14 +9,14 @@ import {describeError, explain, failureLog, isOutage, isRejection} from "./failu
 import {itemReaders} from "./items.js";
 import {missingMods, supplyMods} from "./mods.js";
 import {describePack} from "./pack.js";
-import {checkFolder, localLibrary} from "./library.js";
+import {checkFolder, localLibrary, selectionName} from "./library.js";
 
 // Check an answer before any upload or publication depends on it. Only an initial acquisition has no revision.
 function verify({name, packId, generation, revision, definitionIdentity: id}, job, expected) {
   const {game, settingsSha256, mods} = job.spec;
   if (name !== job.name || packId !== job.packId || typeof generation !== "string" || !generation
     || expected && generation !== expected.generation || expected?.revision && revision !== expected.revision
-    || revision !== undefined && (!/^[a-f0-9]{64}$/.test(revision) || id?.game !== game
+    || revision !== undefined && (!isDigest(revision) || id?.game !== game
       || id.settingsSha256 !== settingsSha256 || !isDeepStrictEqual(id.mods, mods))) {
     throw Object.assign(new Error("Asset Library returned a different selection"), {status: 409});
   }
@@ -69,7 +69,7 @@ export default async function setupController({controller, plugin, logger}, {
     logger.audit((controller.wsServer?.controlConnections.get(src?.id)?.user.name ?? "A user") + " " + text);
   }
   const exports = exporter({controller, logger, audit, describe, supply, inputKey,
-    connection: () => ({client: stopped ? undefined : session, name: config.get("asset_library.service_selection") ?? "clusterio.default"})});
+    connection: () => ({client: stopped ? undefined : session, name: selectionName(config)})});
   const items = itemReaders(() => ({job: current, pack: pack(), publication: catalog(principal())}),
     // Someone looking at icons never withdraws them from the consumers. The next synchronization decides that.
     value => openSnapshot(value, () => {}), openPair);
@@ -258,7 +258,7 @@ export default async function setupController({controller, plugin, logger}, {
     if (stopped) return;
     const packId = principal();
     const {url, token, local: own} = connection();
-    const name = config.get("asset_library.service_selection") ?? "clusterio.default";
+    const name = selectionName(config);
     let spec, detail = "", unpinned = false;
     try {
       spec = describePack(controller.modPacks.get(packId),

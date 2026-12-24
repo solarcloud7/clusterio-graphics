@@ -1,3 +1,7 @@
+// What can fail, as the log names it.
+export const areas = Object.freeze(["synchronization", "status", "items", "files", "inventory", "pack", "connection",
+  "process", "download", "account test"]);
+
 // Name each network failure. An unrecognized failure says nothing about the service.
 const networkErrors = new Set(["ECONNREFUSED", "ECONNRESET", "ECONNABORTED", "EPIPE", "ETIMEDOUT", "EHOSTUNREACH",
   "ENETUNREACH", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT",
@@ -41,8 +45,9 @@ export function failureLog(logger) {
   const told = new Map();
 
   function tell(area, text, {key = text, unanswered = false, unexpected} = {}) {
+    if (!areas.includes(area)) throw new Error("Unknown area " + area);
     const known = told.get(key);
-    told.set(key, {areas: new Set(known?.areas).add(area), unanswered});
+    told.set(key, {affected: new Set(known?.affected).add(area), unanswered});
     if (known && !known.again) return;
     if (unexpected) logger.error(text + "\n" + unexpected.stack);
     else logger.warn(text);
@@ -71,9 +76,9 @@ export function failureLog(logger) {
     },
     worked(area) {
       const back = answered();
-      if (end(({areas}) => areas.has(area)) && !back) logger.info("Asset Library " + area + " works again.");
+      if (end(({affected}) => affected.has(area)) && !back) logger.info("Asset Library " + area + " works again.");
     },
-    forget(area) { end(({areas}) => areas.has(area)); },
+    forget(area) { end(({affected}) => affected.has(area)); },
     // Somebody who asks for another try wants to see how it went.
     again() { for (const failure of told.values()) failure.again = true; },
   };

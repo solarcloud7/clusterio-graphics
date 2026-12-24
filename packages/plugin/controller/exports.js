@@ -1,5 +1,5 @@
 import {ExportRequest} from "../index.js";
-import {describeError, explain, plain} from "./failures.js";
+import {describeError, explain, isTimeout, plain} from "./failures.js";
 import {missingMods} from "./mods.js";
 
 // The service reads this name with the same rule in its packs/dashboard.js. A test compares both.
@@ -28,7 +28,7 @@ export function exporter({controller, logger, audit, connection, describe, suppl
   async function patiently(client, name, request) {
     for (;;) {
       try { return await request(); } catch (error) {
-        if (error.name !== "TimeoutError" && !["UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"].includes(error.cause?.code)) throw error;
+        if (!isTimeout(error)) throw error;
       }
       if (connection().client !== client) throw plain("The Asset Library was restarted. Start the export again.");
       const found = await client.pointer(name);

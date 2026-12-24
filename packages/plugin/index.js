@@ -22,7 +22,12 @@ export class LibraryCommand {
   constructor(action, packId) { Object.assign(this, {action, packId}); }
 }
 
-const digest = Type.String({pattern: "^[a-f0-9]{64}$"});
+// An exact Factorio or mod version, and the SHA-256 that names a revision or a file.
+const exact = /^\d+\.\d+\.\d+$/, sha256 = /^[a-f0-9]{64}$/;
+export const isVersion = value => exact.test(value);
+export const isDigest = value => sha256.test(value);
+
+const digest = Type.String({pattern: sha256.source});
 const count = Type.Integer({minimum: 0});
 const dimension = Type.Integer({minimum: 1, maximum: 16384});
 const path = Type.String({minLength: 1, maxLength: 8192});
@@ -39,7 +44,7 @@ export const pictureBatch = 8;
 const category = choice(...itemCategories);
 const identifier = Type.String({minLength: 1, maxLength: 512});
 const snapshot = Type.String({minLength: 1, maxLength: 36});
-const release = Type.String({pattern: "^\\d+\\.\\d+\\.\\d+$", maxLength: 32});
+const release = Type.String({pattern: exact.source, maxLength: 32});
 // Artwork belongs to one Factorio version with one mod pack.
 const pair = {packId: Type.Integer({minimum: 0}), version: release};
 export const instanceChoice = object({instanceId: Type.Integer(), ...pair});

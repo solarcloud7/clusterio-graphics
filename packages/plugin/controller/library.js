@@ -5,8 +5,11 @@ import {constants as files} from "node:fs";
 import {constants, setPriority} from "node:os";
 import {dirname, isAbsolute, join, relative, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
+import {defaultSelection} from "../web/config.js";
 
 const program = () => fileURLToPath(import.meta.resolve("@solarcloud7/factorio-asset-service/embedded"));
+
+export const selectionName = config => config.get("asset_library.service_selection") || defaultSelection;
 
 export function folders(config) {
   const root = resolve(config.get("controller.database_directory"), "asset-library");
@@ -83,7 +86,7 @@ export function localLibrary({config, logger, failures, onChange, retryMs = 5_00
     if (started.pid === undefined) return;
     started.send({service: {...service, ...places, clientDownloads: true},
       credentials: {readToken: randomBytes(32).toString("hex"), controllerToken: token,
-        controllerSelection: config.get("asset_library.service_selection") ?? "clusterio.default"}}, () => {});
+        controllerSelection: selectionName(config)}}, () => {});
   }
 
   // Starting and restarting never overlap.

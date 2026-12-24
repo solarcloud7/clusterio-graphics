@@ -6,26 +6,27 @@ const label = ({name, version}) => name + " " + version;
 const about = (mods, one, many) => !mods.length ? "" : mods.length === 1 ? one(label(mods[0]))
   : many + " " + mods.map(label).join(", ") + ".";
 
-export const missingMods = mods => about(mods, mod => "The mod file " + mod + " is missing.", "These mod files are missing:");
-const unreadableMods = mods => about(mods, mod => "The controller can't read the mod file " + mod + ".",
-  "The controller can't read these mod files:");
-const damagedMods = mods => about(mods, mod => "The mod file " + mod + " is damaged.", "These mod files are damaged:");
+// What can be wrong with a mod file, and how people read it.
+const flaws = Object.freeze({
+  missing: mods => about(mods, mod => "The mod file " + mod + " is missing.", "These mod files are missing:"),
+  unreadable: mods => about(mods, mod => "The controller can't read the mod file " + mod + ".", "The controller can't read these mod files:"),
+  damaged: mods => about(mods, mod => "The mod file " + mod + " is damaged.", "These mod files are damaged:"),
+});
+export const missingMods = flaws.missing;
 
 // Explain every mod file that couldn't be sent. `message` is for the log and adds each cause. `reason` is for people.
 function unavailable(files) {
-  const having = state => files.filter(file => file.state === state);
-  const damaged = having("damaged");
-  const reason = [missingMods(having("missing")), unreadableMods(having("unreadable")), damagedMods(damaged)]
+  const reason = Object.entries(flaws).map(([flaw, explain]) => explain(files.filter(file => file.flaw === flaw)))
     .filter(Boolean).join(" ");
   const causes = files.filter(({cause}) => cause).map(file => label(file) + ": " + file.cause + ".");
   // The library refused a damaged file, which counts like any other refusal. The rest is a problem of this controller only.
   return Object.assign(new Error(["Mod files unavailable.", reason, ...causes].join(" ")),
-    damaged.length ? {reason, status: 400} : {reason, local: true});
+    files.some(({flaw}) => flaw === "damaged") ? {reason, status: 400} : {reason, local: true});
 }
 
 // Reading a little shows whether the content can be read. Some systems open even a folder.
 async function openArchive(store, pin) {
-  if (!pin || !store?.getMod(pin.name, pin.version, pin.sha1)) return {state: "missing"};
+  if (!pin || !store?.getMod(pin.name, pin.version, pin.sha1)) return {flaw: "missing"};
   let file;
   try {
     file = await open(join(store.modsDirectory, pin.name + "_" + pin.version + ".zip"));
@@ -33,7 +34,7 @@ async function openArchive(store, pin) {
     return {file};
   } catch (error) {
     await file?.close();
-    return error.code === "ENOENT" ? {state: "missing"} : {state: "unreadable", cause: error.code ?? error.message};
+    return error.code === "ENOENT" ? {flaw: "missing"} : {flaw: "unreadable", cause: error.code ?? error.message};
   }
 }
 
@@ -66,7 +67,7 @@ export async function supplyMods({client, store, missing = [], mods, live}) {
     } catch (error) {
       // A refused file says nothing about the next one.
       if (error.status !== 400) throw error;
-      failed.push({name, version, state: "damaged", cause: error.message});
+      failed.push({name, version, flaw: "damaged", cause: error.message});
     } finally { stream.destroy(); }
     if (!live()) return {};
   }
