@@ -572,7 +572,8 @@ test("the dashboard hears of a new check, a confirmed build, and trouble with a 
     await release.promise;
     return f.options.run(...args);
   }});
-  t.after(() => api.close());
+  // A run that is still held would keep the service from closing, and a failure from showing.
+  t.after(() => { release.resolve(); return api.close(); });
   const client = () => api.dashboard().clients[0], turn = () => new Promise(done => { setImmediate(done); });
   // What a page shows that reads the dashboard at every announcement, and only then.
   let shown = client();
