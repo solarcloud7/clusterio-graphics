@@ -102,6 +102,8 @@ test("the plugin and the service agree on the name of an exported selection", ()
     assert.equal(names.controllerOf(name), controller);
   }
   assert.equal(names.controllerOf("cluster:test"), "cluster:test");
+  // A name that ends like an export always is one, so no controller can use it for its default.
+  assert.equal(names.controllerOf("cluster:2.1.25:3"), "cluster");
 });
 
 test("the plugin and the service give a pack the same key", () => {

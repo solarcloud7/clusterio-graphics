@@ -43,7 +43,7 @@ export function localLibrary({config, logger, failures, onChange, retryMs = 5_00
     child = undefined;
     Object.assign(state, {url: undefined, token: undefined, error: reason + (cause ? " The controller's log says why." : "")});
     // It counts as an outage until the library answers again.
-    failures.tell("process", "The Asset Library stopped. " + reason + (cause ? " " + cause : ""), {unanswered: true});
+    failures.tell("process", "The Asset Library stopped. " + reason + (cause ? " " + cause : ""), {outage: true});
     onChange();
     timer = setTimeout(launch, retryMs);
     timer.unref();
@@ -59,7 +59,7 @@ export function localLibrary({config, logger, failures, onChange, retryMs = 5_00
       places.clientRoot = await realpath(places.clientRoot);
     } catch (error) {
       return lost(error.code === "EACCES" || error.code === "EROFS" ? "The controller can't write to " + (error.path ?? "its folder") + "."
-        : "Its folder couldn't be created.", error.message);
+        : "Its folder couldn't be created.", error.code ?? error.message);
     }
     if (stopped) return;
     let started;

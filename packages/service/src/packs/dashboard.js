@@ -1,10 +1,14 @@
+import {exact} from "../acquisition/paths.js";
 import {digest, identity} from "../storage/store.js";
 
 // An exported selection is named after its controller, version and pack. Every other name is a controller's default.
 // Only the last two parts are read, because a controller's own name can contain the separator as well. So each
 // name belongs to exactly one controller.
 export const exportName = (controller, {version, packId}) => [controller, version, packId].join(":");
-export const controllerOf = name => /^(.+):\d+\.\d+\.\d+:\d+$/.exec(name)?.[1] ?? name;
+export function controllerOf(name) {
+  const [, controller, version] = /^(.+):([^:]+):\d+$/.exec(name) ?? [];
+  return exact(version) ? controller : name;
+}
 export const inScope = (scope, name) => controllerOf(name) === scope;
 
 const empty = {state: "untested", checked: 0, requiredGaps: 0, optionalGaps: 0};

@@ -44,10 +44,10 @@ export function explain(error) {
 export function failureLog(logger) {
   const told = new Map();
 
-  function tell(area, text, {key = text, unanswered = false, unexpected} = {}) {
+  function tell(area, text, {key = text, outage = false, unexpected} = {}) {
     if (!areas.includes(area)) throw new Error("Unknown area " + area);
     const known = told.get(key);
-    told.set(key, {affected: new Set(known?.affected).add(area), unanswered});
+    told.set(key, {affected: new Set(known?.affected).add(area), outage});
     if (known && !known.again) return;
     if (unexpected) logger.error(text + "\n" + unexpected.stack);
     else logger.warn(text);
@@ -61,7 +61,7 @@ export function failureLog(logger) {
   }
 
   function answered() {
-    const back = end(({unanswered}) => unanswered);
+    const back = end(({outage}) => outage);
     if (back) logger.info("The Asset Library can be reached again.");
     return back;
   }
@@ -69,11 +69,11 @@ export function failureLog(logger) {
   return {
     tell,
     failed(area, error) {
-      const {reason, status, local, code} = error, key = describeError(error), unanswered = isUnanswered(error);
+      const {reason, status, local, code} = error, key = describeError(error), outage = isOutage(error) && !status;
       if (status || local) answered();
-      if (unanswered && [...told.values()].some(failure => failure.unanswered && !failure.again)) return;
-      const expected = unanswered || reason || status || code === "INCOMPATIBLE_SERVICE";
-      tell(area, "Asset Library " + area + " failed. " + key, {key, unanswered, unexpected: expected ? undefined : error});
+      if (outage && [...told.values()].some(failure => failure.outage && !failure.again)) return;
+      const expected = isUnanswered(error) || reason || status || code === "INCOMPATIBLE_SERVICE";
+      tell(area, "Asset Library " + area + " failed. " + key, {key, outage, unexpected: expected ? undefined : error});
     },
     worked(area) {
       const back = answered();
