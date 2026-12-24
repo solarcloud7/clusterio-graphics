@@ -77,7 +77,7 @@ export function sources(store, options = {}) {
       if (error.code === "ENOENT") return [];
       throw error;
     });
-    const ids = files.filter(file => /^[a-f0-9]{64}\.json$/.test(file)).map(file => file.slice(0, -5));
+    const ids = files.filter(file => file.endsWith(".json")).map(file => file.slice(0, -5)).filter(isDigest);
     await forEachLimit(ids, 4, async id => {
       if (summaries.has(id)) return;
       const source = await load(id).catch(error => {

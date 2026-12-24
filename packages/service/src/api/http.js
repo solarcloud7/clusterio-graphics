@@ -3,7 +3,7 @@ import {createServer} from "node:http";
 import {once} from "node:events";
 import {Refusal, accept, answer, describe} from "../refusal.js";
 import {check, maxArchive} from "../storage/store.js";
-import {inScope} from "../packs/dashboard.js";
+import {controllerDefault, inScope} from "../packs/dashboard.js";
 import {label} from "../packs/selections.js";
 import {measure} from "../work.js";
 
@@ -11,7 +11,7 @@ function fail(status, message) {
   throw new Refusal(message, status);
 }
 
-function authorize({readToken, adminToken, controllerToken, controllerSelection = "clusterio.default",
+function authorize({readToken, adminToken, controllerToken, controllerSelection = controllerDefault,
   applications = {}}) {
   const keys = new Map();
   function add(token, role) {
