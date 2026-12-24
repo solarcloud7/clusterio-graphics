@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {resolve} from "node:path";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import * as lib from "@clusterio/lib";
-import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, LibraryCommand, LibraryStatusRequest} from "../index.js";
+import {selectionName} from "../controller/library.js";
+import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
 
 test("Clusterio discovers controller and ctl entries with opt-in configuration", async () => {
   const infos = await lib.loadPluginInfos(new Map([["asset_library", resolve(import.meta.dirname, "..")]]));
@@ -22,7 +23,8 @@ test("Clusterio discovers controller and ctl entries with opt-in configuration",
   assert.equal(controllerConfig.get("asset_library.run_library"), true);
   assert.deepEqual(controllerConfig.get("asset_library.instance_artwork"), {});
   controllerConfig.set("asset_library.run_library", false);
-  assert.equal(controllerConfig.get("asset_library.service_selection"), "clusterio.default");
+  assert.equal(controllerConfig.get("asset_library.service_selection"), null);
+  assert.equal(selectionName(controllerConfig), "clusterio.default");
   const handlers = new Map(), hooks = {};
   for (const name of ["modPacksUpdated", "shutdown", "controllerConfigFieldChanged", "addCommands"]) {
     hooks[name] = {attach(key, fn) { handlers.set(name, fn); }};
@@ -64,6 +66,22 @@ test("Clusterio discovers controller and ctl entries with opt-in configuration",
   await tree.subCommands.get("status").run({pack: 123}, control);
   assert.equal(report.packId, 123);
   await handlers.get("shutdown")();
+});
+
+// Clusterio checks this permission before the plugin hears about a message.
+test("every message needs its own permission, and nobody has one by default", () => {
+  assert.deepEqual(Object.fromEntries(plugin.messages.map(message => [message.name, message.permission])), {
+    LibraryCommand: "asset_library.manage",
+    ArtworkRequest: "asset_library.browse",
+    LibraryStatusRequest: "asset_library.status",
+    ClientDownloadRequest: "asset_library.manage",
+    ExportRequest: "asset_library.manage",
+    GameFolderRequest: "asset_library.manage",
+    AccountCheckRequest: "asset_library.manage",
+  });
+  assert.deepEqual(plugin.permissions.map(({name, grantByDefault}) => [name, grantByDefault]),
+    [["asset_library.manage", false], ["asset_library.status", false], ["asset_library.browse", false]]);
+  assert.ok(plugin.messages.every(({src, dst}) => src === "control" && dst === "controller"));
 });
 
 test("connections coexist with the consumer's real Clusterio hooks and config", async () => {

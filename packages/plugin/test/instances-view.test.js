@@ -32,6 +32,8 @@ test("the button beside a version is a check, progress, a download or a reason",
   assert.equal(state({downloads: downloads({blocked: "Switched off."})}).download, undefined);
   assert.equal(state({clients: [client({version: "2.1.26", verification: "rejected", reason: "No graphics."})]}).reason, "No graphics.");
   assert.equal(state({clients: [client({version: "2.1.26", verification: "checking"})]}).state, "busy");
+  const unread = client({version: "2.1.26", verification: "checking", reason: "The Factorio files couldn't be read right now."});
+  assert.deepEqual(state({clients: [unread]}), {state: "unread", reason: unread.reason});
   assert.equal(state({clients: [client({version: "2.1.26", verification: "missing", reason: "Client is not mounted."})]}).download, true);
 });
 
@@ -49,6 +51,10 @@ test("an export needs the game files, and an older one stays viewable", () => {
   assert.equal(state({state: "failed", exportedAt: at}).viewable, true, "The earlier artwork is still there");
   assert.equal(state({state: "waiting", reason: "A mod file is missing."}).caption, "A mod file is missing.");
   assert.equal(state({state: "waiting", reason: "Missing client."}, {...pair, version: "2.1.26"}).caption, "Not exported yet");
+  // The library reads the files again only when an export needs them.
+  const unread = status({clients: [client({verification: "checking", reason: "Not right now."})],
+    exports: [{...pair, state: "waiting", exportedAt: null, reason: "Missing verified Factorio 2.1.25."}]});
+  assert.deepEqual([exportState(pair, unread, now).ready, exportState(pair, unread, now).caption], [true, "Not exported yet"]);
   assert.equal(packProblem(status({selected: pack({state: "failed", runtimeVersion: null, reason: "Pack has no enabled base mod"})})), "Pack has no enabled base mod");
   assert.equal(packProblem(status({selected: pack()})), undefined);
   assert.equal(state({state: "ready", exportedAt: at}, {...pair, packId: 13}).state, "none", "Another pack's export is never shown");

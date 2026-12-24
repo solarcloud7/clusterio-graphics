@@ -1,19 +1,21 @@
 import {fork} from "node:child_process";
 import {randomBytes} from "node:crypto";
-import {access, mkdir, realpath, stat} from "node:fs/promises";
-import {constants as files} from "node:fs";
+import {mkdir, mkdtemp, realpath, rm, stat} from "node:fs/promises";
 import {constants, setPriority} from "node:os";
 import {dirname, isAbsolute, join, relative, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
+import {controllerDefault} from "@solarcloud7/factorio-asset-service/packs";
 
 const program = () => fileURLToPath(import.meta.resolve("@solarcloud7/factorio-asset-service/embedded"));
+
+export const selectionName = config => config.get("asset_library.service_selection") || controllerDefault;
 
 export function folders(config) {
   const root = resolve(config.get("controller.database_directory"), "asset-library");
   return {directory: join(root, "library"), clientRoot: resolve(config.get("asset_library.game_directory") || join(root, "factorio"))};
 }
 
-// Look without creating anything. The library makes a missing folder when it starts there.
+// Nothing stays behind. The library makes a missing folder when it starts there.
 export async function checkFolder(config, path) {
   if (!isAbsolute(path)) return "Enter the full path of a folder, such as /factorio-versions.";
   const inside = relative(folders(config).directory, resolve(path));
@@ -23,21 +25,30 @@ export async function checkFolder(config, path) {
     if (found.code === "ENOENT" && place !== dirname(place)) continue;
     if (found instanceof Error) return "The controller can't open this folder.";
     if (!found.isDirectory()) return "This isn't a folder.";
-    return access(place, files.W_OK).then(() => undefined, () => "The controller can't write to this folder.");
+    // Windows only tells by trying.
+    return mkdtemp(join(place, ".write-")).then(made => rm(made, {recursive: true, force: true}))
+      .then(() => undefined, () => "The controller can't write to this folder.");
   }
 }
 
 // Run the library beside the controller. It has its own process, so preparing artwork never blocks Clusterio,
 // and a lower priority. It is started again if it stops.
-export function localLibrary({config, logger, onChange, retryMs = 5_000, service = {}}) {
+export function localLibrary({config, logger, failures, onChange, retryMs = 5_000, service = {}}) {
   let child, ended, timer, stopped = false, queue = Promise.resolve();
-  const state = {url: undefined, token: undefined, error: undefined};
+  const state = {};
+  const become = ({url, token, error, folder}) => Object.assign(state, {url, token, error, folder});
+  // The library names its folders in its own errors. Only the status page shows where they are.
+  function withoutFolders(text, places) {
+    return [...Object.values(places), ...Object.values(folders(config))].reduce((text, place) => text.replaceAll(place, "<folder>"), text);
+  }
 
-  function lost(reason) {
+  // Only the log gets the `cause`, because it is the text of another program, and only the status page the `folder`.
+  function lost(reason, {cause, folder} = {}) {
     if (stopped) return;
     child = undefined;
-    Object.assign(state, {url: undefined, token: undefined, error: reason});
-    logger.warn("Asset Library stopped. " + reason);
+    become({error: reason + (cause ? " The controller's log says why." : ""), folder});
+    // It counts as an outage until the library answers again.
+    failures.tell("process", "The Asset Library stopped. " + reason + (cause ? " " + cause : ""), {outage: true});
     onChange();
     timer = setTimeout(launch, retryMs);
     timer.unref();
@@ -45,27 +56,30 @@ export function localLibrary({config, logger, onChange, retryMs = 5_000, service
 
   async function start() {
     const token = randomBytes(32).toString("hex"), places = folders(config);
-    let reason = "It ended unexpectedly.";
+    let cause;
     try {
       await mkdir(places.directory, {recursive: true});
       await mkdir(places.clientRoot, {recursive: true});
       // The library refuses links inside its folder, so give it the place a linked folder leads to.
       places.clientRoot = await realpath(places.clientRoot);
+      places.directory = await realpath(places.directory);
     } catch (error) {
-      return lost(error.code === "EACCES" || error.code === "EROFS" ? "The controller can't write to " + (error.path ?? "its folder") + "."
-        : "Its folder couldn't be created.");
+      return lost(["EACCES", "EPERM", "EROFS"].includes(error.code) ? "The controller can't write to its folder." : "Its folder couldn't be created.",
+        {cause: error.code, folder: error.path});
     }
     if (stopped) return;
     let started;
     // A busy server can refuse another process. Try again later, like after a crash.
     try { started = child = fork(program(), [], {stdio: ["ignore", "ignore", "pipe", "ipc"], windowsHide: true, execArgv: []}); }
-    catch (error) { return lost("It couldn't be started. " + error.message); }
+    catch (error) { return lost("It couldn't be started.", {cause: error.code ?? error.message}); }
     try { setPriority(started.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* Not every system allows it. */ }
-    started.stderr?.on("data", data => logger.warn("Asset Library: " + data.toString().trim()));
+    started.stderr?.on("data", data => {
+      for (const line of withoutFolders(data.toString().trim(), places).split("\n")) logger.warn("Asset Library: " + line);
+    });
     started.on("message", ({url, error}) => {
-      if (error) reason = error;
+      if (error) cause = withoutFolders(error, places);
       else if (!stopped && child === started) {
-        Object.assign(state, {url, token, error: undefined});
+        become({url, token});
         onChange();
       }
     });
@@ -73,15 +87,15 @@ export function localLibrary({config, logger, onChange, retryMs = 5_000, service
     ended = new Promise(done => {
       started.once("exit", done);
       started.on("error", error => {
-        reason = error.message;
+        cause = error.code ?? error.message;
         if (started.pid === undefined) done();
       });
     });
-    void ended.then(() => { if (child === started) lost(reason); });
+    void ended.then(() => { if (child === started) lost(cause ? "It couldn't be started." : "It ended unexpectedly.", {cause}); });
     if (started.pid === undefined) return;
     started.send({service: {...service, ...places, clientDownloads: true},
       credentials: {readToken: randomBytes(32).toString("hex"), controllerToken: token,
-        controllerSelection: config.get("asset_library.service_selection") ?? "clusterio.default"}}, () => {});
+        controllerSelection: selectionName(config)}}, () => {});
   }
 
   // Starting and restarting never overlap.
@@ -105,7 +119,7 @@ export function localLibrary({config, logger, onChange, retryMs = 5_000, service
     restart() {
       queue = queue.then(async () => {
         if (stopped) return;
-        Object.assign(state, {url: undefined, token: undefined, error: undefined});
+        become({});
         onChange();
         await end();
       });

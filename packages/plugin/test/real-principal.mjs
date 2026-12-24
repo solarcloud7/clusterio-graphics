@@ -69,7 +69,7 @@ async function plate(snapshot, name = "iron-plate") {
 try {
   if (generated) await writeFile(join(dir, sample.name + "_" + sample.version + ".zip"), generated);
   await service.importInstallation({game, directory: resolve(dataDir, "..")});
-  const provider = await setupController({controller, plugin, logger: console}, {token});
+  const provider = await setupController({controller, plugin, logger: {...console, audit: console.log, verbose: console.debug}}, {token});
   const connection = await AssetLibrary.connect({controller, plugins: {
     checkEnabled: () => true, waitFor: async () => provider,
   }});

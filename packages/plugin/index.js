@@ -22,7 +22,15 @@ export class LibraryCommand {
   constructor(action, packId) { Object.assign(this, {action, packId}); }
 }
 
-const digest = Type.String({pattern: "^[a-f0-9]{64}$"});
+// An exact Factorio or mod version, and the SHA-256 that names a revision or a file.
+const exact = /^\d+\.\d+\.\d+$/, sha256 = /^[a-f0-9]{64}$/;
+export const isVersion = value => exact.test(value);
+export const isDigest = value => sha256.test(value);
+
+// The last look at these Factorio files failed for a moment. The library looks again when an export needs them.
+export const isUnread = ({verification, reason}) => verification === "checking" && !!reason;
+
+const digest = Type.String({pattern: sha256.source});
 const count = Type.Integer({minimum: 0});
 const dimension = Type.Integer({minimum: 1, maximum: 16384});
 const path = Type.String({minLength: 1, maxLength: 8192});
@@ -39,9 +47,10 @@ export const pictureBatch = 8;
 const category = choice(...itemCategories);
 const identifier = Type.String({minLength: 1, maxLength: 512});
 const snapshot = Type.String({minLength: 1, maxLength: 36});
-const release = Type.String({pattern: "^\\d+\\.\\d+\\.\\d+$", maxLength: 32});
+const release = Type.String({pattern: exact.source, maxLength: 32});
 // Artwork belongs to one Factorio version with one mod pack.
 const pair = {packId: Type.Integer({minimum: 0}), version: release};
+export const instanceChoice = object({instanceId: Type.Integer(), ...pair});
 const pixels = Type.Integer({minimum: 1, maximum: 128});
 
 export class ArtworkRequest {
@@ -133,7 +142,7 @@ export class LibraryStatusRequest {
         selections: Type.Array(text), reason: text, edition: Type.Optional(edition)})),
       exports: Type.Optional(Type.Array(object({packId: Type.Integer(), version: text,
         state: choice("ready", "changed", "working", "waiting", "failed"), exportedAt: maybe(text), reason: maybe(text)}))),
-      choices: Type.Optional(Type.Array(object({instanceId: Type.Integer(), ...pair}))),
+      choices: Type.Optional(Type.Array(instanceChoice)),
       downloads: Type.Optional(downloads), selected: maybe(selected)}),
   ]));
   static fromJSON(data) { return new LibraryStatusRequest(data); }

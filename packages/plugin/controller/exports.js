@@ -1,4 +1,8 @@
-import {ExportRequest} from "../index.js";
+import {exportName} from "@solarcloud7/factorio-asset-service/packs";
+import {ExportRequest, isUnread} from "../index.js";
+import {describeError, explain, oneLine, plain, unprepared} from "./failures.js";
+import {missingMods} from "./mods.js";
+import {patiently} from "./patience.js";
 
 export const pairKey = ({packId, version}) => version + "/" + packId;
 
@@ -16,46 +20,37 @@ export function finished(prepared = [], inputKey) {
 
 // Prepare one Factorio version with one mod pack. Every pair has its own selection in the library, so an export
 // never disturbs the default pack or another pair. The library reuses whatever it already has.
-export function exporter({controller, logger, connection, describe, supply, inputKey}) {
+export function exporter({controller, logger, audit, connection, describe, supply, inputKey}) {
   const jobs = new Map();
-  const nameOf = pair => connection().name + ":" + pair.version + ":" + pair.packId;
-
-  // A large pack can take longer than a request may wait. The library keeps working, so join it again.
-  // A retry also resumes work that a restarted library lost.
-  async function patiently(client, name, request) {
-    for (;;) {
-      try { return await request(); } catch (error) {
-        if (error.name !== "TimeoutError" && !["UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"].includes(error.cause?.code)) throw error;
-      }
-      if (connection().client !== client) throw new Error("The Asset Library was restarted. Start the export again.");
-      const found = await client.pointer(name);
-      if (found.phase !== "resolving") return found;
-      request = () => client.retry(name, found.generation);
-    }
-  }
 
   async function run(pair) {
-    const {client} = connection(), name = nameOf(pair), spec = describe(pair);
-    if (!client) throw new Error("The Asset Library isn't running.");
-    if (!spec) throw new Error("This mod pack no longer exists.");
+    const {client} = connection(), name = exportName(connection().name, pair), spec = describe(pair);
+    if (!client) throw plain("The Asset Library isn't running.");
+    if (!spec) throw plain("This mod pack no longer exists.");
     const {game, mods, settings, packId} = spec;
-    const needed = mods.filter(mod => !mod.sha1), installed = (await client.dashboard()).clients
-      .filter(({version, verification}) => version === game && verification === "verified");
+    const wait = request => patiently(client, name, request, () => {
+      if (connection().client !== client) throw plain("The Asset Library was restarted. Start the export again.");
+    });
+    const found = (await client.dashboard()).clients.filter(({version}) => version === game);
+    const needed = mods.filter(mod => !mod.sha1), installed = found.filter(({verification}) => verification === "verified");
     if (installed.length && !installed.some(({bundled}) => needed.every(({name}) => bundled.some(mod => mod.name === name)))) {
-      throw new Error("The installed Factorio " + game + " doesn't include Space Age, which this mod pack needs. "
+      throw plain("The installed Factorio " + game + " doesn't include Space Age, which this mod pack needs. "
         + "Delete its folder, restart the controller and download it again.");
     }
     const before = await client.pointer(name);
-    let result = await patiently(client, name, () => client.select(name, {game, mods, settings}, {packId, expected: before.generation ?? null}));
-    if (await supply(client, result, mods)) {
+    let result = await wait(() => client.select(name, {game, mods, settings}, {packId, expected: before.generation ?? null}));
+    const {supplied, problem} = await supply(client, result, mods);
+    if (supplied) {
       const {generation} = result;
-      result = await patiently(client, name, () => client.retry(name, generation));
+      result = await wait(() => client.retry(name, generation));
     }
-    if (!result.revision) {
-      const [missing] = result.missing ?? [];
-      throw new Error(result.error ?? (missing?.kind === "installation" ? "Download Factorio " + game + " first."
-        : missing ? "The mod file " + missing.name + " " + missing.version + " is missing." : "The export didn't finish."));
+    const {revision, missing = [], error} = result;
+    if (missing.some(({kind}) => kind === "installation")) {
+      throw plain(found.find(isUnread)?.reason ?? "Download Factorio " + game + " first.");
     }
+    if (problem && missing.length) throw problem;
+    if (error) throw Object.assign(plain(error), {reason: unprepared(error)});
+    if (!revision) throw plain(missingMods(missing) || "The export didn't finish.");
     return result;
   }
 
@@ -69,18 +64,19 @@ export function exporter({controller, logger, connection, describe, supply, inpu
       return result;
     }, error => {
       job.task = undefined;
-      job.error = error.message.slice(0, 300);
-      logger.warn("Asset Library export failed. " + error.message);
+      job.error = explain(error);
+      logger.warn("Asset Library export failed. Mod pack " + pair.packId + " with Factorio " + pair.version + ". " + describeError(error));
       throw error;
     });
     return job.task;
   }
 
-  controller.handle(ExportRequest, async pair => {
+  controller.handle(ExportRequest, async (pair, src) => {
     if (!connection().client) return {error: "The Asset Library isn't running."};
     try {
       if (!describe(pair)) return {error: "This mod pack no longer exists."};
-    } catch (error) { return {error: error.message}; }
+    } catch (error) { return {error: oneLine(error.message)}; }
+    audit(src, "started an export of mod pack " + pair.packId + " with Factorio " + pair.version + ".");
     // The status reports the rest.
     start(pair).catch(() => {});
     return {};

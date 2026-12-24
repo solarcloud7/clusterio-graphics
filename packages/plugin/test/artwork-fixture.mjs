@@ -12,6 +12,16 @@ import {plugin} from "../index.js";
 
 registerPluginMessages([plugin]);
 
+// Clusterio's levels. `log` holds every line as its level and text, and `warnings` only the texts of those.
+export function recorder() {
+  const log = [], warnings = [];
+  const logger = Object.fromEntries(["error", "warn", "audit", "info", "verbose"].map(level => [level, text => {
+    log.push([level, text]);
+    if (level === "warn") warnings.push(text);
+  }]));
+  return {log, warnings, logger};
+}
+
 export async function artworkFixture(t, {run = assert.fail, register, modPacks = new Map(), modStore, fields: extra} = {}) {
   const directory = await mkdtemp(join(tmpdir(), "artwork-test-"));
   const service = await openService({directory, run});
@@ -40,9 +50,9 @@ export async function artworkFixture(t, {run = assert.fail, register, modPacks =
     await service.close();
     await rm(directory, {recursive: true, force: true, maxRetries: 4});
   });
-  const warnings = [];
-  const provider = await setupController({controller, plugin, logger: {warn: text => warnings.push(text)}}, {token: "controller"});
-  return {control, link, handlers, service, http, directory, fields, hooks, controller, provider, warnings,
+  const {log, warnings, logger} = recorder();
+  const provider = await setupController({controller, plugin, logger}, {token: "controller"});
+  return {control, link, handlers, service, http, directory, fields, hooks, controller, provider, log, warnings,
     async restart() { http = await listen(service, {...credentials, port}); }};
 }
 

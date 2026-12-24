@@ -10,7 +10,7 @@ function VersionButton({row, view, canManage, act, client}) {
   if (state === "installed") {
     return <Tooltip title={title + " is installed"}><CheckSquareFilled className="al-installed" role="img" aria-label={title + " is installed"}/></Tooltip>;
   }
-  if (state === "failed") return <Tooltip title={reason}><WarningOutlined className="al-failed" role="img" aria-label={reason}/></Tooltip>;
+  if (["failed", "unread"].includes(state)) return <Tooltip title={reason}><WarningOutlined className={state === "failed" ? "al-failed" : undefined} role="img" aria-label={reason}/></Tooltip>;
   if (state === "none") return null;
   return <Tooltip title={state === "busy" ? view.label : download ? "Download " + title : reason}>
     <Button aria-label={"Download " + title} icon={<DownloadOutlined/>} loading={state === "busy"} disabled={!canManage || !download}
@@ -35,7 +35,7 @@ function Row({row, status, options, packs, access, client, onView, onChoose}) {
     : packId === status.selected?.packId ? status.selected.name : "Deleted mod pack");
   const problem = shared && made.state === "none" ? packProblem(status) : undefined;
   const working = made.state === "working", canExport = access.canManage && made.ready && !working;
-  const hint = view.state !== "installed" && version ? "Download Factorio " + version + " first" : undefined;
+  const hint = !["installed", "unread"].includes(view.state) && version ? "Download Factorio " + version + " first" : undefined;
   return <tr className={shared ? "al-default" : undefined} data-row={shared ? "default" : name}>
     <th scope="row">
       {shared ? name : <Link to={"/instances/" + row.id + "/view"}>{name}</Link>}
@@ -51,7 +51,7 @@ function Row({row, status, options, packs, access, client, onView, onChoose}) {
       </div>
       {view.state === "busy" && <div className="al-progress"><Progress percent={view.percent ?? 100} status="active" showInfo={view.percent !== null}
         size="small" aria-label={"Factorio " + version + " download"}/><div className="al-caption" role="status">{view.label}</div></div>}
-      {view.state === "missing" && view.reason && <div className="al-caption">{view.reason}</div>}
+      {["missing", "unread"].includes(view.state) && view.reason && <div className="al-caption">{view.reason}</div>}
       {view.state === "failed" && <div className="al-caption al-failed">{view.reason}</div>}
     </td>
     <td><Select className="al-pack" aria-label={"Mod pack for " + name} placeholder="Select mod pack" value={packName === undefined ? undefined : packId}

@@ -30,7 +30,7 @@ test("the test kit follows a publication, an outage, a withdrawal and the end of
   assert.equal((await pack.status()).state, "resolved");
   kit.interrupt();
   before.assertCurrent();
-  assert.deepEqual(await pack.status(), {packId: 7, state: "waiting", available: true, reason: "fetch failed"});
+  assert.deepEqual(await pack.status(), {packId: 7, state: "waiting", available: true, reason: "The controller could not reach the Asset Library."});
   await assert.rejects(before.getIcon(plate), {code: "UNREACHABLE"});
   await assert.rejects(pack.snapshot(), {code: "UNREACHABLE"});
   kit.restore();

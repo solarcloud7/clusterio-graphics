@@ -134,14 +134,82 @@ test("an outage is explained, keeps the names and recovers", async t => {
   assert.equal((await f.pictures(snapshot, "iron-plate")).pictures[0].width, 64);
 });
 
+test("an outage is announced once for the whole plugin, and so is its end", async t => {
+  const f = await fixture(t);
+  await f.available();
+  const {snapshot} = await f.list();
+  await f.http.close();
+  const sync = async () => {
+    await f.hooks.modPacksUpdated.invoke([f.pack]);
+    await t.waitFor(() => assert.equal(f.provider.status(1).state, "waiting"));
+  };
+  await f.control.send(new LibraryCommand("rebuild", 1));
+  await t.waitFor(() => assert.equal(f.provider.status(1).state, "waiting"));
+  for (let i = 0; i < 3; i++) {
+    await sync();
+    assert.ok((await f.pictures(snapshot, "iron-plate")).error);
+    assert.equal((await f.control.send(new LibraryStatusRequest({}))).code, "unreachable");
+  }
+  const lines = () => f.log.filter(([level]) => level !== "audit").map(([level, text]) => level + " " + /fetch failed|reached again/.exec(text)?.[0]);
+  assert.deepEqual(lines(), ["warn fetch failed"]);
+  assert.ok(f.provider.catalog(1), "The published artwork stays");
+  await f.restart();
+  for (let i = 0; i < 3; i++) {
+    await f.hooks.modPacksUpdated.invoke([f.pack]);
+    await t.waitFor(() => assert.equal(f.provider.status(1).state, "resolved"));
+    assert.ok((await f.pictures(snapshot, "iron-plate")).pictures);
+    assert.ok((await f.control.send(new LibraryStatusRequest({}))).ok);
+  }
+  assert.deepEqual(lines(), ["warn fetch failed", "info reached again"]);
+});
+
+test("only an answer of the library ends an outage or a failure in the log", async t => {
+  const f = await fixture(t), pair = {packId: 1, version: f.pack.factorioVersion};
+  await f.available();
+  const {snapshot} = await f.list();
+  // While the page is open during an outage, it lists the names it already has.
+  const offline = intercept(t, () => true, async () => { throw new TypeError("fetch failed", {cause: {code: "ECONNREFUSED"}}); });
+  for (let i = 0; i < 3; i++) {
+    assert.ok((await f.pictures(snapshot, "iron-plate")).error);
+    assert.equal((await f.list()).total, 8);
+    assert.equal((await f.pictures(snapshot, "unknown")).pictures[0].state, "missing");
+  }
+  offline.restore();
+  assert.deepEqual(f.log.splice(0), [["warn", "Asset Library items failed. fetch failed (ECONNREFUSED)"]]);
+  assert.ok((await f.pictures(snapshot, "iron-plate")).pictures);
+  assert.deepEqual(f.log.splice(0), [["info", "The Asset Library can be reached again."]]);
+  // One picture that always fails and another one that works don't take turns in the log.
+  const broken = intercept(t, (url, {body}) => url.endsWith("/batch") && body.includes("copper-plate"), respond(503));
+  for (let i = 0; i < 3; i++) {
+    assert.ok((await f.pictures(snapshot, "copper-plate")).error);
+    assert.ok((await f.pictures(snapshot, "iron-plate", "copper-plate")).error);
+    assert.ok((await f.pictures(snapshot, "iron-plate")).pictures);
+  }
+  assert.deepEqual(f.log.splice(0), [["warn", "Asset Library items failed. Synthetic 503"]]);
+  broken.restore();
+  assert.ok((await f.pictures(snapshot, "copper-plate")).pictures);
+  assert.deepEqual(f.log, []);
+  assert.ok((await f.pictures(snapshot, "iron-plate", "copper-plate")).pictures);
+  assert.deepEqual(f.log.splice(0), [["info", "Asset Library items works again."]]);
+  // An export of another pack answers for itself.
+  const refused = intercept(t, url => url.endsWith("/dashboard"), respond(503));
+  for (let i = 0; i < 3; i++) assert.ok((await f.list({pair})).error);
+  refused.restore();
+  assert.deepEqual(f.log.splice(0), [["warn", "Asset Library items failed. Synthetic 503"]]);
+  assert.equal((await f.list({pair})).total, 8);
+  assert.deepEqual(f.log, [["info", "Asset Library items works again."]]);
+});
+
 test("a list that failed to load is asked for again", async t => {
   const f = await fixture(t);
   await f.available();
   const publication = f.provider.catalog(1);
   const mock = intercept(t, url => url.includes("/icons/"), respond(500));
-  assert.match((await f.list()).error, /couldn't read this pack/);
+  for (let i = 0; i < 3; i++) assert.match((await f.list()).error, /couldn't read this pack/);
   mock.restore();
+  assert.deepEqual(f.log, [["warn", "Asset Library items failed. Synthetic 500"]]);
   assert.equal((await f.list()).total, 8);
+  assert.deepEqual(f.log.slice(1), [["info", "Asset Library items works again."]]);
   assert.equal(f.provider.catalog(1), publication);
 });
 
@@ -212,7 +280,7 @@ test("a pack that isn't available says why", async t => {
   f.controller.modStore.files.set("paint_2.0.0.zip", lost);
   f.pack.mods.set("paint", {...lost, enabled: true});
   await f.hooks.modPacksUpdated.invoke([f.pack]);
-  await t.waitFor(async () => assert.match((await f.list()).error, /mod file this pack needs is missing/), {timeout: 5000});
+  await t.waitFor(async () => assert.match((await f.list()).error, /^The mod file paint 2\.0\.0 is missing\.$/), {timeout: 5000});
 });
 
 test("requests are bounded in shape, per connection and in total", async t => {

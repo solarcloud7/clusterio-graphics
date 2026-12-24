@@ -57,7 +57,7 @@ Finished artwork and saved results are in `asset-library/library` inside the con
 | `asset_library.game_version` | Factorio version for the default pack. Usually [selected on the page](#export-artwork-for-an-instance). Without it, the version on the pack is used if it is exact. |
 | `asset_library.instance_artwork` | Versions and packs selected for instances. Set on the page. |
 | `asset_library.service_url` | Address of a library that runs elsewhere. Replaces the built-in one. |
-| `asset_library.service_selection` | Name of this cluster's selection in a shared library. |
+| `asset_library.service_selection` | Name of this cluster's selection in a shared library. Each export adds its version and pack to it, such as `cluster:2.1.25:3`. So the name itself can't end like that. |
 
 The process has a lower priority than the controller, listens only on the local machine and starts again if it stops. Published artwork stays valid while it restarts.
 
@@ -105,11 +105,15 @@ A waiting controller retries after a connection or archive failure. The same rul
 | Failure | Publication |
 | --- | --- |
 | Connection failure, timeout, HTTP 408, 429 or 5xx | Kept while the pack inputs are unchanged |
-| Repair archive missing from the controller store | Kept. The other artwork stays usable |
+| Repair archive missing, unreadable or damaged in the controller store | Kept. The other artwork stays usable |
 | Changed or deleted pack, another service or selection | Withdrawn |
 | HTTP 401, 403 or 409, or an answer about another selection, generation, revision or icon | Withdrawn, also when a consumer's own read finds it |
 | Service without icon size limits | Withdrawn. The state is `incompatible` until the service is upgraded |
 | TLS trust failure, another HTTP error, a malformed answer or an unrecognized error while reading the current selection | Withdrawn, for a synchronization and a consumer's new snapshot alike |
+
+After a refusal, artwork comes back when the library accepts a whole attempt again. If only a mod file is missing or damaged on the controller then, the rest of the artwork is usable.
+
+The controller's log names the cause of each failure, such as `ECONNREFUSED`, and says once more when it is solved. While the library can't be reached, that is logged once, however many parts of the plugin notice it. Any other failure is logged again only after its reason changed or it worked in between. Preparing a large pack may take as long as it needs. A `rebuild` logs a repeated failure again. Each withdrawal is logged with its reason, and the page shows the reason in the **Default** row. The service's own words are only in the log, except for why it couldn't prepare a pack. A folder of the controller is named only on the status page. Its levels follow Clusterio's: `warn` for a failure, `error` for something unexpected, `audit` for what a user did and `info` when something works again or artwork is withdrawn because somebody changed the pack or a setting.
 
 New image requests fail during an outage. If the generation and revision still match afterwards, consumers keep the same snapshot identity and open reviews stay valid. When a repair restores missing files, consumers get a new snapshot identity under the same revision. They must read the inventory again and reopen any review. Once a snapshot is open, a missing image, an invalid query or an unreadable image does not withdraw the publication. If the service cannot compute an icon's visual digest, the inventory omits that icon and the controller logs a warning with its name. A missing installation requires local service registration. A damaged mod object can be repaired with its exact archive. An invalid pin or settings change cannot authorize the old selection. The plugin ignores late completions, and the service checks assignment generations before updating pointers.
 
@@ -153,5 +157,19 @@ The selected version decides, not the version written on the pack. Built-in mods
 Prefer `AssetLibrary.connectService({url, token}).forPack("clusterio.default")` for new applications. Use a reader credential. This works without a Clusterio connection. A remote snapshot may finish on its original revision. Its `assertCurrent()` is asynchronous.
 
 For an existing controller consumer, `await AssetLibrary.connect(context)` still provides a principal-only view. The bridge tracks Clusterio assignments and invalidates synchronous `assertCurrent()` on replacement. Explicit instance or pack IDs outside the current default return no artwork. A missing provider yields an empty reader. This compatibility behavior protects workflows such as Discord approval. It does not make the controller a permanent image store.
+
+The plugin reports `{packId, state, available, coverage, revision, detail}` for a pack. Without artwork, `detail` says why.
+
+| State | `available` | Meaning |
+| --- | --- | --- |
+| `unavailable` | No | There is no default pack, it can't be used, it isn't this pack, or the library isn't connected |
+| `checking` | Kept during a retry | The pack has just changed or is being checked |
+| `acquiring` | No | A Factorio version or a mod file is missing. `detail` names it |
+| `resolved`, `ready` | Yes | The artwork can be used. `ready` also passed an application's checks |
+| `incomplete` | Yes | Some artwork is missing. The rest can be used |
+| `waiting` | Kept during an outage, while the built-in library restarts, or while only a mod file of the controller is missing or damaged. Not after a refusal | The last attempt failed. The controller tries again by itself |
+| `failed`, `incompatible` | No | The pack can't be prepared, or the library refuses the controller or is too old |
+
+When a read finds that the artwork is no longer valid, the publication is withdrawn at once. The caller gets the error first. The change is announced to the other listeners afterwards, and a listener that asks for the status then gets the new one.
 
 The [controller and direct reader paths](architecture/02-service-boundaries.md#two-ways-to-reach-the-service) both use the independent service. Clusterio core and its standard export operation are unchanged.

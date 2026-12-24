@@ -30,6 +30,9 @@ export async function open(t, options) {
   return {...f, path, prototypes, categories, bytes, sample, service, http, connection};
 }
 
+// Clusterio's logger. Only what needs attention is shown.
+const logger = t => ({error: t.diagnostic.bind(t), warn: t.diagnostic.bind(t), audit() {}, info() {}});
+
 // Only the parts of Clusterio's ModPack and controller that the plugin reads.
 class Pack {
   static getBuiltinModNames() { return ["base"]; }
@@ -50,13 +53,13 @@ export async function openController(t, {dir, game, mods: [base], sample, http},
     pluginInfos: [{name, controllerEntrypoint: "controller/index.js"}],
     hooks: {modPacksUpdated: hook(), controllerConfigFieldChanged: hook(), shutdown: hook(shutdown)},
   };
-  const provider = await setupController({controller, plugin: {name}, logger: {warn: t.diagnostic.bind(t)}},
+  const provider = await setupController({controller, plugin: {name}, logger: logger(t)},
     {token: "controller"});
   t.after(() => Promise.all(shutdown.map(fn => fn())));
   await t.waitFor(() => assert.ok(provider.catalog(1), JSON.stringify(provider.status(1))), {timeout: 5000});
   controller.loadedPlugins = new Set(controller.pluginInfos);
   const plugins = {checkEnabled: key => key === name, waitFor: async key => key === name ? provider : undefined};
-  const context = {controller, plugins, logger: {warn: t.diagnostic.bind(t)}};
+  const context = {controller, plugins, logger: logger(t)};
   return {connection: await AssetLibrary.connect(context), context, provider, fields, rebuild: () => handlers.get("LibraryCommand")({action: "rebuild", packId: 1})};
 }
 

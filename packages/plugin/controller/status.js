@@ -2,6 +2,8 @@ import {hash} from "node:crypto";
 import {Value} from "@sinclair/typebox/value";
 import {editionOf} from "./pack.js";
 import {finished, pairKey} from "./exports.js";
+import {explain, isUnanswered, plain} from "./failures.js";
+import {missingMods as listMissing} from "./mods.js";
 import {AccountCheckRequest, ClientDownloadRequest, GameFolderRequest, LibraryStatusRequest} from "../index.js";
 
 const failure = (code, reason) => ({schema: 1, ok: false, code, reason});
@@ -34,10 +36,9 @@ export function exportStates({exports = [], prepared = []}, inputKey, jobOf, isD
     const running = isDefault(pair) || jobOf(pair)?.task;
     if (state === "failed") rows.set(key, {...base, state: "failed", reason});
     else if (state.startsWith("waiting")) {
-      const [mod] = missingMods;
       // The controller is still sending the default pack's mods.
-      if (mod && supplying && isDefault(pair)) rows.set(key, {...base, state: "working"});
-      else rows.set(key, {...base, state: "waiting", reason: mod ? "The mod file " + mod.name + " " + mod.version + " is missing." : reason});
+      if (missingMods.length && supplying && isDefault(pair)) rows.set(key, {...base, state: "working"});
+      else rows.set(key, {...base, state: "waiting", reason: listMissing(missingMods) || reason});
     }
     else if (["checking", "resolving"].includes(state)) {
       rows.set(key, running ? {...base, state: "working"} : {...base, state: "failed", reason: "The export was interrupted. Start it again."});
@@ -50,7 +51,7 @@ const same = account => account && hash("sha256", JSON.stringify([account.userna
 
 // `folder` checks a new place for Factorio versions, if this controller decides that. `setup` says what the connection still needs. `target` names the release an account is tested with,
 // and `inputKey` identifies a pack as it is now with one Factorio version.
-export function attachStatus(controller, current, account = () => undefined, {setup = () => undefined, target = async () => undefined,
+export function attachStatus(controller, failures, current, account = () => undefined, {setup = () => undefined, audit = () => {}, target = async () => undefined,
   inputKey = () => undefined, jobs = () => [], jobOf = () => undefined, choices = () => [],
   folder = () => undefined, retestMs = 5 * 60_000} = {}) {
   let tested, testing;
@@ -68,8 +69,10 @@ export function attachStatus(controller, current, account = () => undefined, {se
       }
       const {version, edition = "expansion"} = wanted;
       const {ok, reason, refused: denied} = await client.checkAccount({version, edition, username: credentials.username, token: credentials.token});
+      failures.worked("account test");
       if (!ok) [error, refused] = [reason, !!denied];
     } catch (failure) {
+      failures.failed("account test", failure);
       error = failure.status === 404 ? "Upgrade the Asset Library service. It can't test an account."
         : "The Asset Library couldn't test the account.";
     }
@@ -87,8 +90,8 @@ export function attachStatus(controller, current, account = () => undefined, {se
     void test(client, saved).finally(() => { if (testing === key) testing = undefined; });
   }
   controller.handle(LibraryStatusRequest, async () => {
-    const {client, job, pack} = current();
-    if (!client) return failure("not_configured", setup() ?? "Configure the Asset Library connection on the controller.");
+    const {client, job, pack, problem} = current();
+    if (!client) return failure("not_configured", setup());
     if (job?.state === "incompatible") return failure("incompatible", job.detail);
     try {
       const {requestKey, ...snapshot} = await client.dashboard();
@@ -104,6 +107,10 @@ export function attachStatus(controller, current, account = () => undefined, {se
           accountTestedAt: known?.at ?? null, accountError: known?.error ?? null, accountRefused: !!known?.refused, accountChecking: !known && !!testing});
       }
       const rows = exportStates(snapshot, inputKey, jobOf, pair => pair.packId === pack?.id && pair.version === job?.spec?.game, !!job?.busy);
+      if (problem && job.spec) {
+        const {packId, spec: {game: version}} = job, key = pairKey({packId, version});
+        rows.set(key, {exportedAt: null, ...rows.get(key), packId, version, state: "failed", reason: problem});
+      }
       for (const [key, {packId, version, task, error}] of jobs()) {
         const row = rows.get(key) ?? {packId, version, exportedAt: null, reason: null};
         if (task) rows.set(key, {...row, state: "working", reason: null});
@@ -112,7 +119,11 @@ export function attachStatus(controller, current, account = () => undefined, {se
       snapshot.exports = [...rows.values()];
       snapshot.choices = choices();
       delete snapshot.prepared;
-      if (!Value.Check(LibraryStatusRequest.Response.jsonSchema, snapshot) || !snapshot.ok) return incompatible();
+      if (!Value.Check(LibraryStatusRequest.Response.jsonSchema, snapshot) || !snapshot.ok) {
+        failures.failed("status", plain("The service answered in a format this plugin doesn't know."));
+        return incompatible();
+      }
+      failures.worked("status");
       const selected = snapshot.selected;
       if (!pack || pack.isDeleted) snapshot.selected = null;
       else if (!job.spec || requestKey !== job.spec.inputKey || selected?.packId !== pack.id ||
@@ -122,21 +133,20 @@ export function attachStatus(controller, current, account = () => undefined, {se
         selected.name = pack.name;
         selected.declaredTarget = pack.factorioVersion;
       }
+      if (problem && snapshot.selected) Object.assign(snapshot.selected, {state: "failed", reason: problem});
       return snapshot;
     } catch (error) {
+      failures.failed("status", error);
       if (error.status === 404) return incompatible();
-      if (error instanceof TypeError && error.cause || error.name === "TimeoutError") {
-        return failure("unreachable", "The controller could not reach the Asset Library.");
-      }
-      if (error.status >= 500) return failure("unavailable", "The Asset Library failed. Its log says why.");
-      return failure("unavailable", "Could not retrieve Asset Library status.");
+      return failure(isUnanswered(error) ? "unreachable" : "unavailable", explain(error));
     }
   });
 
-  controller.handle(AccountCheckRequest, async ({account: entered}) => {
+  controller.handle(AccountCheckRequest, async ({account: entered}, src) => {
     const {client} = current(), credentials = entered ?? account();
-    if (!client) return {error: "Connect the Asset Library first."};
+    if (!client) return {error: setup()};
     if (!credentials) return {error: "Enter the Factorio username and token."};
+    audit(src, "tested " + (entered ? "a" : "the saved") + " Factorio account.");
     const error = await test(client, credentials);
     return error ? {error} : {};
   });
@@ -150,15 +160,18 @@ export function attachStatus(controller, current, account = () => undefined, {se
     return error ? {error} : {};
   });
 
-  controller.handle(ClientDownloadRequest, async ({version, packId}) => {
+  controller.handle(ClientDownloadRequest, async ({version, packId}, src) => {
     const {client} = current(), credentials = account();
-    if (!client) return {error: "Configure the Asset Library connection on the controller."};
+    if (!client) return {error: setup()};
     if (!credentials) return {error: "Set the Factorio username and token in the controller's settings."};
     try {
       const edition = packId === undefined ? "expansion" : editionOf(controller.modPacks.get(packId));
       await client.downloadClient({version, edition, ...credentials});
+      audit(src, "started the download of Factorio " + version + ".");
+      failures.worked("download");
       return {};
     } catch (error) {
+      failures.failed("download", error);
       return {error: error.status === 400 ? error.message : "The Asset Library couldn't start the download."};
     }
   });

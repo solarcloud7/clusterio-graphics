@@ -1,7 +1,9 @@
 import {hash} from "node:crypto";
+import {requestKey} from "@solarcloud7/factorio-asset-service/packs";
+import {isVersion} from "../index.js";
+import {quote} from "./failures.js";
 
 const digest = value => hash("sha256", value);
-const version = /^\d+\.\d+\.\d+$/;
 const checksum = /^[a-f0-9]{40}$/;
 const byName = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 
@@ -15,7 +17,7 @@ export function describePack(pack, {gameVersion, modStore} = {}) {
   if (!pack || pack.isDeleted) return undefined;
   // The chosen version decides. The one written on the pack only counts when nobody chose.
   const game = gameVersion || pack.factorioVersion;
-  if (!Number.isSafeInteger(pack.id) || !version.test(game)) {
+  if (!Number.isSafeInteger(pack.id) || !isVersion(game)) {
     throw Object.assign(new Error("Choose an exact Factorio version for this pack"), {code: "UNPINNED"});
   }
   const names = value => pack.constructor.getBuiltinModNames(value);
@@ -24,7 +26,7 @@ export function describePack(pack, {gameVersion, modStore} = {}) {
   for (const mod of pack.mods.values()) {
     if (!mod.enabled) continue;
     const {name} = mod;
-    if (!/^[\w .-]+$/.test(name) || !version.test(mod.version)) throw new Error("Invalid mod pin");
+    if (!/^[\w .-]+$/.test(name) || !isVersion(mod.version)) throw new Error("The mod pack lists " + quote(name) + " with the version " + quote(mod.version) + ", which can't be used");
     if (builtin.has(name)) mods.push({name, version: game});
     // Another Factorio version has this one built in. Here it doesn't exist.
     else if (elsewhere.has(name) && !mod.sha1) continue;
@@ -32,7 +34,7 @@ export function describePack(pack, {gameVersion, modStore} = {}) {
       const archive = modStore?.getMod(name, mod.version);
       const sha1 = mod.sha1 ?? archive?.sha1;
       if (!checksum.test(sha1) || (archive && sha1 !== archive.sha1)) {
-        throw new Error("Missing or conflicting archive checksum for " + name);
+        throw new Error("Missing or conflicting archive checksum for " + quote(name));
       }
       mods.push({name, version: mod.version, sha1});
     }
@@ -50,9 +52,7 @@ export function describePack(pack, {gameVersion, modStore} = {}) {
   startup.settings.startup = new Map([...(pack.settings?.startup ?? [])].sort(([a], [b]) => byName(a, b)));
   // The standalone importer omits mod-settings.dat for Factorio defaults.
   // An empty controller map expresses precisely that same selection.
-  const settings = startup.settings.startup.size ? startup.toModSettingsDat() : undefined;
-  const inputs = {game, mods, settingsSha256: digest(settings ?? "")};
-  // A controller change detector only. The service chooses the verified revision.
-  return {packId: pack.id, ...inputs, settings: settings?.toString("base64"),
-    inputKey: digest(JSON.stringify(inputs))};
+  const dat = startup.settings.startup.size ? startup.toModSettingsDat() : undefined, settings = dat?.toString("base64");
+  // Two packs with the same key have the same artwork. The service still chooses the verified revision.
+  return {packId: pack.id, game, mods, settings, settingsSha256: digest(dat ?? ""), inputKey: requestKey({game, mods, settings})};
 }

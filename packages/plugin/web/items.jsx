@@ -101,7 +101,7 @@ function Problem({error, onRetry}) {
   }
   if (error.state === "resolving") return <Alert type="info" showIcon icon={<Spin size="small"/>} message={error.message}/>;
   if (error.state === "unconfigured") {
-    return <Alert type="warning" showIcon message="The controller isn't connected to an Asset Library yet."/>;
+    return <Alert type="warning" showIcon message={error.message}/>;
   }
   const denied = error.message === "Permission denied";
   return <Alert type="error" showIcon message={denied ? "You don't have permission to see these items" : "Couldn't load items"}
