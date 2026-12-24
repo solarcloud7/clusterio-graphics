@@ -256,10 +256,12 @@ test("a program that only listens can end", {timeout: 30_000}, async t => {
   t.after(() => rm(directory, {recursive: true, force: true}));
   await writeFile(trusted, secure.cert);
   // It listens to the service by address and by name, to an encrypted one, to one that refuses and to one that doesn't
-  // exist. Node connects differently to a name.
+  // exist. The name has two addresses, and nothing listens at the first one. Linux alone would leave that one out.
   const program = `
+    import dns from "node:dns";
     import {createServer} from "node:http";
     import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+    dns.lookup = (host, options, done) => done(null, [{address: "::1", family: 6}, {address: "127.0.0.1", family: 4}]);
     const refusing = createServer((request, response) => response.writeHead(404).end()).listen(0, "127.0.0.1", () => {
       refusing.unref();
       for (const [name, url] of Object.entries({plain: "http://127.0.0.1:${service.port}", named: "http://localhost:${service.port}",
