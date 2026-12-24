@@ -69,6 +69,7 @@ async function sha256(file, signal) {
 }
 
 // Fetch one full client at a time into its own folder. An existing folder is never written to.
+// `stallMs` limits the wait for an answer or for the next piece, because a connection can die without closing.
 export async function downloads({clientRoot, clientDownloads = false, factorioUrl = "https://www.factorio.com",
   retryMs = 5_000, stallMs = 60_000}, registry, announce = () => {}) {
   const build = builds[process.platform + "-" + process.arch];
@@ -137,7 +138,7 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
   async function receive(url, file, job) {
     for (let failures = 0;;) {
       const offset = (await present(file))?.size ?? 0;
-      // A connection can die without closing. Every piece that arrives starts this limit again.
+      // Every piece that arrives starts this limit again.
       const stalled = new AbortController();
       const timer = setTimeout(() => stalled.abort(), stallMs);
       const signal = AbortSignal.any([closing.signal, stalled.signal]);

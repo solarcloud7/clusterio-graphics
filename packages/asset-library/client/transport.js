@@ -62,6 +62,7 @@ export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 10
 
   async function exchange(path, method = "GET", value, binary = false, metadata) {
     const headers = {authorization: "Bearer " + token};
+    // A connection can die without closing, so no answer may take longer than `timeoutMs`.
     /** @type {RequestInit} */
     const options = {method, headers, redirect: "error", signal: AbortSignal.any([
       shutdown.signal, AbortSignal.timeout(timeoutMs)])};
@@ -114,10 +115,11 @@ export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 10
   // ends after `timeoutMs`. This isn't one of the counted `requests`, which are for something the program needs.
   // Resolves when it is over: "closed" after an answer, "silent" when nothing came for `silenceMs`, "refused" by a
   // service that doesn't have it or can't give it now, and "unreachable" without any answer.
-  /** @returns {Promise<"closed" | "silent" | "refused" | "unreachable">} */
+  /** @typedef {"closed" | "silent" | "refused" | "unreachable"} StreamEnd */
+  /** @returns {Promise<StreamEnd>} */
   function stream(path, silenceMs, signal, receive) {
     return new Promise(resolve => {
-      /** @type {"closed" | "silent" | "refused" | "unreachable"} */
+      /** @type {StreamEnd} */
       let end = "unreachable";
       const call = (endpoint.protocol === "https:" ? https : http).get(base + path, {agent: false, signal, timeout: silenceMs,
         headers: {authorization: "Bearer " + token, accept: "text/event-stream"}});

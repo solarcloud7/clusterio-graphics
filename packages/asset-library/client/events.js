@@ -26,6 +26,7 @@ function parse(text) {
 
 // One connection for all listeners, for as long as there is one. Whenever a change could have been missed, everything
 // counts as changed, so nobody needs to know how the connection is doing.
+/** @param {ReturnType<typeof import("./transport.js").transport>} io @param {number} pollMs */
 export function follow(io, pollMs) {
   const listeners = new Set();
   let told = false, stop = new AbortController();
