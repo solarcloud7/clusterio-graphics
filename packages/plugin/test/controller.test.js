@@ -15,6 +15,7 @@ import {archive, image, sha} from "../../../test/fixtures/installation.mjs";
 import {settings as expectedSettings, startupKey} from "../../../test/fixtures/startup.mjs";
 import {listen, openService} from "../../service/src/index.js";
 import setupController from "../controller/index.js";
+import {failureLog, tidy} from "../controller/failures.js";
 import {describePack} from "../controller/pack.js";
 import {recorder} from "./artwork-fixture.mjs";
 import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, ExportRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
@@ -856,6 +857,44 @@ test("each withdrawal is logged with its reason, and the page shows it until the
   await f.choose(2);
   assert.deepEqual(f.log.slice(before), [["info", "The artwork of mod pack 1 is withdrawn. The mod pack, its settings or the library has changed."]]);
   assert.equal(f.warnings.length, length);
+});
+
+test("no text from a pack, a setting, a person or the library can pass for a log entry of its own", async t => {
+  const f = await environment(t), forged = "x\n2026-01-01 [error] Forged \u2028\x9b31m" + "y".repeat(5000);
+  await f.wait(1);
+  f.controller.wsServer = {controlConnections: new Map([[1, {user: {name: forged}}]])};
+  f.fields["asset_library.instance_artwork"] = {[forged]: {packId: forged}};
+  await f.libraryStatus();
+  for (const change of [{name: forged, version: "1.0.0", enabled: true}, {name: "y".repeat(5000), version: "1.0.0", enabled: true},
+    {name: "extra", version: forged, enabled: true}]) {
+    f.packs.get(1).mods.set("extra", change);
+    await f.hooks.modPacksUpdated.invoke([f.packs.get(1)]);
+    assert.equal(f.provider.status(1).state, "unavailable");
+    assert.ok(f.provider.status(1).detail.length < 300);
+    f.packs.get(1).mods.delete("extra");
+    await f.hooks.modPacksUpdated.invoke([f.packs.get(1)]);
+    await f.wait(1);
+  }
+  const {mock} = t.mock.method(globalThis, "fetch", async () => Response.json({error: forged}, {status: 403}));
+  await f.request(ExportRequest, {packId: 2, version: game});
+  await f.request(ArtworkRequest, {action: "sources"});
+  await t.waitFor(() => assert.ok(f.warnings.some(text => /export failed/.test(text))));
+  mock.restore();
+  const written = f.log.filter(([, text]) => /Forged|yyy/.test(text));
+  assert.deepEqual(new Set(written.map(([level]) => level)), new Set(["warn", "info", "audit"]));
+  assert.ok(written.length >= 6);
+  for (const [, text] of written) {
+    assert.doesNotMatch(text, /[\p{Cc}\u2028]/u);
+    assert.ok(text.length <= 4000);
+  }
+});
+
+test("an unexpected failure is logged with its trace, and its message stays on one line", () => {
+  const {log, logger} = recorder();
+  failureLog(tidy(logger)).failed("items", new Error("first\nsecond"));
+  const [[level, text]] = log, [title, message, ...lines] = text.split("\n");
+  assert.deepEqual([level, title, message], ["error", "Asset Library items failed. first second", "first second"]);
+  assert.ok(lines.length && lines.every(line => /^ +at /.test(line)));
 });
 
 test("the same failure is logged once with its cause, until the reason changes or it works again", async t => {

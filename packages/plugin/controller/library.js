@@ -72,7 +72,9 @@ export function localLibrary({config, logger, failures, onChange, retryMs = 5_00
     try { started = child = fork(program(), [], {stdio: ["ignore", "ignore", "pipe", "ipc"], windowsHide: true, execArgv: []}); }
     catch (error) { return lost("It couldn't be started.", {cause: error.code ?? error.message}); }
     try { setPriority(started.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* Not every system allows it. */ }
-    started.stderr?.on("data", data => logger.warn("Asset Library: " + withoutFolders(data.toString().trim(), places)));
+    started.stderr?.on("data", data => {
+      for (const line of withoutFolders(data.toString().trim(), places).split("\n")) logger.warn("Asset Library: " + line);
+    });
     started.on("message", ({url, error}) => {
       if (error) cause = withoutFolders(error, places);
       else if (!stopped && child === started) {

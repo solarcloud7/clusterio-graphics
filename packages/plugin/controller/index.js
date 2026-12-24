@@ -6,7 +6,7 @@ import {attachStatus} from "./status.js";
 import {attachArtwork} from "./artwork.js";
 import {instanceChoices} from "./choices.js";
 import {exporter} from "./exports.js";
-import {describeError, explain, failureLog, isOutage, isRejection} from "./failures.js";
+import {describeError, explain, failureLog, isOutage, isRejection, tidy} from "./failures.js";
 import {itemReaders} from "./items.js";
 import {missingMods, supplyMods} from "./mods.js";
 import {describePack} from "./pack.js";
@@ -36,10 +36,10 @@ function absence(missing = []) {
   return [...games, missingMods(missing.filter(({kind}) => kind === "archive"))].filter(Boolean).join(" ");
 }
 
-export default async function setupController({controller, plugin, logger}, {
+export default async function setupController({controller, plugin, logger: output}, {
   token = process.env.FACTORIO_ASSET_CONTROLLER_TOKEN, retryMs = 30_000, service,
 } = {}) {
-  const {config, hooks} = controller;
+  const {config, hooks} = controller, logger = tidy(output);
   const principal = () => config.get("controller.default_mod_pack_id");
   const changes = new Set(), publications = new Set(), failures = failureLog(logger);
   // Coverage describes the publication. The job's state describes synchronization.
@@ -108,7 +108,7 @@ export default async function setupController({controller, plugin, logger}, {
   });
 
   function notify(listeners, value) {
-    const failed = error => logger.error("Asset Library listener failed.\n" + (error?.stack ?? error));
+    const failed = error => logger.error("Asset Library listener failed.", error ?? "Unknown error");
     for (const listener of [...listeners]) {
       try { Promise.resolve(listener(value)).catch(failed); } catch (error) { failed(error); }
     }

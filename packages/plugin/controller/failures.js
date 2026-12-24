@@ -2,6 +2,17 @@
 export const areas = Object.freeze(["synchronization", "status", "items", "files", "inventory", "pack", "connection",
   "process", "download", "account test"]);
 
+// Text from packs, settings and other programs reaches the log. A line break in it would look like another entry.
+export const oneLine = text => String(text).replace(/[\p{Cc}\u2028\u2029]+/gu, " ").slice(0, 4000);
+export const quote = value => oneLine(JSON.stringify(value) ?? value).slice(0, 100);
+// Only the trace of an unexpected error has several lines.
+export const trace = error => error?.stack ? [oneLine(error.message), ...error.stack.split("\n").filter(line => /^ +at /.test(line))].join("\n") : oneLine(error);
+
+export function tidy(logger) {
+  const write = level => (text, error) => logger[level](oneLine(text) + (error ? "\n" + trace(error) : ""));
+  return {error: write("error"), warn: write("warn"), audit: write("audit"), info: write("info")};
+}
+
 // Name each network failure. An unrecognized failure says nothing about the service.
 const networkErrors = new Set(["ECONNREFUSED", "ECONNRESET", "ECONNABORTED", "EPIPE", "ETIMEDOUT", "EHOSTUNREACH",
   "ENETUNREACH", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT",
@@ -49,7 +60,7 @@ export function failureLog(logger) {
     const known = told.get(key);
     told.set(key, {affected: new Set(known?.affected).add(area), outage});
     if (known && !known.again) return;
-    if (unexpected) logger.error(text + "\n" + unexpected.stack);
+    if (unexpected) logger.error(text, unexpected);
     else logger.warn(text);
   }
 

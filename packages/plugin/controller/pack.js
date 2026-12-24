@@ -1,6 +1,7 @@
 import {hash} from "node:crypto";
 import {requestKey} from "@solarcloud7/factorio-asset-service/packs";
 import {isVersion} from "../index.js";
+import {quote} from "./failures.js";
 
 const digest = value => hash("sha256", value);
 const checksum = /^[a-f0-9]{40}$/;
@@ -25,7 +26,7 @@ export function describePack(pack, {gameVersion, modStore} = {}) {
   for (const mod of pack.mods.values()) {
     if (!mod.enabled) continue;
     const {name} = mod;
-    if (!/^[\w .-]+$/.test(name) || !isVersion(mod.version)) throw new Error("The mod pack lists " + name + " with the version " + mod.version + ", which can't be used");
+    if (!/^[\w .-]+$/.test(name) || !isVersion(mod.version)) throw new Error("The mod pack lists " + quote(name) + " with the version " + quote(mod.version) + ", which can't be used");
     if (builtin.has(name)) mods.push({name, version: game});
     // Another Factorio version has this one built in. Here it doesn't exist.
     else if (elsewhere.has(name) && !mod.sha1) continue;
@@ -33,7 +34,7 @@ export function describePack(pack, {gameVersion, modStore} = {}) {
       const archive = modStore?.getMod(name, mod.version);
       const sha1 = mod.sha1 ?? archive?.sha1;
       if (!checksum.test(sha1) || (archive && sha1 !== archive.sha1)) {
-        throw new Error("Missing or conflicting archive checksum for " + name);
+        throw new Error("Missing or conflicting archive checksum for " + quote(name));
       }
       mods.push({name, version: mod.version, sha1});
     }
