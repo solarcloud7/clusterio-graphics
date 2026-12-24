@@ -22,7 +22,7 @@ const selection = "clusterio.default";
 const spec = {game, mods: [base, {name: "quality", version: game}]};
 
 // Pack a generated client the way Factorio does, in one top folder, and serve it like factorio.com.
-async function site(t, {respond, sums} = {}) {
+async function site(t, {respond, sums, settleMs = 20} = {}) {
   const f = await installation(t);
   const folder = join(f.dir, "Factorio_" + game);
   await rename(f.client, folder);
@@ -47,7 +47,7 @@ async function site(t, {respond, sums} = {}) {
   t.after(() => { server.closeAllConnections(); server.close(); });
   const clientRoot = join(f.dir, "clients");
   await mkdir(clientRoot);
-  const options = {directory: join(f.dir, "private"), clientRoot, clientDownloads: true, retryMs: 5, settleMs: 20, recheckMs: 0,
+  const options = {directory: join(f.dir, "private"), clientRoot, clientDownloads: true, retryMs: 5, settleMs, recheckMs: 0,
     factorioUrl: "http://127.0.0.1:" + server.address().port, run: (_, __, {cwd}) => emitDump(cwd, {item: {}, recipe: {}})};
   const api = await openService(options);
   t.after(() => api.close());
@@ -260,17 +260,18 @@ test("a client installed by another program is noticed once it is complete", {sk
 });
 
 test("a client that is still being copied is looked at again when it is complete", {skip: !supported}, async t => {
-  const f = await site(t), source = join(f.dir, "Factorio_" + game), target = join(f.clientRoot, game);
+  const f = await site(t, {settleMs: 400}), source = join(f.dir, "Factorio_" + game), target = join(f.clientRoot, game);
   await cp(join(source, "bin"), join(target, "bin"), {recursive: true});
-  // It grows while the library looks, so nothing is read yet.
-  const looking = f.api.select(selection, spec, {packId: 1});
-  for (let i = 0; i < 20; i++) {
-    await writeFile(join(target, "part-" + i), "");
+  // It grows for as long as the library looks, so nothing is read yet.
+  let looking = true, parts = 0;
+  const first = f.api.select(selection, spec, {packId: 1}).finally(() => { looking = false; });
+  while (looking) {
+    await writeFile(join(target, "part-" + parts++), "");
     await wait(5);
   }
-  assert.equal((await looking).phase, "acquiring");
+  assert.equal((await first).phase, "acquiring");
   assert.deepEqual(f.api.dashboard().clients, []);
-  for (let i = 0; i < 20; i++) await rm(join(target, "part-" + i));
+  for (let i = 0; i < parts; i++) await rm(join(target, "part-" + i));
   // Stopped halfway, it is refused, and read again once more files arrive.
   assert.equal((await f.api.select(selection, spec, {packId: 1})).phase, "acquiring");
   assert.equal(f.api.dashboard().clients[0].verification, "rejected");
