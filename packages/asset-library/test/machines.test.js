@@ -182,13 +182,12 @@ test("a visual-only mod can reuse one generated sheet at the same shift with dis
 });
 
 test("chosen animation, render layer and mask inputs remain separate from recipe and activity decisions", () => {
-  const set = {render_layer: "lower-object", idle_animation: sprite("idle"), animation: sprite("active"),
+  const set = {idle_animation: sprite("idle"), animation: sprite("active"),
     working_visualisations: [working(sprite("team", {flags: ["mask"], apply_runtime_tint: true})),
       {always_draw: true, animation: sprite("lamp"), apply_tint: "status"}]};
   assert.deepEqual(names(machinePicture(machine(set))), ["idle.png", "team.png", "lamp.png"]);
   const active = machinePicture(machine(set), {active: true});
   assert.deepEqual(names(active), ["active.png", "team.png", "lamp.png"]);
-  assert.equal(active.layers[0].renderLayer, "lower-object");
   assert.equal(active.layers[1].runtimeTint, true);
   assert.equal(active.layers[2].applyTint, "status");
   const both = machinePicture(machine({...set, always_draw_idle_animation: true}), {active: true});

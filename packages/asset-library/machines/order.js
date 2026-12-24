@@ -17,5 +17,6 @@ export const renderLayers = Object.freeze(["zero", "background-transitions", "un
 const position = new Map(renderLayers.map((name, i) => [name, i]));
 
 // From back to front. Parts of one render layer follow `secondary_draw_order`, and equal ones keep their order.
+// Factorio doesn't document where it draws shadows and lights, so this holds for ordinary artwork only.
 export const drawingOrder = layers => layers.toSorted((a, b) =>
   position.get(a.renderLayer) - position.get(b.renderLayer) || a.secondaryDrawOrder - b.secondaryDrawOrder);

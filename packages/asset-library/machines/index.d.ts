@@ -91,7 +91,10 @@ export interface MachineLayer extends LayerStyle {
 }
 
 export interface MachinePicture {
-  /** From back to front. */
+  /**
+   * `body` and `glow` are from back to front. Factorio doesn't document where it draws a shadow or light among them, so
+   * decide that by the `role`.
+   */
   layers: MachineLayer[];
   bounds: {width: number; height: number; anchorX: number; anchorY: number} | null;
   /** `path` is a place in the prototype, or the name of a refused option. */

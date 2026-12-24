@@ -65,7 +65,9 @@ export function machinePicture(prototype, options = {}) {
   }
   const side = sides[direction / 4];
   const set = graphics ?? {};
-  const base = {offset: zero, renderLayer: set.render_layer ?? "object", order: 0};
+  // Only the graphics sets of fusion machines have a render layer of their own.
+  const renderLayer = (/^fusion-(generator|reactor)$/.test(prototype.type) ? set.render_layer : undefined) ?? "object";
+  const base = {offset: zero, renderLayer, order: 0};
   // Lua writes an empty table for no states.
   const states = Object.keys(set.states ?? {}).length ? set.states : undefined;
   const state = options.state === undefined ? states?.[0]?.name : options.state;

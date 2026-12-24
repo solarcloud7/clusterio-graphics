@@ -22,6 +22,11 @@ test("a render layer inside a sprite isn't read, because Factorio has it only be
   const [layer] = machinePicture(visual({render_layer: "wires", animation: sprite({render_layer: "cursor"})})).layers;
   assert.equal(layer.renderLayer, "wires");
   assert.equal(machinePicture(visual({animation: {layers: [sprite({render_layer: "cursor"})]}})).layers[0].renderLayer, "object");
+  // Only the graphics sets of fusion machines have one of their own.
+  const body = (type, set) => machinePicture({type, graphics_set: {render_layer: "wires", ...set}}).layers[0].renderLayer;
+  assert.equal(body("furnace", {animation: sprite()}), "object");
+  assert.equal(body("fusion-reactor", {structure: sprite()}), "wires");
+  assert.equal(body("fusion-generator", {north_graphics_set: {animation: sprite()}}), "wires");
 });
 
 test("a still picture doesn't move because of values that only animations have", () => {

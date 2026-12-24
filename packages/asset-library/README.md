@@ -66,7 +66,7 @@ prototype from the same pack as your textures.
 import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
 
 // `drawLayer` is yours: cut `region` out of the file `filename`, multiply it by `tint`, and draw it with `blend`
-// at x and y, `width` by `height` pixels large. The layers come from back to front.
+// at x and y, `width` by `height` pixels large. These layers come from back to front.
 export function drawMachine(prototype, drawLayer) {
   const {layers, gaps, bounds} = machinePicture(prototype, {direction: 4});
   for (const {path, reason} of gaps) console.warn("Missing in the picture:", path, reason);
@@ -83,6 +83,8 @@ Every texture of the prototype ends up in exactly one place:
 - `layers` are drawn. Each has a `role`, a word from the same list as for belts
   and pipes. You get `body` and `glow`, the ordinary artwork. Ask for more with
   `roles: ["body", "glow", "shadow"]`. The game draws a `glow` once more as a light.
+  Only `body` and `glow` are in drawing order. Factorio doesn't document where it
+  draws a shadow or light among them, so place those yourself.
 - `excluded` are known parts that this picture doesn't show, such as a frozen
   patch, another direction or a pipe connection.
 - `gaps` are parts that couldn't be selected, also unknown ones from a mod. The
