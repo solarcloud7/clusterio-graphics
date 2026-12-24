@@ -18,7 +18,9 @@ const resolved = {...issued, state: "resolved", revision: "b".repeat(64), resolu
 const ready = {...resolved, state: "ready", coverage, applications: [{name: "atlas", coverage}]};
 const missingMods = [{name: "maraxsis", version: "1.42.1"}];
 const missing = {version: client.version, build: "unknown", manifest: null,
-  selections: [selection], reason: "Factorio 2.1.25 is unavailable."};
+  selections: [selection], reason: "Factorio 2.1.25 is unavailable.", edition: "expansion"};
+const fetching = {version: client.version, edition: "expansion", phase: "downloading", received: 1_250_000_000,
+  total: 2_500_000_000, reason: null};
 const partial = {...coverage, state: "incomplete", requiredGaps: 1};
 const snapshot = (selected, clients = [client], missingClients = []) =>
   ({schema: 1, ok: true, observedAt: at, clients, missingClients, selected});
@@ -31,6 +33,8 @@ export const statusFixtures = {
     build: "unknown", verifiedAt: null, reason: "Missing base graphics. Use the full client.", selections: []}]),
   waiting: snapshot({...issued, state: "waiting_for_client", reason: missing.reason, clientId: null,
     previousRevision: "c".repeat(64), missingMods}, [], [missing]),
+  downloading: {...snapshot({...issued, state: "waiting_for_client", reason: missing.reason}, [], [missing]),
+    downloads: {blocked: null, account: true, current: fetching}},
   mods: snapshot({...issued, state: "waiting_for_mods", missingMods, reason: "Waiting for maraxsis 1.42.1."}),
   resolving: snapshot({...issued, state: "resolving"}),
   resolved: snapshot(resolved),

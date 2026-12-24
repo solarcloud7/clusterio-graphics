@@ -2,7 +2,7 @@
 
 [Consumer guides](README.md) · [API and contract tests](../chat-relay.md)
 
-Chat Relay connects once through `AssetLibrary.connect(context)`. It resolves the effective pack ID and calls `connection.forPack(id)`. The [Graphics plugin](../clusterio.md) publishes only the controller default pack. A different instance assignment receives no art. The provider supplies Factorio artwork to the controller. The text fallback works without a publication.
+Chat Relay connects once through `AssetLibrary.connect(context)`. It resolves the effective pack ID and calls `connection.forPack(id)`. The [Clusterio Asset Library plugin](../clusterio.md) publishes only the controller default pack. A different instance assignment receives no art. The provider supplies Factorio artwork to the controller. The text fallback works without a publication.
 
 ## When does a preview become an upload?
 
@@ -33,7 +33,7 @@ The library [looks up the requested name](integrating.md#select-an-image) in the
 
 ## What changes for an operator?
 
-1. Check **Emojis** or `icons doctor` for the intended pack. Chat Relay labels the Asset Library source **Graphics**, matching the plugin ID `graphics`.
+1. Check **Emojis** or `icons doctor` for the intended pack. Chat Relay labels the Asset Library source **Graphics**, after the plugin's earlier name.
 2. Review changed images and emoji slot usage. A catalog refresh updates inventory without uploading or deleting emojis.
 3. Approve the selection in Chat Relay. The controller verifies the current revision and actual composed image before an upload. If the catalog changes during review, choose **Refresh** and review the new selection.
 

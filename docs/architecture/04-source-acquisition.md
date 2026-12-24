@@ -58,7 +58,7 @@ flowchart TD
 
 | Input | Controller | Standalone |
 |---|---|---|
-| Game | The plugin sends an exact version. A partial target requires a matching configured version. | The selection specifies an exact version and can pin an installation manifest and build. |
+| Game | The plugin sends the exact version selected for the pack. | The selection specifies an exact version and can pin an installation manifest and build. |
 | Mods | The plugin reports enabled built-ins and external pins. It streams missing ZIPs from the mod store. | The importer uses the configured archive paths for missing pins. |
 | Startup settings | The plugin serializes the sorted startup values with Clusterio's `ModPack` serializer. | The configuration supplies compatible settings bytes or omits them for defaults. |
 

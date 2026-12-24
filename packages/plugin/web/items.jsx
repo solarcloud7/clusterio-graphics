@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {Alert, Button, Empty, Input, Modal, Select, Spin, Typography} from "antd";
 import {count, plural} from "./format.js";
+import {useUpdates} from "./updates.js";
 
 const {Text} = Typography;
 const pageSize = 120, recheckMs = 3_000;
@@ -32,8 +33,8 @@ function useItems(client, {search, category, shown, turn}) {
     }).catch(failure => live && setState({key, items: [], error: failure}));
     return () => { live = false; };
   }, [client, key, loading, items.length]);
-  // While the next answer is on its way, a pack in preparation still is, and the filter keeps its choices.
-  const preparing = loading && state.error?.state === "resolving" ? state.error : undefined;
+  // While the next answer is on its way, the last problem still counts, and the filter keeps its choices.
+  const preparing = loading && state.error?.state !== "changed" ? state.error : undefined;
   return {...current, loading, error: error ?? preparing, categories: state.categories ?? []};
 }
 
@@ -108,7 +109,7 @@ function Problem({error, onRetry}) {
     action={<Button size="small" onClick={onRetry}>Try again</Button>}/>;
 }
 
-export function Items({client, refreshes, colors, onFirst}) {
+export function Items({client, colors, onFirst}) {
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
@@ -118,7 +119,7 @@ export function Items({client, refreshes, colors, onFirst}) {
   const [failure, setFailure] = useState();
   const [selected, setSelected] = useState();
   const [open, setOpen] = useState(false);
-  const list = useItems(client, {search, category, shown, turn: refreshes + "/" + reloads});
+  const list = useItems(client, {search, category, shown, turn: reloads});
   const {items, total, error, loading, snapshot, pack, categories} = list;
   const known = useRef();
   const {pictures} = client;
@@ -148,7 +149,7 @@ export function Items({client, refreshes, colors, onFirst}) {
     return () => clearTimeout(timer);
   }, [input]);
   // A failed picture belongs to the list it was in.
-  useEffect(() => setFailure(undefined), [search, category, refreshes, reloads]);
+  useEffect(() => setFailure(undefined), [search, category, reloads]);
   useEffect(() => { if (error || total !== undefined) onFirst(error?.state); }, [error, total, onFirst]);
   useEffect(() => {
     if (error?.state === "changed") return reload();
@@ -166,6 +167,14 @@ export function Items({client, refreshes, colors, onFirst}) {
   }, [snapshot]);
 
   const problem = error?.state === "changed" ? undefined : error;
+  // Notice a new pack, or that a problem is over. An outage keeps what is already here.
+  useUpdates(async () => {
+    if (error) return reload();
+    if (!snapshot) return undefined;
+    return client.listItems({search: "", category: "", offset: 0, limit: 1, snapshot}).then(() => {}, failure => {
+      if (failure.state === "changed" || failure.message === "Permission denied") reload();
+    });
+  });
   useEffect(() => { if (problem) close(); }, [problem]);
   const label = category && categoryNames[category][1];
   let summary = "Loading items…";

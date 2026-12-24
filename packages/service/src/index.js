@@ -1,7 +1,11 @@
 export {listen} from "./api/http.js";
+import {Refusal} from "./refusal.js";
 import {claim} from "./storage/lease.js";
+import {downloads} from "./acquisition/download.js";
 import {sources} from "./acquisition/sources.js";
 import {railMeasurements} from "./definitions/rail-ids.js";
+import {beltTables} from "./assets/belts.js";
+import {pipeTables} from "./assets/pipes.js";
 import {railProfile} from "./assets/rail-profile.js";
 import {definitions} from "./definitions/resolve.js";
 import {assets} from "./assets/library.js";
@@ -10,14 +14,14 @@ import {selections} from "./packs/selections.js";
 import {inventory, parseSpec} from "./packs/spec.js";
 
 export async function openService(options) {
-  const {store, release} = await claim(options.directory);
+  const {store, release} = await claim(options.directory, options.program);
   try {
-    const api = await initialize(store, options);
+    const {api, stop} = await initialize(store, options);
     let closing;
     const active = new Set();
     function guard(fn) {
       return (...args) => {
-        if (closing) throw new Error("Asset service closed");
+        if (closing) throw new Refusal("The Asset Library is stopping.", 503);
         const result = fn(...args);
         if (result instanceof Promise) {
           active.add(result);
@@ -29,7 +33,7 @@ export async function openService(options) {
     }
     const functions = Object.entries(api).map(([name, fn]) => [name, guard(fn)]);
     return Object.freeze({...Object.fromEntries(functions),
-      close() { return closing ??= Promise.allSettled([...active]).then(release); }});
+      close() { return closing ??= Promise.allSettled([...active, stop()]).then(release); }});
   } catch (error) {
     await release();
     throw error;
@@ -43,8 +47,11 @@ async function initialize(store, options) {
   const measure = railMeasurements(store, resolver, options);
   const images = processor(store, options);
   const library = assets(store, images);
-  const assignments = await selections(store, original, resolver, library);
-  return Object.freeze({
+  const clients = await downloads(options, original.registry);
+  const assignments = await selections(store, original, resolver, library, clients);
+  const api = Object.freeze({
+    downloadClient: clients.start,
+    checkAccount: clients.checkAccount,
     importInstallation: original.importInstallation,
     importMod: original.importMod,
     listSources: original.listSources,
@@ -58,6 +65,8 @@ async function initialize(store, options) {
       return {installation: game?.id, mods: mods.map(({id, name, version}) => ({id, name, version})), missing};
     },
     ...assignments,
+    async belts(revision) { return beltTables(await resolver.open(revision)); },
+    async pipes(revision) { return pipeTables(await resolver.open(revision)); },
     async railProfile(revision) { return railProfile(await resolver.open(revision), measure); },
     async batch(revision, requests) {
       const originals = Array.isArray(requests) && requests.every(query => query?.kind === "original");
@@ -73,4 +82,5 @@ async function initialize(store, options) {
         processing: images.stats});
     },
   });
+  return {api, stop: clients.close};
 }

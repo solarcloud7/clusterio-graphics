@@ -6,9 +6,11 @@ All paths below follow `/v1/`. Authenticate with a bearer token. JSON requests u
 
 | Method | Path | Result |
 |---|---|---|
-| GET | `dashboard` | Controller or administrator only. Recorded client inventory, missing versions, scoped selections, application counts and last resolution. See `DashboardSnapshot` in the public client types. |
+| GET | `dashboard` | Controller or administrator only. Recorded client inventory, missing versions, scoped selections, `exports` and `prepared` artwork for each version and pack, application counts and last resolution. See `DashboardSnapshot` in the public client types. |
+| POST | `clients` | Controller or administrator only. Download a full client with `{version, edition, username, token}`. Returns at once. Progress is in `dashboard`. |
 | GET | `selections` | Current assignment names |
 | GET | `selections/{name}` | Lightweight pointer, generation, phase, revision and definition identity when resolved |
+| POST | `account` | Test a Factorio account with factorio.com. The reply is `{ok, reason, refused}`. Only a denied username or token is `refused`. Nothing is stored |
 | GET | `selections/{name}/status` | Fresh coverage report with required and optional gaps |
 | POST | `selections/{name}` | Select `{spec, packId?, expected?}`. A supplied expected generation, or null for a new name, guards against stale updates |
 | POST | `selections/{name}/retry` | Retry `{generation}` after a repair or upload |
@@ -21,12 +23,25 @@ All paths below follow `/v1/`. Authenticate with a bearer token. JSON requests u
 | PUT / DELETE | `applications/{name}` | Install or withdraw requirements |
 | POST | `revisions/{revision}/batch` | One to 256 asset requests, results in request order |
 | GET | `revisions/{revision}/icons/{category}` | Names, types, input identities and gaps without rendering. `?capped=true` plans each icon at its limited size |
+| GET | `revisions/{revision}/belts` | Every kind of belt with its original sheet, the row of each direction, curve and end, and its animation |
+| GET | `revisions/{revision}/pipes` | Every kind of pipe with a named picture for each combination of connected sides |
 | GET | `revisions/{revision}/images/{sha256}` | Exact prepared PNG. Include `?original=…` for the verified source path of an original |
 | GET | `stats` | Administrative counters for this process |
 
 A source ID identifies the complete file manifest. The count includes invalid or unsupported PNGs, which have null dimensions and cannot be downloaded. A download must match the exact relative path, encoded size and digest. The `x-asset-work` response header on each successful request contains a JSON object with `reads` (verified original reads), `definitionRuns`, `decodes` and `transforms` (crops, resizes, tints and composites). Counts cover operations started by this service request. Browser display and client transfers are separate. A missing header means measurement is unavailable.
 
 A reader can list assignments, inspect status and read revision assets. An application credential adds declaration management for that name. A controller credential adds inspection, archive supply and assignment updates to its configured selection. Only controller and administrator credentials can browse the artwork of every retained source, including unassigned sources. An administrator can operate all assignments and declarations. Local installation paths, capture execution and cleanup are never network inputs.
+
+| Status | Meaning | What to do |
+|---|---|---|
+| 400, 413, 415 | The service checked the request and refused it. `error` says what is wrong with it. | Change the request |
+| 401, 403 | The credential is unknown, or isn't allowed to do this. | Check the token |
+| 404 | The selection, revision, source, picture or address is unknown. | Ask for something else |
+| 409 | The selection changed in the meantime. | Read the selection again |
+| 500 | The service failed, such as on a damaged file. Its log says why. | Keep what you have and tell the administrator |
+| 503 | The service can't do this right now, such as with a full disk, or it is stopping. | Keep what you have and try again |
+
+An error the service doesn't know is always a fault, never a refused request. The log names the cause without tokens, addresses or folders, and repeats the same fault at most once a minute.
 
 ## Requests and images
 

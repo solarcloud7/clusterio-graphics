@@ -2,7 +2,7 @@
 import {hash} from "node:crypto";
 import {createServer} from "node:http";
 import {once} from "node:events";
-import {access, readFile, readdir, rename} from "node:fs/promises";
+import {access, readFile, readdir, rename, rm} from "node:fs/promises";
 import {createRequire} from "node:module";
 import {dirname, join} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -34,11 +34,17 @@ Object.assign(plugin, {container, package: (await container.get("./package.json"
 lib.logger.add(new lib.ConsoleTransport({level: "verbose", format: new lib.WebConsoleFormat()}));
 lib.registerPluginMessages([plugin]);
 lib.registerPluginPermissions([plugin]);
-// The About dialog counts these. The plugin itself uses none of them.
-const none = [new Map(), true];
-const empty = {subscribe: () => () => {}, getSnapshot: () => none};
+// Stands in for Clusterio's live lists. A test can replace the rows at any time.
+function store(Type, rows = []) {
+  const listeners = new Set(), read = rows => [new Map(rows.map(row => [row.id, Type.fromJSON(row)])), true];
+  let snapshot = read(rows);
+  return {getSnapshot: () => snapshot, set(rows) { snapshot = read(rows); for (const listener of listeners) listener(); },
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }};
+}
+const empty = store();
+window.cluster = {instances: store(lib.InstanceDetails, window.clusterRows?.instances), modPacks: store(lib.ModPack, window.clusterRows?.modPacks)};
 const control = {
-  hosts: empty, instances: empty, users: empty, plugins: new Map(), loadedPlugins: new Map(),
+  hosts: empty, ...window.cluster, users: empty, plugins: new Map(), loadedPlugins: new Map(),
   hooks: new WebHooks(lib.logger), accountName: "tester",
   accountRoles: [{id: 1, name: "Viewer", permissions: window.permissions}],
   onAccountUpdate() {}, offAccountUpdate() {},
@@ -64,7 +70,8 @@ async function bundle(root, plugins, outDir) {
 async function buildShell() {
   const lock = await readFile(join(root, "../../pnpm-lock.yaml"), "utf8");
   const shell = join(local, "shell-" + hash("sha256", lock + webUi + host).slice(0, 16));
-  if (await access(shell).then(() => true, () => false)) return shell;
+  const built = () => access(shell).then(() => true, () => false);
+  if (await built()) return shell;
   const id = join(webUi, entry).replaceAll("\\", "/");
   // The published web_ui omits the changelog its shell imports.
   const virtual = {name: "test:host", enforce: "pre",
@@ -75,7 +82,11 @@ async function buildShell() {
     load: source => source === id ? host : source === "\0changelog" ? "export default '';" : null};
   const pending = shell + "-" + process.pid;
   await bundle(webUi, [virtual, clusterioApp({entry})], pending);
-  await rename(pending, shell);
+  try { await rename(pending, shell); } catch (error) {
+    // Another browser test finished the same shell first.
+    if (!await built()) throw error;
+    await rm(pending, {recursive: true, force: true});
+  }
   return shell;
 }
 

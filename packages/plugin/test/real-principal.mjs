@@ -12,7 +12,7 @@ import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import setupController from "../controller/index.js";
 import {describePack} from "../controller/pack.js";
 import {listen, openService} from "../../service/src/index.js";
-import {ArtworkRequest, GraphicsCommand, LibraryStatusRequest, plugin} from "../index.js";
+import {LibraryCommand, plugin} from "../index.js";
 import {sample, sampleArchive, startupKey} from "../../../test/fixtures/startup.mjs";
 
 const [dataDir, staged] = process.argv.slice(2);
@@ -46,7 +46,7 @@ const token = randomUUID();
 const readToken = randomUUID();
 const http = await listen(service, {readToken, controllerToken: token});
 const direct = AssetLibrary.connectService({url: http.url, token: readToken});
-const fields = {"controller.default_mod_pack_id": 1, "graphics.service_url": http.url};
+const fields = {"controller.default_mod_pack_id": 1, "asset_library.service_url": http.url};
 const config = {get: key => fields[key]};
 const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "shutdown"]
   .map(key => [key, new AsyncHook()]));
@@ -55,8 +55,8 @@ let command;
 const controller = {config, hooks, modPacks: packs, instances: new Map(),
   modStore: new ModStore(modsDir, new Map(list.map(pin => [pin.name + "_" + pin.version + ".zip", pin]))),
   handle(type, handle) {
-    if (type === GraphicsCommand) command = handle;
-    else assert.ok(type === ArtworkRequest || type === LibraryStatusRequest);
+    if (type === LibraryCommand) command = handle;
+    else assert.ok(plugin.messages.includes(type), type.name);
   },
   sendTo() { throw new Error("Unexpected host access"); },
 };

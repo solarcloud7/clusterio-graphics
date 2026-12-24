@@ -52,7 +52,7 @@ test("only the single public library with exact files and dependencies qualifies
     const paths = [...pkg.files, "package.json"];
     const check = (changes, files = paths) => validateLibrary(key, {...pkg, ...changes}, files, pkg.version);
     check({});
-    for (const changes of [{name: "@solarcloud7/clusterio-graphics"}, {private: true}, {scripts: {}}, {version: "bad"}]) {
+    for (const changes of [{name: "@solarcloud7/clusterio-asset-library-plugin"}, {private: true}, {scripts: {}}, {version: "bad"}]) {
       assert.throws(() => check(changes));
     }
     assert.throws(() => check({}, [...paths, "extra.js"]));

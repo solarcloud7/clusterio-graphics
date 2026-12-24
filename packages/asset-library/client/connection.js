@@ -2,10 +2,14 @@ import {randomUUID} from "node:crypto";
 import {digest} from "../reader/internal.js";
 import {createPack, createSnapshot} from "../reader/selection.js";
 
+// The plugin was called "graphics" before.
+const names = ["asset_library", "graphics"];
+
 async function discover(plugins, warn, refresh, detach) {
   try {
-    if (!plugins?.checkEnabled("graphics")) return;
-    const api = await plugins.waitFor("graphics");
+    const name = plugins && names.find(name => plugins.checkEnabled(name));
+    if (!name) return;
+    const api = await plugins.waitFor(name);
     if (["catalog", "onCatalogChanged"].every(key => typeof api?.[key] === "function")
       && (typeof api.openSnapshot === "function" || typeof api.openReader === "function")) {
       const unsubscribe = api.onCatalogChanged(refresh);

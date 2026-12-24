@@ -43,7 +43,7 @@ try {
       const runtime = /^(README\.md|package\.json|[\w-]+\.(js|d\.ts))$/.test(path);
       const web = pkg === "plugin" && /^dist\/web\/(manifest\.json|static\/[\w-]+\.js(\.map)?)$/.test(path);
       const scene = pkg === "capture" && ["control.lua", "upperRegular-line.json"].includes(path);
-      const client = pkg === "asset-library" && /^(client|reader|images|offline|rails|machines)\/[\w-]+\.(js|d\.ts)$/.test(path);
+      const client = pkg === "asset-library" && /^(belts|client|reader|images|machines|offline|pipes|rails)\/[\w-]+\.(js|d\.ts)$/.test(path);
       const controller = pkg === "plugin" && /^(controller\/[\w-]+\.js|web\/[\w-]+\.(js|jsx|css))$/.test(path);
       const service = pkg === "service" && (path === "src/definitions/rail-ids.lua" ||
         /^(cli|src(\/(acquisition|api|assets|definitions|storage|packs|processing))?)\/[\w-]+\.js$/.test(path));
@@ -73,28 +73,24 @@ try {
   const {main} = await json(join(web, "manifest.json"));
   const bundle = await import(pathToFileURL(join(web, main)));
   const {plugin} = await bundle.get("./");
-  assert.equal(plugin.name, "graphics");
+  assert.equal(plugin.name, "asset_library");
   assert.equal(plugin.title, "Clusterio Asset Library");
   assert.equal(plugin.hostEntrypoint, undefined);
   assert.equal(plugin.webEntrypoint, "./web");
   assert.ok(plugin.routes.includes("/asset-library"));
   assert.equal(plugin.controllerEntrypoint, "controller/index.js");
-  assert.equal((await bundle.get("./package.json")).version, versions.get("@solarcloud7/clusterio-graphics"));
+  assert.equal((await bundle.get("./package.json")).version, versions.get("@solarcloud7/clusterio-asset-library-plugin"));
 
-  const tests = ["packages/asset-library/test/machines.test.js",
-    "packages/asset-library/test/machines-assemblies.test.js", "packages/asset-library/test/machines-direct.test.js",
-    "packages/asset-library/test/machines-extras.test.js", "packages/asset-library/test/machines-special.test.js",
-    "packages/asset-library/test/signals.test.js", "packages/asset-library/test/elevated.test.js",
-    "packages/asset-library/test/rails.test.js", "packages/service/test/rail-profile.test.js",
-    "test/connection.test.js", "test/cache.test.js", "test/capture.test.js", "test/definitions.test.js", "test/chat-relay.test.js",
-    "test/end-to-end/service.test.js", "test/end-to-end/cli.test.js", "test/contracts/service.test.js",
-    "test/end-to-end/artwork.test.js", "packages/plugin/test/artwork.test.js", "packages/plugin/test/status.test.js",
-    "packages/plugin/test/items.test.js",
-    "packages/service/test/clients.test.js", "packages/asset-library/test/client.test.js", "test/contracts/chat-relay.test.js",
-    "packages/plugin/test/load.test.js", "packages/plugin/test/graphics.test.js"];
-  for (const path of [...tests, "contracts/asset-service.v1.json", "test/types/consumer.mts", "test/fixtures/chat-relay-v1.json",
-    "test/fixtures/installation.mjs", "test/fixtures/lifecycle.mjs", "test/fixtures/rails.mjs", "test/fixtures/startup.mjs",
-    "test/fixtures/open-chat-relay.mjs", "packages/plugin/test/artwork-fixture.mjs", "packages/plugin/test/status-fixtures.mjs"]) await copy(path);
+  // Every test runs against the archives, except those of files that no archive contains.
+  const unpacked = {
+    "test/consumers.test.js": "tests ci/consumers.mjs",
+    "test/release.test.js": "tests ci/release.mjs and ci/publish.mjs",
+    "test/scripts.test.js": "reads the whole repository",
+  };
+  const testing = execFileSync("git", ["ls-files", "test/*", "packages/*/test/*", "contracts/*", "cli.js"], {encoding: "utf8"}).trim().split("\n");
+  for (const path of Object.keys(unpacked)) assert.ok(testing.includes(path), "Remove the exception for " + path);
+  const tests = testing.filter(path => path.endsWith(".test.js") && !Object.hasOwn(unpacked, path));
+  for (const path of testing) await copy(path);
   pnpm(workspace, ["run", "test:types"]);
   execFileSync(process.execPath, ["--test", ...tests], {cwd: workspace, stdio: "inherit"});
   // Reject accidental static imports of the optional renderer, ZIP backend or Clusterio.

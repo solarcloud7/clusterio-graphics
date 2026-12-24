@@ -76,7 +76,7 @@ class Pack {
 async function openController(t, {dir, game, mods: [base], sample, http}) {
   const pack = Object.assign(new Pack(), {id: 1, factorioVersion: game,
     mods: new Map([base, sample].map(mod => [mod.name, {...mod, enabled: true}]))});
-  const fields = {"controller.default_mod_pack_id": 1, "graphics.service_url": http.url};
+  const fields = {"controller.default_mod_pack_id": 1, "asset_library.service_url": http.url};
   const shutdown = [];
   const hook = listeners => ({attach: (_, fn) => listeners?.push(fn), detach() {}});
   const controller = {
@@ -84,7 +84,7 @@ async function openController(t, {dir, game, mods: [base], sample, http}) {
     modStore: {modsDirectory: dir, getMod: () => sample},
     hooks: {modPacksUpdated: hook(), controllerConfigFieldChanged: hook(), shutdown: hook(shutdown)},
   };
-  const provider = await setupController({controller, plugin: {name: "graphics"}, logger: {warn: t.diagnostic.bind(t)}},
+  const provider = await setupController({controller, plugin: {name: "asset_library"}, logger: {warn: t.diagnostic.bind(t)}},
     {token: "controller"});
   t.after(() => Promise.all(shutdown.map(fn => fn())));
   await t.waitFor(() => assert.ok(provider.catalog(1), JSON.stringify(provider.status(1))), {timeout: 5000});

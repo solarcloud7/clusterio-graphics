@@ -1,4 +1,4 @@
-// Run with node packages/asset-library/test/machines-browser.mjs after installing the plugin test browser.
+// Run all browser tests: pnpm run test:browser
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {createRequire} from "node:module";

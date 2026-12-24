@@ -1,4 +1,4 @@
-// Run directly: node packages/plugin/test/dashboard.mjs
+// Run all browser tests: pnpm run test:browser
 // Install its browser once, from packages/plugin: npx playwright install --only-shell chromium
 // Screenshots of the generated test images go to the ignored .local directory.
 import assert from "node:assert/strict";
@@ -79,7 +79,8 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
   const image = page.getByRole("region", {name: "Image preview"}).locator("img");
   const search = page.getByLabel("Search by path");
   const again = page.getByRole("button", {name: "Fetch again"});
-  const refresh = page.getByRole("button", {name: "Refresh", exact: true});
+  // The page looks for changes at once when its tab is shown again.
+  const recheck = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   const open = name => files.getByRole("button", {name}).click();
   const verdict = (state, attempt) => evidence.and(page.locator(`[data-state="${state}"]`))
     .filter({hasText: attempt ? "Read " + attempt + " at" : ""}).waitFor();
@@ -108,8 +109,8 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
     assert.equal(await page.locator(`.al-viewer header [data-state="${state}"]`).innerText(), label);
   };
   const connect = async value => {
-    fields["graphics.service_url"] = value;
-    await hooks.controllerConfigFieldChanged.invoke("graphics.service_url");
+    fields["asset_library.service_url"] = value;
+    await hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
   };
   const clean = {reads: "passed 1", definitionRuns: "passed 0", decodes: "passed 0", transforms: "passed 0",
     integrity: "passed Yes", recheck: "passed Yes", display: "passed Yes"};
@@ -134,7 +135,7 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
     assert.equal(await page.locator(".al-page .ant-spin").count(), 0);
     await screenshot("unconfigured");
     await connect(http.url);
-    await refresh.click();
+    await recheck();
     await page.getByText("No artwork has been imported yet.").waitFor();
     assert.equal(await page.getByText("Couldn't load sources").count(), 0);
   });
@@ -145,7 +146,7 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
     await importMod(service, mod, {"graphics/entity/signal/signal-sheet.png": sheetBytes, "graphics/broken.png": "bad", ...tiles});
     await importMod(service, {...mod, version: "1.1.0"}, {"graphics/new.png": sheet(64, 64)});
     await importMod(service, {name: "rails", version: "2.0.0"}, {});
-    await refresh.click();
+    await recheck();
     await files.getByText("0 PNGs in this folder, 2 in this source").waitFor();
     await page.locator(".ant-select[aria-label=Version]").click();
     await page.getByTitle("1.0.0").click();
@@ -349,14 +350,14 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
 
   await step("an unavailable service is reported and can recover", async () => {
     await connect("http://127.0.0.1:9");
-    await refresh.click();
+    await recheck();
     await page.getByText("Couldn't load sources").waitFor();
     await again.click();
     await verdict("failed");
     assert.equal(await image.count(), 0);
     await screenshot("unavailable");
     await connect(http.url);
-    await refresh.click();
+    await recheck();
     await page.getByText("Couldn't load sources").waitFor({state: "detached"});
     await again.click();
     await verdict("passed");
@@ -365,7 +366,7 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
   await step("an installation is a separate source", async () => {
     const {client, game, executable} = await installation(t);
     await service.importInstallation({game, directory: client, executable});
-    await refresh.click();
+    await recheck();
     await page.locator(".ant-select[aria-label=Source]").click();
     await page.getByText("Installations", {exact: true}).waitFor();
     await page.getByTitle("Factorio", {exact: true}).click();
@@ -405,7 +406,8 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
   const tiles = items.locator(".al-tile");
   const search = page.getByLabel("Search by name");
   const dialog = page.getByRole("dialog");
-  const refresh = page.getByRole("button", {name: "Refresh", exact: true});
+  // The page looks for changes at once when its tab is shown again.
+  const recheck = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   const fact = name => dialog.locator(`[data-fact="${name}"]`).innerText();
   const summary = text => items.getByRole("status").getByText(text, {exact: true}).waitFor();
   const wide = () => tiles.locator("img").evaluateAll(images => images.filter(({naturalWidth}) => naturalWidth === 64).length);
@@ -579,7 +581,8 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
     gate = release.promise;
     try {
       await f.change(2);
-      await tile("iron-plate Item").click();
+      // The page may notice the change first. Then the old tile is already gone.
+      await tile("iron-plate Item").evaluateAll(([button]) => button?.click());
       await items.getByText("The pack is still being prepared.", {exact: false}).waitFor();
       await dialog.waitFor({state: "detached"});
       assert.equal(await tiles.count(), 0);
@@ -587,13 +590,13 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
     } finally { release.resolve(); }
     await tile("iron-plate Item").locator("img").waitFor({timeout: 10_000});
     await f.choose(null);
-    await refresh.click();
+    await recheck();
     await items.getByText("No default mod pack is set in Clusterio.").waitFor();
     assert.deepEqual([await tiles.count(), await page.getByRole("tab", {selected: true}).innerText()], [0, "Items"]);
     await screenshot("items-no-pack");
     await f.choose(1);
     await f.available();
-    await refresh.click();
+    await recheck();
     await tile("iron-plate Item").locator("img").waitFor();
   });
 
@@ -620,7 +623,7 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
 
   await step("a viewer who lost the permission sees no old items", async () => {
     bridge = () => { throw new Error("Permission denied"); };
-    await refresh.click();
+    await recheck();
     await items.getByText("You don't have permission to see these items").waitFor();
     assert.equal(await tiles.count(), 0);
     await screenshot("items-denied");

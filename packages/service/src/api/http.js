@@ -1,12 +1,14 @@
 import {timingSafeEqual} from "node:crypto";
 import {createServer} from "node:http";
 import {once} from "node:events";
+import {Refusal, accept, answer, describe} from "../refusal.js";
 import {check, maxArchive} from "../storage/store.js";
+import {inScope} from "../packs/dashboard.js";
 import {label} from "../packs/selections.js";
 import {measure} from "../work.js";
 
 function fail(status, message) {
-  throw Object.assign(new Error(message), {status});
+  throw new Refusal(message, status);
 }
 
 function authorize({readToken, adminToken, controllerToken, controllerSelection = "clusterio.default",
@@ -31,6 +33,9 @@ function authorize({readToken, adminToken, controllerToken, controllerSelection 
   };
 }
 
+// Besides its default selection, a controller keeps one for each version and pack it exports.
+const owns = ({selection}, name) => !!selection && inScope(selection, name);
+
 async function body(request) {
   if (request.headers["content-type"] !== "application/json") fail(415, "Expected JSON");
   let size = 0;
@@ -40,17 +45,24 @@ async function body(request) {
     if (size > 6 * 1024 ** 2) fail(413, "Request too large");
     parts.push(chunk);
   }
-  try { return JSON.parse(Buffer.concat(parts)); }
+  let value;
+  try { value = JSON.parse(Buffer.concat(parts)); }
   catch { fail(400, "Invalid JSON"); }
+  accept(value && typeof value === "object", "Expected a JSON object or array");
+  return value;
 }
 
 async function route(service, request, role) {
-  const url = new URL(request.url, "http://localhost");
-  const parts = url.pathname.slice(1).split("/").map(decodeURIComponent);
+  let url, parts;
+  try {
+    url = new URL(request.url, "http://localhost");
+    parts = url.pathname.slice(1).split("/").map(decodeURIComponent);
+  } catch { fail(400, "Invalid address"); }
   const [version, collection, name, action, id] = parts;
   const method = request.method;
   const read = method === "GET", post = method === "POST";
   if (version !== "v1") fail(404, "Unknown API version");
+  request.collection = collection;
   function permit(condition) {
     if (!role.admin && !condition) fail(403, "Not authorized for this operation");
   }
@@ -58,11 +70,19 @@ async function route(service, request, role) {
     permit(!!role.selection);
     return service.dashboard(role.selection);
   }
+  if (collection === "clients" && parts.length === 2 && post) {
+    permit(role.selection);
+    return service.downloadClient(await body(request));
+  }
+  if (collection === "account" && parts.length === 2 && post) {
+    permit(role.selection);
+    return service.checkAccount(await body(request));
+  }
   if (collection === "selections") {
     if (read && parts.length === 2) return service.list();
     if (parts.length === 3) {
       if (read) return service.pointer(name);
-      permit(role.selection === name);
+      permit(owns(role, name));
       if (method === "DELETE") return service.remove(name, url.searchParams.get("expected") ?? undefined);
       if (post) {
         const {spec, packId, expected} = await body(request);
@@ -71,7 +91,7 @@ async function route(service, request, role) {
     }
     if (parts.length === 4 && read && action === "status") return service.status(name);
     if (parts.length === 4 && post && action === "retry") {
-      permit(role.selection === name);
+      permit(owns(role, name));
       return service.retry(name, (await body(request)).generation);
     }
   } else if (collection === "applications" && parts.length === 3) {
@@ -99,6 +119,7 @@ async function route(service, request, role) {
     }
   } else if (collection === "revisions") {
     if (post && action === "rail-profile" && parts.length === 4) return service.railProfile(name);
+    if (read && ["belts", "pipes"].includes(action) && parts.length === 4) return service[action](name);
     if (post && action === "batch" && parts.length === 4) return service.batch(name, await body(request));
     if (read && action === "icons" && parts.length === 5) {
       return service.listIcons(name, id, {capped: url.searchParams.get("capped") === "true"});
@@ -113,10 +134,20 @@ async function route(service, request, role) {
   fail(404, "Unknown service request");
 }
 
-// No network operation registers an installation, chooses a local path or
-// invokes an arbitrary executable. Only a trusted local registration can do so.
+// No network operation chooses a local path or address, or invokes an arbitrary executable. A client
+// download names only a version and edition, and must match the checksum Factorio publishes.
 export async function listen(service, options) {
-  const {host = "127.0.0.1", port = 0} = options;
+  const {host = "127.0.0.1", port = 0, log = console.error} = options;
+  const logged = new Map();
+  // A page asks for many pictures at once, so the same fault is written once a minute.
+  function report(request, status, error) {
+    const text = [request.method, request.collection, status].join(" ") + ". " + describe(error);
+    const now = Date.now();
+    for (const [key, at] of logged) if (now - at > 60_000) logged.delete(key);
+    if (logged.has(text)) return;
+    logged.set(text, now);
+    log("Request failed. " + text);
+  }
   const authenticate = authorize(options);
   const stats = {requests: 0, downloads: 0, imageBytes: 0};
   const server = createServer(async (request, response) => {
@@ -137,9 +168,9 @@ export async function listen(service, options) {
       response.end(bytes);
     } catch (error) {
       request.resume();
-      const status = error.status ?? (error.code === "ENOENT" ? 404 : 400);
-      const message = error.code || error instanceof TypeError || error instanceof SyntaxError ?
-        "Invalid request or unavailable data" : error.message;
+      const {status, message} = answer(error);
+      // A caller who hangs up is no fault. A failed disk write also ends the request, but with its own error.
+      if (!(error instanceof Refusal) && request.errored?.code !== "ECONNRESET") report(request, status, error);
       response.writeHead(status, {"content-type": "application/json"});
       response.end(JSON.stringify({error: message}));
     }

@@ -51,7 +51,7 @@ test("browse and verify a mod before any installation, pack, definitions or imag
   const object = join(directory, "objects", entry.sha256.slice(0, 2), entry.sha256);
   await chmod(object, 0o600);
   await writeFile(object, Buffer.alloc(png.length));
-  await assert.rejects(browser.getSourceOriginal(id, entry), /Damaged/);
+  await assert.rejects(browser.getSourceOriginal(id, entry), {status: 500});
 });
 
 test("only authorized callers can read PNGs from their exact retained tree", async t => {
