@@ -158,9 +158,12 @@ export async function connect({controller, plugin, plugins, logger}) {
 
     const listeners = new Set();
     let state, pinned = false;
+    function read() {
+      try { return resolve(controller, kind, id, provider); } catch (error) { throw explain(error); }
+    }
     function refresh() {
       check();
-      const next = resolve(controller, kind, id, provider);
+      const next = read();
       if (state && same(state, next)) return state;
       // A generation distinguishes removal and restoration of identical bytes.
       const identity = digest(JSON.stringify([key, next.packId, next.exists,
@@ -175,13 +178,17 @@ export async function connect({controller, plugin, plugins, logger}) {
       pinned = true;
       let captured;
       try { captured = refresh(); } catch (error) { throw explain(error); }
+      const isReplaced = () => {
+        // Without an answer, the caller still gets the error of the read and not this one.
+        try { return !same(captured, read()); } catch { return false; }
+      };
       const assertCurrent = () => {
         if (refresh() !== captured) throw failure("STALE", "Stale asset snapshot");
       };
-      async function answer(read) {
-        try { return await read(); } catch (error) {
+      async function answer(ask) {
+        try { return await ask(); } catch (error) {
           // Compare without a refresh. The caller gets this error before listeners hear of a change.
-          throw explain(error, !same(captured, resolve(controller, kind, id, provider)));
+          throw explain(error, isReplaced());
         }
       }
       // An image downloads its pixels later, so it can fail later too.
@@ -199,7 +206,7 @@ export async function connect({controller, plugin, plugins, logger}) {
         assertCurrent();
         return result;
       };
-      const pictured = read => async query => picture(await read(query));
+      const pictured = ask => async query => picture(await ask(query));
       return Object.freeze({
         packId, identity, assertCurrent,
         get definitionIdentity() { assertCurrent(); return structuredClone(source.definitionIdentity); },

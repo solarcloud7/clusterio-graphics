@@ -63,6 +63,7 @@ export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 10
     /** @type {RequestInit} */
     const options = {method, headers, redirect: "error", signal: AbortSignal.any([
       shutdown.signal, AbortSignal.timeout(timeoutMs)])};
+    if (binary && method !== "GET" && value == null) throw invalid("There is no file to send");
     if (value !== undefined) {
       headers["content-type"] = binary ? "application/zip" : "application/json";
       if (binary && Readable.isDisturbed(value)) throw invalid("The stream was already read or closed");

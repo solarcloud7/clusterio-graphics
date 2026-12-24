@@ -209,6 +209,18 @@ test("errors of a controller connection have codes, also those that the plugin r
   await assert.rejects(pack.snapshot(), {code: "CLOSED"});
 });
 
+test("a catalog that fails during a read never hides the error of the read", async t => {
+  const {open, provider} = await setup(t);
+  const pack = (await open()).forPack(1), {catalog, openReader} = provider;
+  const snapshot = await pack.snapshot();
+  const breaks = () => { throw Error("Synthetic catalog"); };
+  provider.openReader = async () => { provider.catalog = breaks; throw Object.assign(Error("Busy"), {status: 503}); };
+  await assert.rejects(pack.snapshot(), {code: "SERVICE_UNAVAILABLE", message: "Busy"});
+  assert.throws(snapshot.assertCurrent, {code: "SERVICE_FAILED", message: "Synthetic catalog"});
+  Object.assign(provider, {catalog, openReader});
+  snapshot.assertCurrent();
+});
+
 test("an error of a plugin without codes gets the code that its cause deserves", async t => {
   const {open, provider, publications} = await setup(t);
   const connection = await open(), pack = connection.forPack(1);

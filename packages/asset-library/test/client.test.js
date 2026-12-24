@@ -99,6 +99,7 @@ test("a value or file that can't be sent is the caller's mistake and not an outa
   const used = Readable.from([Buffer.from("zip")]);
   await upload(used);
   await assert.rejects(upload(used), {code: "INVALID_ARGUMENT", message: /already read/});
+  for (const missing of [null, undefined]) await assert.rejects(upload(missing), {code: "INVALID_ARGUMENT", message: /no file/});
   for (const read of ["getIcon", "getSignalIcon"]) {
     const {mock} = t.mock.method(globalThis, "fetch", async () => Response.json({name: "default", revision: "a".repeat(64), generation: "g"}));
     await assert.rejects(client.principal()[read](), {code: "INVALID_ARGUMENT", name: "TypeError"});
