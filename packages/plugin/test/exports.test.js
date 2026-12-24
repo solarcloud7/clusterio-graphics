@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {exporter} from "../controller/exports.js";
+import {mkdtemp, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+import {listen, openService} from "../../service/src/index.js";
+import * as names from "../../service/src/packs/dashboard.js";
+import {exportName, exporter} from "../controller/exports.js";
 import {recorder} from "./artwork-fixture.mjs";
 
 const version = "2.1.25", pair = {packId: 2, version};
@@ -73,4 +79,47 @@ test("an export that outlasts its request is joined until it ends", async t => {
   const g = setup({select: () => { g.restart(); return timeout(); }});
   await g.start();
   await t.waitFor(async () => assert.match((await shown(g))[0], /restarted/));
+});
+
+test("the plugin and the service agree on the name of an exported selection", () => {
+  for (const controller of ["clusterio.default", "cluster", "cluster:test", "cluster:2.1.25", "cluster:2.1.25:3"]) {
+    const name = exportName(controller, {version: "2.0.76", packId: 12});
+    assert.equal(name, names.exportName(controller, {version: "2.0.76", packId: 12}));
+    assert.equal(names.controllerOf(name), controller);
+  }
+  assert.equal(names.controllerOf("cluster:test"), "cluster:test");
+});
+
+test("two controllers with similar names can't change or see each other's selections", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "names-test-")), service = await openService({directory, run: assert.fail});
+  t.after(async () => {
+    await service.close();
+    await rm(directory, {recursive: true, force: true, maxRetries: 4});
+  });
+  const connect = async controller => {
+    const http = await listen(service, {readToken: "reader", controllerToken: "controller", controllerSelection: controller});
+    const client = AssetLibrary.connectService({url: http.url, token: "controller"});
+    t.after(async () => {
+      await client.close();
+      await http.close();
+    });
+    return {client, own: [controller, exportName(controller, pair)]};
+  };
+  const controllers = await Promise.all(["cluster", "cluster:test"].map(connect));
+  const spec = {game: version, mods: [{name: "base", version}]};
+  for (const {client, own} of controllers) {
+    for (const [i, name] of own.entries()) await client.select(name, spec, {packId: i + 1});
+  }
+  const generations = () => controllers.flatMap(({own}) => own).map(name => service.pointer(name).generation);
+  const before = generations();
+  for (const [i, {client}] of controllers.entries()) {
+    for (const name of controllers[1 - i].own) {
+      const {generation} = service.pointer(name);
+      for (const change of [client.select(name, spec, {packId: 9}), client.retry(name, generation), client.remove(name, generation)]) {
+        await assert.rejects(change, {status: 403}, name);
+      }
+    }
+    assert.deepEqual((await client.dashboard()).exports.map(({packId}) => packId), [1, 2]);
+  }
+  assert.deepEqual(generations(), before);
 });

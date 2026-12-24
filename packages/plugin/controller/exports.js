@@ -2,6 +2,8 @@ import {ExportRequest} from "../index.js";
 import {describeError, explain, plain} from "./failures.js";
 import {missingMods} from "./mods.js";
 
+// The service reads this name with the same rule in its packs/dashboard.js. A test compares both.
+export const exportName = (controller, {version, packId}) => [controller, version, packId].join(":");
 export const pairKey = ({packId, version}) => version + "/" + packId;
 
 // The finished artwork of each version and pack. The default and an instance can both have made a pair.
@@ -20,7 +22,6 @@ export function finished(prepared = [], inputKey) {
 // never disturbs the default pack or another pair. The library reuses whatever it already has.
 export function exporter({controller, logger, audit, connection, describe, supply, inputKey}) {
   const jobs = new Map();
-  const nameOf = pair => connection().name + ":" + pair.version + ":" + pair.packId;
 
   // A large pack can take longer than a request may wait. The library keeps working, so join it again.
   // A retry also resumes work that a restarted library lost.
@@ -37,7 +38,7 @@ export function exporter({controller, logger, audit, connection, describe, suppl
   }
 
   async function run(pair) {
-    const {client} = connection(), name = nameOf(pair), spec = describe(pair);
+    const {client} = connection(), name = exportName(connection().name, pair), spec = describe(pair);
     if (!client) throw plain("The Asset Library isn't running.");
     if (!spec) throw plain("This mod pack no longer exists.");
     const {game, mods, settings, packId} = spec;
