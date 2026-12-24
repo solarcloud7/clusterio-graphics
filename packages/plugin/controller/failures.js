@@ -61,21 +61,22 @@ export function failureLog(logger) {
 
   function tell(area, text, {key = text, outage = false, unexpected, operation = area} = {}) {
     if (!areas.includes(area)) throw new Error("Unknown area " + area);
-    const known = [...told.values()].some(failure => failure.key === key && !failure.again), id = JSON.stringify([operation, key]);
+    // The library uses the same words for many failures. The same words elsewhere are still news.
+    const known = [...told.values()].some(failure => failure.area === area && failure.key === key && !failure.again);
+    const id = JSON.stringify([operation, key]);
     told.delete(id);
-    told.set(id, {operation, key, outage});
+    told.set(id, {area, operation, key, outage});
     if (told.size > remembered) told.delete(told.keys().next().value);
     if (known) return;
     if (unexpected) logger.error(text, unexpected);
     else logger.warn(text);
   }
 
-  // Forget the failures that ended, and say whether none of the others has the same reason.
+  // Forget the failures that ended, and say whether none of the others in the same area has the same reason.
   function end(ended) {
     const gone = [...told].filter(([, failure]) => ended(failure));
     for (const [id] of gone) told.delete(id);
-    const left = new Set([...told.values()].map(({key}) => key));
-    return gone.some(([, {key}]) => !left.has(key));
+    return gone.some(([, {area, key}]) => ![...told.values()].some(failure => failure.area === area && failure.key === key));
   }
 
   function answered() {

@@ -7,7 +7,7 @@ import {PNG} from "pngjs";
 import {archive, mod} from "../../../test/fixtures/installation.mjs";
 import {attachArtwork} from "../controller/artwork.js";
 import {failureLog} from "../controller/failures.js";
-import {ArtworkRequest} from "../index.js";
+import {ArtworkRequest, LibraryStatusRequest} from "../index.js";
 import {artworkClient} from "../web/artwork.js";
 import {artworkFixture, icon, recorder} from "./artwork-fixture.mjs";
 
@@ -96,6 +96,12 @@ test("one damaged file is logged once, however often the others work", async t =
     assert.ok((await read({action: "sources"})).sources);
   }
   assert.deepEqual(log.splice(0), [["warn", "Asset Library files failed. Synthetic"]]);
+  // The service has the same words for a failure of something else. That is news, and so is its end.
+  const status = t.mock.method(globalThis, "fetch", async () => Response.json({error: "Synthetic"}, {status: 500})).mock;
+  for (let i = 0; i < 3; i++) assert.equal((await control.send(new LibraryStatusRequest({}))).ok, false);
+  status.restore();
+  assert.ok((await control.send(new LibraryStatusRequest({}))).ok);
+  assert.deepEqual(log.splice(0), [["warn", "Asset Library status failed. Synthetic"], ["info", "Asset Library status works again."]]);
   mock.restore();
   assert.ok((await read({action: "open", id, file: a})).part);
   assert.deepEqual(log, [["info", "Asset Library files works again."]]);
