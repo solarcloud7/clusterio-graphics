@@ -8,7 +8,7 @@ import {syncBuiltinESMExports} from "node:module";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {Readable} from "node:stream";
-import {AsyncHook, ModPack, ModStore} from "@clusterio/lib";
+import {AsyncHook, ModPack, ModStore, SubscriptionController} from "@clusterio/lib";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {validateIndex} from "@solarcloud7/clusterio-asset-library/provider";
 import {buildTestPublication} from "../../../test/fixtures/open-chat-relay.mjs";
@@ -127,7 +127,7 @@ async function environment(t, run = simulateFactorio, {retryMs} = {}) {
   const {log, warnings, logger} = recorder();
   const handlers = new Map();
   const controller = {
-    config: {get: key => fields[key]}, hooks, modPacks: packs, instances: new Map(),
+    config: {get: key => fields[key]}, hooks, modPacks: packs, instances: new Map(), subscriptions: new SubscriptionController(),
     modStore: new ModStore(f.dir, new Map([["paint_1.0.0.zip", f.paint]])),
     handle(type, fn) {
       assert(plugin.messages.includes(type));

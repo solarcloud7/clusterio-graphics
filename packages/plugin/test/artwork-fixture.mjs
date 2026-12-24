@@ -2,15 +2,14 @@ import assert from "node:assert/strict";
 import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {Address, AsyncHook, Link, ModPack, ModStore, VirtualConnector, registerPluginMessages} from "@clusterio/lib";
+import {AsyncHook, ModPack, ModStore} from "@clusterio/lib";
 import {PNG} from "pngjs";
 import {emitDump} from "../../../test/fixtures/installation.mjs";
 import {scenario} from "../../../test/fixtures/lifecycle.mjs";
 import {listen, openService} from "../../service/src/index.js";
 import setupController from "../controller/index.js";
 import {plugin} from "../index.js";
-
-registerPluginMessages([plugin]);
+import {cluster} from "./cluster.mjs";
 
 // Clusterio's levels. `log` holds every line as its level and text, and `warnings` only the texts of those.
 export function recorder() {
@@ -22,26 +21,19 @@ export function recorder() {
   return {log, warnings, logger};
 }
 
-export async function artworkFixture(t, {run = assert.fail, register, modPacks = new Map(), modStore, fields: extra} = {}) {
+export async function artworkFixture(t, {run = assert.fail, register, modPacks = new Map(), modStore, fields: extra, readMs} = {}) {
   const directory = await mkdtemp(join(tmpdir(), "artwork-test-"));
   const service = await openService({directory, run});
   await register?.(service);
   const credentials = {readToken: "reader", controllerToken: "controller"};
   let http = await listen(service, credentials);
   const port = Number(new URL(http.url).port);
-  const [a, b] = VirtualConnector.makePair(new Address(Address.control, 2), new Address(Address.controller, 0));
-  const control = new Link(a), link = new Link(b);
-  control.validateSent = link.validateSent = true;
+  const {open, denied, handlers, controller: links} = cluster(), {control, link, status} = open();
   const fields = {"asset_library.service_url": http.url, ...extra};
   const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "shutdown"]
     .map(key => [key, new AsyncHook()]));
-  const handlers = new Map();
   const controller = {
-    hooks, config: {get: key => fields[key]}, modPacks, modStore,
-    handle(type, handler) {
-      handlers.set(type, handler);
-      link.handle(type, handler);
-    },
+    ...links, hooks, config: {get: key => fields[key]}, modPacks, modStore,
     sendTo() { assert.fail("Unexpected host access"); },
   };
   t.after(async () => {
@@ -51,8 +43,8 @@ export async function artworkFixture(t, {run = assert.fail, register, modPacks =
     await rm(directory, {recursive: true, force: true, maxRetries: 4});
   });
   const {log, warnings, logger} = recorder();
-  const provider = await setupController({controller, plugin, logger}, {token: "controller"});
-  return {control, link, handlers, service, http, directory, fields, hooks, controller, provider, log, warnings,
+  const provider = await setupController({controller, plugin, logger}, {token: "controller", readMs});
+  return {control, link, status, open, denied, handlers, service, http, directory, fields, hooks, controller, provider, log, warnings,
     async restart() { http = await listen(service, {...credentials, port}); }};
 }
 
@@ -68,7 +60,7 @@ export function icon(seed, side = 64) {
 
 // The controller's default pack, resolved from generated icons. Each entry in items is a category's
 // types and names. A name in absent declares a picture that doesn't exist.
-export async function packFixture(t, {items, absent = [], hold = () => {}}) {
+export async function packFixture(t, {items, absent = [], hold = () => {}, readMs}) {
   const f = await scenario(t);
   const base = join(f.client, "data/base");
   const runtime = join(f.client, "doc-html/runtime-api.json");
@@ -107,7 +99,7 @@ export async function packFixture(t, {items, absent = [], hold = () => {}}) {
     },
     register: service => service.importInstallation(f.registration),
     modPacks: packs, modStore: new ModStore(f.dir, new Map([["paint_1.0.0.zip", f.paint]])),
-    fields: {"controller.default_mod_pack_id": 1},
+    fields: {"controller.default_mod_pack_id": 1}, readMs,
   });
   const {fields, hooks, provider} = fixture;
   return {...fixture, packs, pack: packs.get(1),

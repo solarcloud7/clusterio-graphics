@@ -8,7 +8,8 @@ import {explain, isTimeout, isUnanswered} from "./failures.js";
 const chunk = 384 * 1024;
 const maxBytes = 128 * 1024 ** 2, maxTransfers = 128;
 
-export function attachArtwork(controller, failures, current, items, setup) {
+// `unlisted` hears that a page couldn't get its list, so it can be told when to try again.
+export function attachArtwork(controller, failures, current, items, setup, unlisted = () => {}) {
   const transfers = new Map();
   // Pictures that are still being read count as well, or many requests at once would pass both limits.
   let pending = 0, reading = 0;
@@ -80,6 +81,7 @@ export function attachArtwork(controller, failures, current, items, setup) {
       // The client package refuses such a picture before it asks the library.
       if (error?.code === "INVALID_ARGUMENT") return {error: "This picture is too large or too damaged to be shown."};
       failures.failed(area, error, operation);
+      if (action === "items" || action === "sources") unlisted();
       if (error.status === 401 || error.status === 403) return {error: "Service denied access to retained artwork."};
       if (isTimeout(error)) return {error: "The Asset Library timed out. Try again shortly."};
       if (isUnanswered(error)) {

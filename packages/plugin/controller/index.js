@@ -1,13 +1,14 @@
 import {isDeepStrictEqual} from "node:util";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {controllerOf} from "@solarcloud7/factorio-asset-service/packs";
-import {LibraryCommand, isDigest} from "../index.js";
+import {ArtworkChangedEvent, LibraryCommand, isDigest} from "../index.js";
 import {attachStatus} from "./status.js";
 import {attachArtwork} from "./artwork.js";
 import {instanceChoices} from "./choices.js";
+import {announcer, defaultReadMs, reader} from "./events.js";
 import {exporter} from "./exports.js";
 import {describeError, explain, failureLog, isOutage, isRejection, oneLine, tidy, unprepared} from "./failures.js";
-import {itemReaders} from "./items.js";
+import {itemReaders, unavailable} from "./items.js";
 import {missingMods, supplyMods} from "./mods.js";
 import {describePack} from "./pack.js";
 import {patiently} from "./patience.js";
@@ -41,7 +42,7 @@ function absence(missing = []) {
 }
 
 export default async function setupController({controller, plugin, logger: output}, {
-  token = process.env.FACTORIO_ASSET_CONTROLLER_TOKEN, retryMs = 30_000, service,
+  token = process.env.FACTORIO_ASSET_CONTROLLER_TOKEN, retryMs = 30_000, readMs = defaultReadMs, service,
 } = {}) {
   const {config, hooks} = controller, logger = tidy(output);
   const principal = () => config.get("controller.default_mod_pack_id");
@@ -82,20 +83,21 @@ export default async function setupController({controller, plugin, logger: outpu
   function audit(src, text) {
     logger.audit((controller.wsServer?.controlConnections.get(src?.id)?.user.name ?? "A user") + " " + text);
   }
-  const exports = exporter({controller, logger, audit, describe, supply, inputKey,
+  const exports = exporter({controller, logger, audit, describe, supply, inputKey, changed,
     connection: () => ({client: stopped ? undefined : session, name: selectionName(config)})});
   const items = itemReaders(() => ({job: current, pack: pack(), publication: catalog(principal())}),
     // Someone looking at icons never withdraws them from the consumers. The next synchronization decides that.
     value => openSnapshot(value, () => {}), openPair);
   changes.add(items.clear);
-  const clearArtwork = attachArtwork(controller, failures, () => stopped ? undefined : session, items, () => setup());
+  const clearArtwork = attachArtwork(controller, failures, () => stopped ? undefined : session, items, () => setup(),
+    () => { unlisted = true; });
 
   // The library can't know why this controller withdrew its artwork, or what is wrong with a file here.
   function problem() {
     if (current?.error && (current.error.local || !catalog(principal()))) return current.detail;
   }
 
-  attachStatus(controller, failures, () => stopped ? {} : {client: session, job: current, pack: pack(), problem: problem()}, () => {
+  const {changed: statusChanged, stop: stopStatus} = attachStatus(controller, failures, () => stopped ? {} : {client: session, job: current, pack: pack(), problem: problem()}, () => {
     const username = config.get("controller.factorio_username"), token = config.get("controller.factorio_token");
     return username && token ? {username, token} : undefined;
   }, {
@@ -108,8 +110,42 @@ export default async function setupController({controller, plugin, logger: outpu
     },
     inputKey,
     jobs: exports.jobs, jobOf: exports.jobOf,
-    choices: instanceChoices(config, logger),
+    choices: instanceChoices(config, logger), readMs,
   });
+
+  // What a page lists. Only the fact that it changed is announced, and the page then asks for its own list.
+  const artwork = announcer(controller, ArtworkChangedEvent, () => filesChanged());
+  let listed = [], turn = 0, unlisted = false, attempt = 0;
+  function itemsChanged() {
+    const published = session && catalog(principal());
+    const now = [session, published, !!current.error, !session ? setup() : !published && unavailable({job: current, pack: pack()}).error];
+    if (now.some((value, i) => value !== listed[i])) turn++;
+    listed = now;
+    artwork.set({items: [turn, attempt]});
+  }
+  const {changed: filesChanged, stop: stopFiles} = reader({
+    watched: artwork.watched,
+    // A failure here only counts as another list. A page that asks for it as well gets and logs the reason.
+    read: async () => session ? session.listSources().then(sources => ({sources}), error => ({error: explain(error)})) : {error: setup()},
+    use(found) {
+      // The library answers again, so a list that failed is worth another try.
+      if (found.sources && unlisted) {
+        unlisted = false;
+        attempt++;
+      }
+      artwork.set({items: [turn, attempt], files: [attempt, found]});
+    },
+    pause: () => readMs.idle,
+    failed: error => failures.failed("files", error),
+  });
+
+  // Something on the page could be different now.
+  function changed() {
+    if (stopped) return;
+    itemsChanged();
+    filesChanged();
+    statusChanged();
+  }
 
   function notify(listeners, value) {
     const failed = error => logger.error("Asset Library listener failed.", error);
@@ -131,6 +167,7 @@ export default async function setupController({controller, plugin, logger: outpu
 
   function announce(withdrawn) {
     if (withdrawn) notify(changes, withdrawn.packId);
+    changed();
   }
 
   function schedule() {
@@ -187,6 +224,7 @@ export default async function setupController({controller, plugin, logger: outpu
     failures.forget("inventory");
     notify(changes, job.packId);
     notify(publications, publication);
+    changed();
   }
 
   function supply(client, {missing}, mods, live = () => !stopped) {
@@ -330,7 +368,9 @@ export default async function setupController({controller, plugin, logger: outpu
       if (job === current && !stopped) failed(job, error);
     }).finally(() => {
       job.busy = false;
-      if (job === current && !stopped) schedule();
+      if (job !== current || stopped) return;
+      schedule();
+      changed();
     });
   }
 
@@ -368,8 +408,13 @@ export default async function setupController({controller, plugin, logger: outpu
 
   hooks.modPacksUpdated.attach(plugin.name, async packs => {
     if (packs.some(pack => pack.id === principal())) refresh();
+    // Every exported pack shows whether it is still up to date.
+    changed();
   });
-  hooks.modsUpdated?.attach(plugin.name, async () => refresh());
+  hooks.modsUpdated?.attach(plugin.name, async () => {
+    refresh();
+    changed();
+  });
   hooks.controllerConfigFieldChanged.attach(plugin.name, async field => {
     // The library learns both when it starts. Its restart synchronizes by itself.
     if (local && ["asset_library.game_directory", "asset_library.service_selection"].includes(field)) {
@@ -378,9 +423,13 @@ export default async function setupController({controller, plugin, logger: outpu
     }
     if (["controller.default_mod_pack_id", "asset_library.service_url", "asset_library.service_selection",
       "asset_library.game_version"].includes(field)) refresh();
+    // The page saves the token last. Between the name and the token the account would be tested with a wrong pair.
+    if (["asset_library.instance_artwork", "controller.factorio_token"].includes(field)) changed();
   });
   hooks.shutdown.attach(plugin.name, async () => {
     stopped = true;
+    stopStatus();
+    stopFiles();
     clearArtwork();
     clearTimeout(timer);
     announce(withdraw());

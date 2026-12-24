@@ -49,6 +49,8 @@ export async function openController(t, {dir, game, mods: [base], sample, http},
   const controller = {
     config: {get: key => fields[key]}, modPacks: new Map([[1, pack]]), instances: new Map(),
     handle: (message, handler) => handlers.set(message.name, handler),
+    // Nobody has the plugin's page open here.
+    subscriptions: {handle() {}, broadcast() {}},
     modStore: {modsDirectory: dir, getMod: () => sample},
     pluginInfos: [{name, controllerEntrypoint: "controller/index.js"}],
     hooks: {modPacksUpdated: hook(), controllerConfigFieldChanged: hook(), shutdown: hook(shutdown)},

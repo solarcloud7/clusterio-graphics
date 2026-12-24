@@ -4,7 +4,8 @@ import {resolve} from "node:path";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import * as lib from "@clusterio/lib";
 import {selectionName} from "../controller/library.js";
-import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
+import {AccountCheckRequest, ArtworkChangedEvent, ArtworkRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, LibraryCommand, LibraryStatusEvent,
+  LibraryStatusRequest, plugin} from "../index.js";
 
 test("Clusterio discovers controller and ctl entries with opt-in configuration", async () => {
   const infos = await lib.loadPluginInfos(new Map([["asset_library", resolve(import.meta.dirname, "..")]]));
@@ -32,7 +33,7 @@ test("Clusterio discovers controller and ctl entries with opt-in configuration",
   const logger = {info() {}, child() { return this; }};
   const common = {hooks, handle(cls, fn) { handlers.set(cls, fn); }};
   const contexts = {
-    controller: {controller: {...common, modPacks: new Map(), config: controllerConfig}},
+    controller: {controller: {...common, subscriptions: new lib.SubscriptionController(), modPacks: new Map(), config: controllerConfig}},
     ctl: {hooks},
   };
   for (const [type, context] of Object.entries(contexts)) {
@@ -45,7 +46,8 @@ test("Clusterio discovers controller and ctl entries with opt-in configuration",
       await assert.rejects(api.openSnapshot(undefined), /Stale/);
     }
   }
-  assert.deepEqual(infos[0].messages, [LibraryCommand, ArtworkRequest, LibraryStatusRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, AccountCheckRequest]);
+  assert.deepEqual(infos[0].messages, [LibraryCommand, ArtworkRequest, LibraryStatusRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, AccountCheckRequest,
+    LibraryStatusEvent, ArtworkChangedEvent]);
   assert.equal(LibraryStatusRequest.permission, "asset_library.status");
   assert.equal(infos[0].permissions.find(p => p.name === LibraryStatusRequest.permission).grantByDefault, false);
   assert.equal(ArtworkRequest.permission, "asset_library.browse");
@@ -78,10 +80,13 @@ test("every message needs its own permission, and nobody has one by default", ()
     ExportRequest: "asset_library.manage",
     GameFolderRequest: "asset_library.manage",
     AccountCheckRequest: "asset_library.manage",
+    LibraryStatusEvent: "asset_library.status",
+    ArtworkChangedEvent: "asset_library.browse",
   });
   assert.deepEqual(plugin.permissions.map(({name, grantByDefault}) => [name, grantByDefault]),
     [["asset_library.manage", false], ["asset_library.status", false], ["asset_library.browse", false]]);
-  assert.ok(plugin.messages.every(({src, dst}) => src === "control" && dst === "controller"));
+  // Only events come from the controller.
+  assert.ok(plugin.messages.every(({type, src, dst}) => type === "event" ? src === "controller" && dst === "control" : src === "control" && dst === "controller"));
 });
 
 test("connections coexist with the consumer's real Clusterio hooks and config", async () => {

@@ -15,7 +15,7 @@ const isName = value => typeof value === "string" && value.length > 0 && value.l
 const affectsAll = error => isUnanswered(error) || isRejection(error) || isOutage(error) && error.status !== 500;
 
 // Explain why there is nothing to list.
-function unavailable({job, pack}) {
+export function unavailable({job, pack}) {
   if (!pack || pack.isDeleted) return {state: "no_pack", error: "No default mod pack is set in Clusterio."};
   if (!job.spec) return {error: "This pack can't be used yet. Check its version, startup settings and mod files."};
   if (job.state === "incompatible") return {error: "The Asset Library service needs an upgrade before it can show this pack."};
