@@ -574,6 +574,14 @@ test("a pack that always fails runs Factorio once for each attempt, and then eve
     assert.deepEqual([asked, page.events], [[], []]);
     if (expected === 1) await f.control.send(new LibraryCommand("rebuild", 1));
   }
+  // A status that can't be read is no reason to run it again either.
+  const {fetch} = globalThis, {mock} = t.mock.method(globalThis, "fetch", async (url, options) =>
+    url.endsWith("/status") ? Response.json({error: "Not now"}, {status: 503}) : fetch(url, options));
+  await f.service.declare("atlas", {required: [plate]});
+  await wait(500);
+  assert.ok(mock.callCount());
+  assert.equal(runs, 2);
+  mock.restore();
   // With a wait between the attempts, nothing comes on top of them.
   runs = 0;
   const started = Date.now(), other = await packFixture(t, {items, hold, ...still, timers: {...still.timers, retryMs: 400}});
@@ -664,7 +672,13 @@ test("another controller with the same selection takes turns with this one and d
   assert.equal(f.provider.status(1).detail, "The Asset Library has something else than this controller selected.");
   await wait(500);
   assert.equal(f.service.pointer(name).generation, other.generation, "It isn't taken back at once");
+  // More changes of the other one don't put that off.
+  let turns = 0;
+  const busy = setInterval(() => void f.service.declare("atlas", turns++ % 2 ? null : {required: [plate]}), 200);
+  t.after(() => clearInterval(busy));
   await f.available();
+  clearInterval(busy);
+  await wait(300);
   assert.notEqual(f.service.pointer(name).generation, other.generation);
   await f.service.remove(name);
   await until(t, () => assert.equal(f.provider.catalog(1), undefined));
@@ -745,6 +759,8 @@ test("only the library and the selection that are used now are listened to", {ti
   await set("asset_library.service_url", old.http.url);
   await quiet(() => importExtra(f, "1.0.0"), false);
   await quiet(() => importExtra(old, "1.0.0"), true);
+  await old.service.declare("atlas", {required: [plate]});
+  await until(t, () => assert.equal(f.provider.status(1).state, "ready"));
   await set("asset_library.service_url", url);
   await quiet(() => importExtra(old, "2.0.0"), false);
   await quiet(() => importExtra(f, "2.0.0"), true);
