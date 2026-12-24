@@ -12,15 +12,10 @@ function fusion({set, side, sides, record, root, visit, gap, exclude}) {
       continue;
     }
     if (!Object.hasOwn(graphics, "animation")) gap(path + ".animation", "missing-body");
-    for (const [field, part] of Object.entries(graphics)) {
-      const child = path + "." + field;
-      switch (field) {
-        case "animation": visit(part, child); break;
-        case "working_light": exclude(child, "light"); break;
-        case "fusion_effect_uv_map": exclude(child, "activity"); break;
-        case "fluid_input_graphics": exclude(child, "connections"); break;
-        default: gap(child, "unsupported-group");
-      }
+    else visit(graphics.animation, path + ".animation");
+    for (const [field, reason] of [["working_light", "light"], ["fusion_effect_uv_map", "activity"],
+      ["fluid_input_graphics", "connections"]]) {
+      if (Object.hasOwn(graphics, field)) exclude(path + "." + field, reason);
     }
   }
 }
@@ -42,34 +37,19 @@ function pump({set, side, sides, record, root, visit, gap, exclude}) {
 }
 
 // Cardinal RotatedSprite cells are independent of the top animation's clock.
-// Reuse the common cropper for origins, row wraps and file boundaries.
-function rotated(node, path, selection) {
-  const {options, gap, visit, record} = selection;
-  if (!record(node)) return gap(path, "unsupported-layer");
-  if (Object.hasOwn(node, "layers")) {
-    if (!Array.isArray(node.layers) || !node.layers.length) return gap(path, "empty-layers");
-    for (const [i, layer] of node.layers.entries()) {
-      rotated(layer, path + ".layers[" + i + "]", selection);
-    }
-    return;
-  }
-  const count = node.direction_count;
-  const divisions = node.back_equals_front ? 2 : 4;
-  if (!Number.isSafeInteger(count) || count < 1 || (count !== 1 && count % divisions) ||
-      (!Object.hasOwn(node, "filename") && !Object.hasOwn(node, "filenames")) ||
-      (node.back_equals_front !== undefined && typeof node.back_equals_front !== "boolean") ||
-      (node.counterclockwise !== undefined && typeof node.counterclockwise !== "boolean") ||
-      node.frames !== undefined || node.frame_sequence !== undefined || node.frame_count !== undefined) {
-    return gap(path, "unsupported-layout");
-  }
-  const quadrant = (options.direction ?? 0) / 4;
-  const step = node.counterclockwise ? (4 - quadrant) % 4 : quadrant;
-  const frame = count === 1 ? 0 : (step % divisions) * (count / divisions);
-  visit({...node, direction_count: 1, frame_count: count}, path, {renderLayer: "under-tiles", frame});
-}
+const rotation = direction => sprite => {
+  const {direction_count: count, back_equals_front: symmetric = false, counterclockwise = false} = sprite;
+  const divisions = symmetric ? 2 : 4;
+  if (!Number.isSafeInteger(count) || count < 1 || (count !== 1 && count % divisions) || sprite.stripes !== undefined ||
+      typeof symmetric !== "boolean" || typeof counterclockwise !== "boolean" || (sprite.frame_repeat ?? 1) !== 1 ||
+      sprite.frames !== undefined || sprite.frame_sequence !== undefined || sprite.frame_count !== undefined) return;
+  const quadrant = direction / 4;
+  const step = counterclockwise ? (4 - quadrant) % 4 : quadrant;
+  return {sprite: {...sprite, direction_count: 1, frame_count: count}, frame: count === 1 ? 0 : (step % divisions) * (count / divisions)};
+};
 
 export function special(selection) {
-  const {prototype, set, root, visit, exclude} = selection;
+  const {prototype, set, root, options, visit, exclude} = selection;
   switch (prototype.type) {
     case "fusion-generator": return fusion(selection);
     case "offshore-pump": return pump(selection);
@@ -89,7 +69,9 @@ export function special(selection) {
     }
     case "asteroid-collector":
       for (const key of ["below_ground_pictures", "below_arm_pictures"]) {
-        if (Object.hasOwn(set, key)) rotated(set[key], root + "." + key, selection);
+        if (Object.hasOwn(set, key)) {
+          visit(set[key], root + "." + key, {renderLayer: "under-tiles", pick: rotation(options.direction ?? 0)});
+        }
       }
       for (const key of ["arm_head_animation", "arm_head_top_animation", "arm_link"]) {
         if (Object.hasOwn(set, key)) exclude(root + "." + key, "activity");

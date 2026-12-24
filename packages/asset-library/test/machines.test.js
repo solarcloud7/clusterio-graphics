@@ -104,7 +104,7 @@ test("directional body and recipe mask retain independent frame crops and a comm
   const result = machinePicture(body, {direction: 4, frame: 3});
   assert.deepEqual(result.gaps, []);
   assert.deepEqual(names(result), ["shell.png", "fluid.png"]);
-  assert.deepEqual(result.excluded.map(e => e.reason), ["shadow", "activity"]);
+  assert.deepEqual(result.excluded.map(e => e.reason), ["direction", "shadow", "activity"]);
   const [shell, mask] = result.layers;
   assert.deepEqual([shell.frame, shell.x, shell.y, shell.width, shell.height], [0, 26, -24, 12, 16]);
   assert.deepEqual(mask.rect, {x: 14, y: 19, width: 12, height: 16});
@@ -112,7 +112,7 @@ test("directional body and recipe mask retain independent frame crops and a comm
   assert.equal(mask.tintAsOverlay, true);
   assert.deepEqual([mask.x, mask.y], [-38, 8]);
   assert.deepEqual(result.bounds, {width: 76, height: 48, anchorX: 38, anchorY: 24});
-  assert.deepEqual(names(machinePicture(body, {direction: 4, includeShadows: true})),
+  assert.deepEqual(names(machinePicture(body, {direction: 4, roles: ["body", "shadow"]})),
     ["shadow.png", "shell.png", "fluid.png"]);
   // A four-way animation falls back to north. An east-only visual is specific to east.
   assert.deepEqual(names(machinePicture(body, {direction: 12})), ["north.png"]);

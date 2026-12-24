@@ -12,7 +12,7 @@ const siloExclusions = {
   base_front_frozen: "frozen",
 };
 
-export function assemblies({prototype, visit, gap, exclude, options}) {
+export function assemblies({prototype, visit, gap, exclude}) {
   if (prototype.type === "agricultural-tower") {
     // The parked arm is visible. Even at rest it needs 3D projection, joint
     // orientations and telescoping crops that a flat sprite shift cannot express.
@@ -25,15 +25,11 @@ export function assemblies({prototype, visit, gap, exclude, options}) {
   // position describe movement, not additional sprite offsets. Keep the launch
   // and delivery sequences parked even if the caller advances the crafting frame.
   const parked = {frame: 0};
-  function part(key) {
-    if (!Object.hasOwn(prototype, key)) return;
-    if (!options.includeShadows && (key === "shadow_sprite" || key === "satellite_shadow_animation")) {
-      return exclude(key, "shadow");
-    }
-    visit(prototype[key], key, parked);
+  function part(key, role) {
+    if (Object.hasOwn(prototype, key)) visit(prototype[key], key, {...parked, role});
   }
-  part("shadow_sprite");
-  part("satellite_shadow_animation");
+  part("shadow_sprite", "shadow");
+  part("satellite_shadow_animation", "shadow");
   part("hole_sprite");
   part("door_back_sprite");
   part("door_front_sprite");

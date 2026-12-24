@@ -3,15 +3,22 @@ import {extras} from "./extras.js";
 import {direct} from "./direct.js";
 import {special} from "./special.js";
 import {assemblies} from "./assemblies.js";
+import {crop, natural, positive} from "./frames.js";
+import {hasArt, leftovers} from "./leftovers.js";
+import {color} from "../images/layers.js";
+import {layerRoles} from "../pipes/index.js";
+
+export {exclusionReasons, gapReasons} from "./reasons.js";
 
 const sides = ["north", "east", "south", "west"];
+const compass = [...sides, "north_east", "south_east", "south_west", "north_west"];
 const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
-const natural = value => Number.isSafeInteger(value) && value >= 0;
-const positive = value => natural(value) && value > 0;
 const pair = v => Array.isArray(v) ? v : [v?.x, v?.y];
 const zero = [0, 0];
 const vector = v => v.length === 2 && Number.isFinite(v[0]) && Number.isFinite(v[1]);
 const present = (obj, key) => Object.hasOwn(obj, key);
+// Only one of the three can be true. The order is Factorio's.
+const roleOf = sprite => sprite.draw_as_shadow ? "shadow" : sprite.draw_as_glow ? "glow" : sprite.draw_as_light ? "light" : "body";
 const parts = ["structure", "picture", "base_visualisation"];
 const fields = new Set([...parts, "animation", "idle_animation", "working_visualisations",
   "states", "status_colors", "default_recipe_tint", "recipe_not_set_tint", "default_fuel_glow_color",
@@ -29,67 +36,6 @@ const indirect = new Map([
   ["fluid_boxes", "connections"], ["integration_patch", "ground-effect"], ["frozen_patch", "frozen"],
 ]);
 
-// Discover art even in new prototype wrappers. Sound definitions also use "filename".
-function hasArt(value) {
-  if (typeof value === "string") return /\.(png|dds|webp|jpe?g|bmp|tga)$/i.test(value);
-  if (!value || typeof value !== "object") return false;
-  if (value.filename && !/\.(ogg|wav|flac|mp3|bnvib)$/i.test(value.filename)) return true;
-  return !!value.filenames || !!value.stripes || Object.values(value).some(hasArt);
-}
-
-function stripeCell(stripes, frame, width, height) {
-  if (!Array.isArray(stripes)) return;
-  let cell = frame;
-  for (const stripe of stripes) {
-    if (!record(stripe)) return;
-    const {filename, width_in_frames: cols, height_in_frames: rows, x = 0, y = 0} = stripe;
-    if (!positive(cols) || !positive(rows) || !natural(x) || !natural(y) || typeof filename !== "string" || !filename) return;
-    if (cell < cols * rows) {
-      const left = x + (cell % cols) * width, top = y + Math.floor(cell / cols) * height;
-      if (!natural(left + width) || !natural(top + height)) return;
-      return {filename, frame, rect: {x: left, y: top, width, height}};
-    }
-    cell -= cols * rows;
-  }
-}
-
-// The caller chooses a logical frame, independent of game ticks and animation speeds.
-// Sequence values are one-based sheet cells. A file boundary resets the row index.
-function crop(sprite, requested) {
-  const {size, frame_count: count = 1, frame_sequence: sequence} = sprite;
-  const [width, height] = size === undefined ? [sprite.width, sprite.height] :
-    Array.isArray(size) ? size : [size, size];
-  const columns = sprite.line_length === 0 ? count : sprite.line_length ?? count;
-  if (![width, height, count, columns].every(positive)) return "invalid-geometry";
-  let frame = Math.min(requested, count - 1);
-  if (sequence !== undefined) {
-    if (!Array.isArray(sequence) || !sequence.length) return "invalid-sequence";
-    const cell = sequence[Math.min(requested, sequence.length - 1)];
-    if (!positive(cell) || cell > count) return "invalid-sequence";
-    frame = cell - 1;
-  }
-  if (sprite.stripes !== undefined) {
-    if (sprite.filename || sprite.filenames) return "unsupported-layout";
-    return stripeCell(sprite.stripes, frame, width, height) ?? "invalid-stripes";
-  }
-  let row = Math.floor(frame / columns);
-  let filename = sprite.filename;
-  if (sprite.filenames !== undefined) {
-    const {filenames, lines_per_file: lines} = sprite;
-    if (filename !== undefined || !Array.isArray(filenames) || !positive(lines)) return "unsupported-files";
-    filename = filenames[Math.floor(row / lines)];
-    row %= lines;
-  }
-  if (typeof filename !== "string" || !filename) return "missing-file";
-  let {x = 0, y = 0} = sprite;
-  if (x === 0 && y === 0 && sprite.position !== undefined) [x, y] = pair(sprite.position);
-  if (!natural(x) || !natural(y)) return "invalid-origin";
-  x += frame % columns * width;
-  y += row * height;
-  if (!natural(x + width) || !natural(y + height)) return "invalid-geometry";
-  return {filename, frame, rect: {x, y, width, height}};
-}
-
 function bounds(layers) {
   if (!layers.length) return null;
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
@@ -103,7 +49,7 @@ function bounds(layers) {
 }
 
 export function machinePicture(prototype, options = {}) {
-  const {direction = 0, frame = 0, resolution = 2, waypoint = 0, includeShadows = false} = options;
+  const {direction = 0, frame = 0, resolution = 2, waypoint = 0, roles = ["body"]} = options;
   const layers = [], gaps = [], excluded = [];
   const result = () => ({layers, bounds: bounds(layers), gaps, excluded});
   const gap = (path, reason) => gaps.push({path, reason});
@@ -115,6 +61,7 @@ export function machinePicture(prototype, options = {}) {
   if (!natural(waypoint)) gap("waypoint", "invalid-waypoint");
   if (options.enabledVisuals !== undefined && (!Array.isArray(options.enabledVisuals) ||
       options.enabledVisuals.some(v => typeof v !== "string" || !v))) gap("enabledVisuals", "invalid-visuals");
+  if (!Array.isArray(roles) || !roles.every(role => layerRoles.includes(role))) gap("roles", "invalid-roles");
   if (!Number.isFinite(resolution) || resolution <= 0) gap("resolution", "invalid-resolution");
   if (!record(prototype) || (!record(graphics) && (root !== "graphics_set" || graphics !== undefined))) {
     gap(root, "missing-graphics");
@@ -132,9 +79,11 @@ export function machinePicture(prototype, options = {}) {
   }
 
   function place(sprite, path, context) {
-    if (sprite.draw_as_shadow && !includeShadows) return exclude(path, "shadow");
-    if (sprite.draw_as_light || sprite.draw_as_glow) return exclude(path, "light");
-    if ((sprite.blend_mode ?? "normal") !== "normal" || sprite.invert_colors || sprite.apply_special_effect ||
+    const role = context.role ?? roleOf(sprite), blend = sprite.blend_mode ?? "normal";
+    if (!roles.includes(role)) return exclude(path, role);
+    // Lights are added to a finished picture, so whoever asks for them reads `blend`. A body is just drawn.
+    if ((blend !== "normal" && (role === "body" || role === "shadow")) || sprite.premul_alpha === false ||
+        sprite.invert_colors || sprite.apply_special_effect ||
         (Array.isArray(sprite.flags) && sprite.flags.includes("mask") && !sprite.apply_runtime_tint)) {
       return gap(path, "unsupported-effect");
     }
@@ -144,6 +93,10 @@ export function machinePicture(prototype, options = {}) {
     }
     const source = crop(sprite, context.frame ?? frame);
     if (typeof source === "string") return gap(path, source);
+    const tint = color(sprite.tint);
+    if (!tint.every(Number.isFinite)) return gap(path, "invalid-tint");
+    const {animation_speed: speed = 1, max_advance: maxAdvance} = context.clock ?? sprite;
+    if (![speed, maxAdvance ?? 1].every(value => Number.isFinite(value) && value > 0)) return gap(path, "invalid-animation");
     const own = pair(sprite.shift ?? zero);
     const scale = sprite.scale ?? 1;
     if (!vector(own) || !Number.isFinite(scale) || scale <= 0) return gap(path, "invalid-transform");
@@ -157,9 +110,11 @@ export function machinePicture(prototype, options = {}) {
     if (!positive(width) || !positive(height) || !Number.isSafeInteger(x) || !Number.isSafeInteger(y)) {
       return gap(path, "invalid-transform");
     }
-    layers.push({path, ...source, scale, shift, x, y, width, height,
-      renderLayer: context.renderLayer, secondaryDrawOrder: context.order, shadow: !!sprite.draw_as_shadow,
-      tint: sprite.tint, tintAsOverlay: !!sprite.tint_as_overlay, runtimeTint: !!sprite.apply_runtime_tint,
+    // A parked part keeps its frame, whatever `frame` the application asks for.
+    const frames = context.frame === undefined ? source.frames : 1;
+    layers.push({path, role, ...source, frames, speed, maxAdvance, scale, shift, x, y, width, height,
+      renderLayer: context.renderLayer, secondaryDrawOrder: context.order, blend,
+      tint, tintAsOverlay: !!sprite.tint_as_overlay, runtimeTint: !!sprite.apply_runtime_tint,
       recipeTint: context.recipeTint, applyTint: context.applyTint});
   }
 
@@ -171,19 +126,31 @@ export function machinePicture(prototype, options = {}) {
     }
     if (!record(node)) return gap(path, "unsupported-layer");
     if (node.render_layer !== undefined) context = {...context, renderLayer: node.render_layer};
-    const directional = sides.some(k => present(node, k));
+    const directional = compass.some(k => present(node, k));
+    if (present(node, "layers") && !directional) {
+      // Factorio reads nothing else beside `layers`, and the first layer sets the pace for all of them.
+      for (const [key, value] of Object.entries(node)) if (key !== "layers" && hasArt(value)) exclude(path + "." + key, "ignored");
+      let first = node;
+      while (record(first) && Array.isArray(first.layers)) first = first.layers[0];
+      return visit(node.layers, path + ".layers", {...context, clock: context.clock ?? (record(first) ? first : undefined)});
+    }
     const wrappers = ["layers", "animation", "picture", "pictures"].filter(k => present(node, k));
     const leaf = ["filename", "filenames", "stripes"].some(k => present(node, k));
-    if (wrappers.length + Number(leaf) + Number(directional) !== 1 || node.sheet || node.sheets) {
+    if (wrappers.length + Number(leaf) + Number(directional) !== 1 || node.sheet || node.sheets || (context.pick && !leaf)) {
       return gap(path, "unsupported-layer");
     }
     if (directional) {
       // Animation4Way has a north default, unlike a visual's independent *_animation fields.
       const key = present(node, side) ? side : "north";
+      for (const other of compass) if (other !== key && present(node, other)) exclude(path + "." + other, "direction");
       if (!present(node, key)) return gap(path, "missing-direction");
       return visit(node[key], path + "." + key, context);
     }
-    if (leaf) return place(node, path, context);
+    if (leaf) {
+      // `pick` reduces a sheet of rotations or variations to an ordinary sprite and a frame.
+      const picked = context.pick ? context.pick(node) : {sprite: node, frame: context.frame};
+      return picked ? place(picked.sprite, path, {...context, frame: picked.frame}) : gap(path, "unsupported-layout");
+    }
     const key = wrappers[0];
     return visit(node[key], path + "." + key, context);
   }
@@ -193,7 +160,6 @@ export function machinePicture(prototype, options = {}) {
     if (v.always_draw !== true) return exclude(path, "activity");
     if (v.fog_mask || v[side + "_fog_mask"]) return exclude(path, "fog-mask");
     if (v.mining_drill_scorch_mark) return exclude(path, "ground-effect");
-    if (v.draw_as_light || v.draw_as_glow) return exclude(path, "light");
     if (v.enabled_by_name) {
       if (typeof v.name !== "string" || !v.name) return gap(path, "unsupported-visual");
       if (!options.enabledVisuals?.includes(v.name)) return exclude(path, "named-visual");
@@ -212,6 +178,10 @@ export function machinePicture(prototype, options = {}) {
       if (v.light) return exclude(path, "light");
       return gap(path, "unsupported-visual");
     }
+    for (const k of sides) {
+      if (k !== side && present(v, k + "_animation")) exclude(path + "." + k + "_animation", "direction");
+    }
+    if (hasArt(v.light)) exclude(path + ".light", "light");
     const offset = pair(v[side + "_position"] ?? zero);
     if (!vector(offset)) return gap(path, "invalid-transform");
     let delta = zero;
@@ -240,7 +210,7 @@ export function machinePicture(prototype, options = {}) {
     }
   }
 
-  const selection = {prototype, set, side, root, options, gap, exclude, visual, hasArt, animations, record, sides,
+  const selection = {prototype, set, side, root, options, gap, exclude, animations, record, sides,
     visit: (node, path, context) => visit(node, path, {...base, ...context})};
   extras(selection);
   direct(selection);
@@ -257,33 +227,23 @@ export function machinePicture(prototype, options = {}) {
   }
   afterBody?.();
 
-  // Only selected or explicitly reported fields can suppress the unknown-art fallback.
-  const handled = new Set();
-  for (const {path} of [...layers, ...excluded, ...gaps]) {
-    const [key, part] = path.split(/[.\[]/);
-    handled.add(key === root ? root + "." + part : key);
-  }
+  // What belongs to the entity but not to its body. A part that was already selected or named keeps that.
+  const mentioned = path => [...layers, ...excluded, ...gaps].some(({path: p}) =>
+    p === path || p.startsWith(path + ".") || p.startsWith(path + "["));
   for (const [key, value] of Object.entries(prototype)) {
-    if (key === root || key === "name" || handled.has(key)) continue;
+    if (key === root || mentioned(key)) continue;
     if (/^(wet_mining_)?graphics_set(_flipped)?$/.test(key)) exclude(key, "orientation");
     else if (key === "picture" && graphics === undefined) visit(value, key);
-    else if (hasArt(value)) {
-      if (key === "energy_source" && value?.fluid_box) {
-        for (const [child, node] of Object.entries(value)) {
-          if (child === "fluid_box") exclude(key + "." + child, "connections");
-          else if (hasArt(node)) gap(key + "." + child, "unsupported-artwork");
-        }
-      } else if (indirect.has(key)) exclude(key, indirect.get(key));
-      else gap(key, "unsupported-artwork");
-    }
+    else if (indirect.has(key) && hasArt(value)) exclude(key, indirect.get(key));
   }
+  if (hasArt(prototype.energy_source?.fluid_box)) exclude("energy_source.fluid_box", "connections");
   for (const [key, value] of Object.entries(set)) {
-    if (handled.has(root + "." + key)) continue;
-    if (outsideBody.has(key)) exclude(root + "." + key, outsideBody.get(key));
-    else if (!fields.has(key) && value && (typeof value === "object" || hasArt(value))) {
-      gap(root + "." + key, "unsupported-group");
-    }
+    const path = root + "." + key;
+    if (mentioned(path)) continue;
+    if (outsideBody.has(key)) exclude(path, outsideBody.get(key));
+    else if (!fields.has(key) && value && (typeof value === "object" || hasArt(value))) gap(path, "unsupported-group");
   }
-  if (!layers.length && !gaps.length) gap(root, "missing-body");
+  leftovers(prototype, {layers, gaps, excluded}, path => gap(path, "unsupported-artwork"));
+  if (!layers.length && !gaps.length && roles.includes("body")) gap(root, "missing-body");
   return result();
 }

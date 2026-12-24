@@ -57,8 +57,8 @@ test("daylight excludes launch effects, frozen parts and night art independently
     red_lights_back_sprites: "activity", rocket_shadow_overlay_sprite: "activity",
     shadow_sprite: "shadow", satellite_shadow_animation: "shadow",
   });
-  const withShadows = machinePicture(prototype, {includeShadows: true});
-  assert.deepEqual(withShadows.layers.filter(p => p.shadow).map(p => p.path),
+  const withShadows = machinePicture(prototype, {roles: ["body", "shadow"]});
+  assert.deepEqual(withShadows.layers.filter(p => p.role === "shadow").map(p => p.path),
     ["shadow_sprite", "satellite_shadow_animation"]);
 });
 

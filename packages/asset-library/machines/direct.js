@@ -1,15 +1,13 @@
-function directionalPictures({prototype, side, sides, record, visit, gap, exclude, hasArt}) {
+function directionalPictures({prototype, side, sides, record, visit, gap, exclude}) {
   const {pictures} = prototype;
   if (!record(pictures)) return gap("pictures", "missing-graphics");
-  for (const [key, value] of Object.entries(pictures)) {
-    if (!sides.includes(key) && hasArt(value)) gap("pictures." + key, "unsupported-artwork");
-  }
   const boiler = prototype.type === "boiler";
   // Only a two-direction generator can use an axis in place of an absent opposite pose.
   if (!boiler && prototype.two_direction_only === true && !Object.hasOwn(pictures, side)) {
     if (side === "south") side = "north";
     if (side === "west") side = "east";
   }
+  for (const other of sides) if (other !== side && Object.hasOwn(pictures, other)) exclude("pictures." + other, "direction");
   const path = "pictures." + side;
   const pose = pictures[side];
   if (!record(pose)) return gap(path, "missing-direction");
@@ -18,24 +16,17 @@ function directionalPictures({prototype, side, sides, record, visit, gap, exclud
   if (boiler && Object.hasOwn(pose, "patch")) {
     visit(pose.patch, path + ".patch", {renderLayer: "higher-object-under", sourceCentre: true});
   }
-  for (const [key, value] of Object.entries(pose)) {
-    if (key === body || (boiler && key === "patch")) continue;
-    const part = path + "." + key;
-    if (boiler && (key === "fire" || key === "fire_glow")) exclude(part, "activity");
-    else if (!boiler && key === "frozen_patch") exclude(part, "frozen");
-    else if (hasArt(value)) gap(part, "unsupported-artwork");
+  for (const [key, reason] of boiler ? [["fire", "activity"], ["fire_glow", "activity"]] : [["frozen_patch", "frozen"]]) {
+    if (Object.hasOwn(pose, key)) exclude(path + "." + key, reason);
   }
 }
 
-function heat({prototype, exclude, gap, hasArt, record}, field) {
+function heat({prototype, exclude, record}, field) {
   const source = prototype[field];
   if (!record(source)) return;
-  for (const [key, value] of Object.entries(source)) {
-    const path = field + "." + key;
-    if (key === "pipe_covers" || key === "heat_pipe_covers") exclude(path, "connections");
-    else if (key === "heat_picture") exclude(path, "activity");
-    else if (key === "heat_glow") exclude(path, "light");
-    else if (hasArt(value)) gap(path, "unsupported-artwork");
+  for (const [key, reason] of [["pipe_covers", "connections"], ["heat_pipe_covers", "connections"],
+    ["heat_picture", "activity"], ["heat_glow", "light"]]) {
+    if (Object.hasOwn(source, key)) exclude(field + "." + key, reason);
   }
 }
 

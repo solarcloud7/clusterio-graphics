@@ -138,12 +138,18 @@ export async function signal(prototype: Record<string, unknown>) {
     selectSignal(table, {...placement, color: "blue"})?.["elevated-rail-screw"]];
 }
 
-import {machinePicture, type MachineOptions} from "@solarcloud7/clusterio-asset-library/machines";
+import {machinePicture, type ExclusionReason, type GapReason, type MachineOptions} from "@solarcloud7/clusterio-asset-library/machines";
 
 export function machine(prototype: Record<string, unknown>, options: MachineOptions = {flipped: false, enabledVisuals: []}) {
-  const {layers, gaps, bounds} = machinePicture(prototype, options);
+  const {layers, gaps, excluded, bounds} = machinePicture(prototype, {...options, roles: ["body", "shadow"]});
   if (!bounds || gaps.length) return gaps;
-  return layers.map(({filename, rect, x, y}) => ({filename, rect, x: x + bounds.anchorX, y: y + bounds.anchorY}));
+  const reason: GapReason | ExclusionReason = excluded[0].reason;
+  if (reason === "shadow" || reason === "connections") return;
+  // @ts-expect-error A misspelled reason is found before it runs.
+  if (reason === "conections") return;
+  // @ts-expect-error So is a misspelled role.
+  machinePicture(prototype, {roles: ["shade"]});
+  return layers.map(({role, filename, rect, x, y, tint: [red]}) => ({role, filename, rect, x: x + bounds.anchorX, y: y + bounds.anchorY, red}));
 }
 
 import {beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";

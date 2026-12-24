@@ -56,6 +56,7 @@ test("pump base, body and glass are in drawing order without water or simulated 
   assert.deepEqual(result.layers.map(l => [l.renderLayer, l.secondaryDrawOrder]),
     [["floor", 0], ["object", 0], ["object", 40]]);
   assert.deepEqual(excluded(result), {
+    "graphics_set.animation.north": "direction", "graphics_set.base_pictures.north": "direction",
     "graphics_set.fluid_animation": "fluid", "graphics_set.underwater_pictures": "water",
   });
   delete pump.graphics_set.base_render_layer;
@@ -118,13 +119,14 @@ test("collector underbody uses cardinal cells independently of animation time", 
 test("invalid rotated artwork cannot silently substitute the first cell or drop valid siblings", () => {
   const collector = machine("asteroid-collector", {
     below_arm_pictures: {layers: [sprite("valid", {direction_count: 4}), null,
-      sprite("skew", {direction_count: 7}), sprite("overrides", {direction_count: 4, frames: [{}]})]},
+      sprite("skew", {direction_count: 7}), sprite("overrides", {direction_count: 4, frames: [{}]}),
+      sprite("shared", {direction_count: 4, frame_repeat: 2})]},
     below_ground_pictures: {layers: []}, animation: sprite("top"),
   });
   const result = machinePicture(collector, {direction: 4});
   assert.deepEqual(files(result), ["valid.png", "top.png"]);
-  assert.deepEqual(result.gaps.map(g => g.path), ["graphics_set.below_ground_pictures",
-    ...[1, 2, 3].map(i => "graphics_set.below_arm_pictures.layers[" + i + "]")]);
+  assert.deepEqual(result.gaps.map(g => g.path), ["graphics_set.below_ground_pictures.layers",
+    ...[1, 2, 3, 4].map(i => "graphics_set.below_arm_pictures.layers[" + i + "]")]);
 });
 
 test("collector split files, symmetric views and unsupported layouts keep their own paths", () => {

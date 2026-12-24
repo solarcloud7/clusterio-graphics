@@ -38,7 +38,8 @@ test("generator preserves both axes, explicit facings and repeated layers at dis
     const result = select(direction);
     assert.deepEqual(result.gaps, []);
     assert.deepEqual(paths(result.layers), ["pictures." + side + ".animation"]);
-    assert.deepEqual(result.excluded, [{path: "pictures." + side + ".frozen_patch", reason: "frozen"}]);
+    assert.deepEqual(result.excluded, [{path: "pictures." + (side === "north" ? "east" : "north"), reason: "direction"},
+      {path: "pictures." + side + ".frozen_patch", reason: "frozen"}]);
   }
   assert.deepEqual(select(12, false).gaps, [{path: "pictures.west", reason: "missing-direction"}]);
   pictures.south = axis("custom");

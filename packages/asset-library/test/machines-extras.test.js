@@ -16,8 +16,8 @@ test("animation list bodies default to visible even when idle playback is disabl
   assert.deepEqual(picture.gaps, []);
   assert.deepEqual(files(picture), ["shell.png"]);
   assert.deepEqual(picture.layers[0].rect, {x: 2, y: 2, width: 2, height: 2});
-  assert.deepEqual(picture.excluded.map(item => item.reason), ["shadow", "light"]);
-  assert.deepEqual(files(machinePicture(device, {includeShadows: true})), ["shell.png", "shadow.png"]);
+  assert.deepEqual(picture.excluded.map(item => item.reason), ["shadow", "glow"]);
+  assert.deepEqual(files(machinePicture(device, {roles: ["body", "shadow"]})), ["shell.png", "shadow.png"]);
 });
 
 test("empty slot layers take the first variation independently of animation and installed-module tiers", () => {
@@ -45,7 +45,8 @@ test("empty slot layers take the first variation independently of animation and 
     assert.deepEqual(pixels.map(row => row.slice(x, x + width)), [[1, 1], [1, 1]]);
   }
   assert.deepEqual(picture.excluded.map(item => item.path), ["graphics_set.animation_list[2]",
-    "graphics_set.module_visualisations[0]", "graphics_set.module_visualisations[1].slots[0][1]"]);
+    "graphics_set.module_visualisations[0]", "graphics_set.module_visualisations[1].slots[0][1]",
+    "graphics_set.module_visualisations[1].slots[1][0].pictures[1]"]);
 });
 
 test("malformed beacon entries and unfamiliar sibling art report their own gaps beside valid art", () => {
@@ -56,9 +57,9 @@ test("malformed beacon entries and unfamiliar sibling art report their own gaps 
   const result = machinePicture(device);
   assert.deepEqual(files(result), ["base.png"]);
   const group = "graphics_set.module_visualisations[0].slots";
-  assert.deepEqual(result.gaps.map(g => g.path), ["graphics_set.animation_list[0].extra",
-    "graphics_set.animation_list[1]", "graphics_set.animation_list[2].animation",
-    group + "[0]", group + "[1][0].pictures", group + "[1][1]"]);
+  assert.deepEqual(result.gaps.map(g => g.path), ["graphics_set.animation_list[1]", "graphics_set.animation_list[2].animation",
+    group + "[0]", group + "[1][0].pictures", group + "[1][1]",
+    "graphics_set.animation_list[0].extra"]);
   for (const key of ["animation_list", "module_visualisations"]) {
     assert.equal(machinePicture(beacon({[key]: {}})).gaps[0].path, "graphics_set." + key);
   }
