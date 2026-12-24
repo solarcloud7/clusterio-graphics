@@ -57,6 +57,14 @@ test("a frame is found in the right line of the right file", () => {
   }
 });
 
+test("a file beside stripes is a gap, because nothing says which one the game reads", () => {
+  const stripes = [{filename: "a.png", width_in_frames: 1, height_in_frames: 1}];
+  assert.deepEqual(picture({size: 8, stripes}).gaps, []);
+  for (const other of [{filename: "b.png"}, {filenames: ["b.png"], lines_per_file: 1}]) {
+    assert.deepEqual(picture({size: 8, stripes, ...other}).gaps, [{path: "graphics_set.animation", reason: "unsupported-layout"}]);
+  }
+});
+
 test("the first cell is at `position` only when x and y are both zero", () => {
   const corner = options => { const {region: {left, top}} = picture(sprite(options)).layers[0]; return [left, top]; };
   assert.deepEqual(corner({position: [30, 40]}), [30, 40]);

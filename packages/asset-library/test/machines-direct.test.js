@@ -9,6 +9,9 @@ test("generator placement uses the source centre before rounding a half-pixel de
   const prototype = {type: "generator", pictures: {north: {animation}}};
   const {layers: [part]} = machinePicture(prototype, {pixelsPerTile: 32});
   assert.deepEqual([part.width, part.x], [5, -1]);
+  const upright = {type: "generator", pictures: {north: {animation: sprite("rotor", {size: [8, 9], shift: [0, 0.0234375]})}}};
+  const {layers: [turned]} = machinePicture(upright, {pixelsPerTile: 32});
+  assert.deepEqual([turned.height, turned.y], [5, -1]);
 });
 const paths = items => items.map(item => item.path);
 

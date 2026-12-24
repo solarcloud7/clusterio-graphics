@@ -65,3 +65,30 @@ test("a module tint of a beacon has its own name, and only for the parts that us
   assert.deepEqual(tints("secondary"), [["secondary", undefined], [undefined, undefined], ["quaternary", undefined]]);
   assert.deepEqual(tints("none")[0], [undefined, undefined]);
 });
+
+test("effects that nobody can reproduce are gaps, for a shadow too", () => {
+  const all = {roles: ["body", "glow", "light", "shadow"]}, reasons = options => machinePicture(visual({animation: sprite(options)}), all).gaps.map(({reason}) => reason);
+  assert.deepEqual(reasons({}), []);
+  for (const odd of [{invert_colors: true}, {apply_special_effect: true}, {flags: ["mask"]}, {draw_as_shadow: true, blend_mode: "multiplicative"}]) {
+    assert.deepEqual(reasons(odd), ["unsupported-effect"], JSON.stringify(odd));
+  }
+  // A mask that takes the color of the player says so with `runtimeTint`.
+  assert.deepEqual(reasons({flags: ["mask"], apply_runtime_tint: true}), []);
+  assert.deepEqual(reasons({flags: ["no-crop"]}), []);
+});
+
+test("a part that follows the head of a drill needs its place, whichever of the two durations moves it", () => {
+  const drill = durations => ({type: "mining-drill", graphics_set: {...durations, shift_animation_waypoints: {north: [[2, 0]]},
+    working_visualisations: [{always_draw: true, animated_shift: true, animation: sprite()}]}});
+  const shift = durations => machinePicture(drill(durations)).layers[0].shift[0];
+  assert.deepEqual([shift({shift_animation_transition_duration: 5}), shift({shift_animation_waypoint_stop_duration: 5})], [2, 2]);
+  // Factorio doesn't read the waypoints when both are 0.
+  assert.equal(shift({}), 0);
+  assert.equal(machinePicture(visual({align_to_waypoint: true})).gaps[0].reason, "unsupported-visual");
+});
+
+test("the underside of a collector lies below the tiles of a platform", () => {
+  const under = {layers: [sprite({direction_count: 4})]};
+  const {layers} = machinePicture({type: "asteroid-collector", graphics_set: {animation: sprite(), below_arm_pictures: under, below_ground_pictures: under}});
+  assert.deepEqual(layers.map(({renderLayer}) => renderLayer), ["under-tiles", "under-tiles", "object"]);
+});
