@@ -114,4 +114,6 @@ test("each version and pack has one export state, and finished artwork is never 
   assert.deepEqual(states([seen("resolving")], old), [["failed", at, "The export was interrupted. Start it again."]]);
   assert.deepEqual(states([seen("failed", "Why.")], old), [["failed", at, "Why."]]);
   assert.deepEqual(states([seen("waiting_for_client", "Missing.")], []), [["waiting", null, "Missing."]]);
+  assert.deepEqual(states([{...seen("waiting_for_mods"), missingMods: [{name: "maraxsis", version: "1.42.1"}]}], []),
+    [["waiting", null, "The mod file maraxsis 1.42.1 is missing."]]);
 });

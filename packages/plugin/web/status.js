@@ -23,7 +23,7 @@ export function libraryStatusClient(control) {
       if (!reply.error) await control.send(new ControllerConfigSetFieldRequest("asset_library.game_directory", path));
       return reply;
     },
-    async listReleases() { return (await control.send(new FactorioVersionsRequest())).map(({version}) => version); },
+    async listReleases() { return (await control.send(new FactorioVersionsRequest())).map(({version, stable}) => ({version, stable})); },
     // Clusterio checks the permission and stores both settings. Every value is sent as text.
     // The version goes first, so a new pack is read only once.
     async select({version, packId}) {

@@ -6,10 +6,12 @@ const busyPhases = {downloading: "Downloading", checking: "Checking the download
 const usable = ({verification, edition}) => verification === "verified" && edition !== "headless";
 
 // Every version to choose from. Full clients with separate artwork folders start at 2.0.
+// A release is `{version, stable}`.
 export function versions(status, releases = [], also = []) {
   const installed = new Set(status.clients.filter(usable).map(({version}) => version));
-  return [...new Set([...installed, ...releases, ...also.filter(Boolean)])].filter(version => /^\d+\.\d+\.\d+$/.test(version)
-    && Number(version.split(".")[0]) >= 2).sort(newestFirst).map(value => ({value, label: value, installed: installed.has(value)}));
+  const stable = new Set(releases.filter(release => release.stable).map(({version}) => version));
+  return [...new Set([...installed, ...releases.map(({version}) => version), ...also.filter(Boolean)])].filter(version => /^\d+\.\d+\.\d+$/.test(version)
+    && Number(version.split(".")[0]) >= 2).sort(newestFirst).map(value => ({value, label: value, installed: installed.has(value), stable: stable.has(value)}));
 }
 
 // What the button beside a version shows.
@@ -39,15 +41,21 @@ export function exportState({version, packId}, status, now = new Date()) {
     case "working": return {state: "working", caption: "Exporting…", viewable};
     case "ready": return {state: "ready", caption: "Exported " + at, viewable, ready};
     case "changed": return {state: "changed", caption: "Pack changed since " + at, viewable, ready};
-    case "failed": return {state: "failed", caption: row.reason ?? "The export failed.", viewable: false, ready};
+    case "failed": return {state: "failed", caption: row.reason ?? "The export failed.", viewable, ready};
+    // Without the game files the download button already says what is missing.
+    case "waiting": if (ready && row.reason) return {state: "failed", caption: row.reason, viewable, ready};
     default: return {state: "none", caption: "Not exported yet", viewable, ready};
   }
 }
 
+// The default pack can be unusable before anything is exported, such as with a conflicting mod file.
+export const packProblem = ({selected}) => selected?.state === "failed" && selected.runtimeVersion === null ? selected.reason : undefined;
+
 // Servers can name a release line, such as 2.1 or stable. Use the newest installed match, or else the newest release.
 export function exact(target, options) {
   if (options.some(({value}) => value === target) || /^\d+\.\d+\.\d+$/.test(target ?? "")) return target;
-  const match = /^\d+\.\d+$/.test(target ?? "") ? options.filter(({value}) => value.startsWith(target + ".")) : options;
+  const stable = target === "stable" ? options.filter(option => option.stable) : [];
+  const match = /^\d+\.\d+$/.test(target ?? "") ? options.filter(({value}) => value.startsWith(target + ".")) : stable.length ? stable : options;
   return (match.find(({installed}) => installed) ?? match[0])?.value;
 }
 

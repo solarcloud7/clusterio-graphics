@@ -34,7 +34,8 @@ export function useStatus(client) {
         if (next.status?.code === "not_configured") failures = 0;
         delay = poll * 2 ** Math.min(failures, 4);
       }
-      setState(next);
+      // Keep the last good answer on the page. A short failure must not close a form somebody is filling in.
+      setState(before => ({...next, shown: next.status && !statusView(next.status).problem ? next.status : before.shown}));
       if (again) {
         again = false;
         load();
@@ -53,12 +54,12 @@ export function useStatus(client) {
   return [state, () => ask.current()];
 }
 
-export function Overview({state: {status, error}, onChanged, access, ...rest}) {
-  const problem = status && statusView(status).problem;
-  let content = <Spin/>;
-  if (error) content = <Alert type="error" showIcon message="Couldn't load the library status" description={error}/>;
-  else if (problem) content = <Alert type={problem.state === "failed" ? "error" : "info"} showIcon message={problem.title} description={problem.reason}/>;
-  else if (status) {
+export function Overview({state: {status: latest, shown: status, error}, onChanged, access, ...rest}) {
+  const problem = latest && statusView(latest).problem;
+  let notice, content;
+  if (error) notice = <Alert type="error" showIcon message="Couldn't load the library status" description={error}/>;
+  else if (problem) notice = <Alert type={problem.state === "failed" ? "error" : "info"} showIcon message={problem.title} description={problem.reason}/>;
+  if (status) {
     const {apps} = statusView(status), shared = {status, access: {...access, refresh: onChanged}, ...rest};
     content = <>
       <Connections downloads={status.downloads} client={rest.client} access={shared.access}/>
@@ -67,5 +68,5 @@ export function Overview({state: {status, error}, onChanged, access, ...rest}) {
         <ul>{apps.map(({name, state, label}) => <li key={name}>{name} <span className="al-state" data-state={state}>{label}</span></li>)}</ul></section>}
     </>;
   }
-  return <div className="al-overview" role="region" aria-label="Library status" aria-busy={!status && !error}>{content}</div>;
+  return <div className="al-overview" role="region" aria-label="Library status" aria-busy={!latest && !error}>{notice}{content}{!notice && !content && <Spin/>}</div>;
 }

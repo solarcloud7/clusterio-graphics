@@ -86,10 +86,10 @@ export function clients(store, {clientRoot, immutableClients = false}, scan, pub
 
   const save = () => writeRecord(registry, list().filter(row => row.id !== row.manifest));
 
-  async function examine(root, name) {
+  async function examine(root, name, fresh = false) {
     const directory = join(root, name);
     const id = identity(["client", name]);
-    const prior = records.get(id);
+    const prior = fresh ? undefined : records.get(id);
     let row = prior ?? summary(id, "unknown");
     row.location = directory;
     records.set(id, row);
@@ -114,11 +114,13 @@ export function clients(store, {clientRoot, immutableClients = false}, scan, pub
     return row;
   }
 
-  // An installer moves the program in last, so a folder without it is still being filled.
+  // An installer moves the program in last, so a folder without it is still being filled. A plain copy can put it
+  // there first, so the number of files counts too.
   async function program(directory) {
     if (await lstat(join(directory, ".unpacking")).catch(() => undefined)) return undefined;
     const file = join(directory, "bin", "x64", process.platform === "win32" ? "factorio.exe" : "factorio");
-    return lstat(file, {bigint: true}).then(stamp, () => undefined);
+    const mark = await lstat(file, {bigint: true}).then(stamp, () => undefined);
+    return mark && mark + "/" + (await readdir(directory, {recursive: true}).catch(() => [])).length;
   }
 
   // When this version isn't here, look for clients that another program installed since the last look. Each one is read once.
@@ -137,10 +139,10 @@ export function clients(store, {clientRoot, immutableClients = false}, scan, pub
     }
   }
 
-  // Take in a folder added while the service runs.
-  async function inspect(name) {
-    const row = await examine(resolve(clientRoot), name);
-    // A client seen before keeps its record, so a different build still cannot replace it unnoticed.
+  // Take in a download that matched Factorio's published checksum. It replaces what this folder held before,
+  // which can have been another edition.
+  async function install(name) {
+    const row = await examine(resolve(clientRoot), name, true);
     if (!row.manifest) records.delete(row.id);
     await save();
     return row;
@@ -201,5 +203,7 @@ export function clients(store, {clientRoot, immutableClients = false}, scan, pub
       if (client.manifest === id) Object.assign(client, {build, edition: edition ?? "unknown"});
     }
   }
-  return {discover, look, inspect, registered, choose, list, find, locate, prepare, confirm};
+  // Another verified client of this version took the place of the one a selection used.
+  const replaced = (id, game) => !find(id) && list().some(row => row.version === game && row.verification === "verified");
+  return {discover, look, install, replaced, registered, choose, list, find, locate, prepare, confirm};
 }

@@ -66,6 +66,8 @@ export async function selections(store, sources, definitions, assets, downloads)
       .filter(([, app]) => !app.selections || app.selections.includes(name)));
   }
 
+  const outdated = ({spec, installation}) => !spec.installation && !!installation && sources.registry.replaced(installation, spec.game);
+
   function pointer(name) {
     const selected = get(label(name));
     if (!selected) return {name, phase: "unselected", iconLimits: true};
@@ -152,7 +154,7 @@ export async function selections(store, sources, definitions, assets, downloads)
       if (expected !== undefined && (current?.generation ?? null) !== expected) {
         throw Object.assign(new Error("Selection changed"), {status: 409});
       }
-      if (current?.fingerprint === fingerprint) return current;
+      if (current?.fingerprint === fingerprint && !outdated(current)) return current;
       return {generation: randomUUID(), packId, fingerprint, spec, phase: "resolving",
         previousRevision: current?.revision ?? current?.previousRevision,
         selectedAt: new Date().toISOString()};
@@ -171,7 +173,7 @@ export async function selections(store, sources, definitions, assets, downloads)
     const current = get(label(name));
     if (!current || current.generation !== generation) throw Object.assign(new Error("Selection changed"), {status: 409});
     confirmations.set(name, new Date().toISOString());
-    if (current.revision) return confirmed(name, generation);
+    if (current.revision && !outdated(current)) return confirmed(name, generation);
     return resolve(name, current);
   }
 

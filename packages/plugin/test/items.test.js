@@ -322,6 +322,9 @@ test("a pack that isn't the default is exported and viewed on its own", async t 
   const published = f.provider.catalog(1), rows = async () => (await f.control.send(new LibraryStatusRequest({}))).exports;
   const state = async packId => (await rows()).find(row => row.packId === packId)?.state;
   assert.deepEqual([await state(1), await state(2), runs], ["ready", undefined, 1]);
+  // Browsing needs less permission than exporting, so it never starts one.
+  assert.deepEqual(await f.list({pair: {packId: 2, version}}), {error: "This hasn't been exported yet."});
+  assert.deepEqual([runs, f.service.list()], [1, ["clusterio.default"]]);
   assert.deepEqual(await f.control.send(new ExportRequest({packId: 2, version})), {});
   await t.waitFor(async () => assert.equal(await state(2), "ready"), {timeout: 5000});
   assert.equal(runs, 2);
@@ -340,6 +343,8 @@ test("a pack that isn't the default is exported and viewed on its own", async t 
   f.packs.get(2).settings.startup.set("option", {value: 6});
   assert.equal(await state(2), "changed");
   assert.deepEqual(names(await f.list({pair})), names(other), "The finished export stays viewable");
+  f.packs.get(2).isDeleted = true;
+  assert.equal((await f.list({pair})).pack.revision, other.pack.revision, "So does the export of a deleted pack");
 });
 
 test("an export that can't start or finish says why", async t => {

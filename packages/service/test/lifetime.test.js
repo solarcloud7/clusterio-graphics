@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {hash} from "node:crypto";
 import {createReadStream} from "node:fs";
 import {rm, writeFile} from "node:fs/promises";
+import {hostname} from "node:os";
 import {join} from "node:path";
 import test from "node:test";
 import {PNG} from "pngjs";
@@ -136,7 +137,7 @@ test("a retry never answers for a generation selected while it was waiting", asy
   release.resolve();
   const source = {}, game = {id: "game", builtins: ["base"]};
   const manager = await selections({root: dir}, {
-    installation: async () => game, archive: async () => undefined, repairs: () => [], registry: {confirm() {}, async look() {}},
+    installation: async () => game, archive: async () => undefined, repairs: () => [], registry: {confirm() {}, async look() {}, replaced: () => false},
   }, {
     resolve: async () => ({revision: "b".repeat(64), definitionIdentity: {}}),
     async open() { opening.resolve(); await release.promise; return {roots: new Map([["core", {source}]])}; },
@@ -289,4 +290,41 @@ test("declared rail endings block required coverage and remain visible in option
     assert.equal(status.gaps[0].missing[0].role, "rail_endings");
     assert.equal(service.stats().processing.decodes, 0);
   }
+});
+
+test("the plugin's own leftover lock never blocks it, and a stranger's always does", async t => {
+  const {dir} = await installation(t), directory = join(dir, "locked"), program = "embedded.js";
+  const open = async () => (await openService({directory, program})).close();
+  await open();
+  const lock = join(directory, "writer.lock"), left = change => writeFile(lock, JSON.stringify({host: hostname(), id: "x", program, ...change}));
+  // A full disk or a power loss can cut the file short, and the old process ID can belong to anything by now.
+  for (const text of ["", "{\"host\":"]) {
+    await writeFile(lock, text);
+    await open();
+  }
+  await left({pid: process.ppid});
+  await open();
+  await left({pid: process.ppid, program: "other.js"});
+  await assert.rejects(open(), /already in use/);
+});
+
+test("a pack is prepared again when another build replaced its client", async t => {
+  const {dir} = await installation(t);
+  let replaced = false, runs = 0;
+  const manager = await selections({root: dir}, {
+    installation: async () => ({id: "game", builtins: ["base"]}), archive: async () => undefined, repairs: () => [],
+    registry: {confirm() {}, async look() {}, replaced: () => replaced},
+  }, {
+    resolve: async () => ({revision: String(++runs).repeat(64), definitionIdentity: {}}),
+    open: async () => ({roots: new Map([["core", {source: {}}]])}),
+  }, {coverage: async () => ({ready: false, gaps: [], coverage: {state: "untested"}, applications: []})});
+  const spec = {game: "2.1.25", mods: [{name: "base", version: "2.1.25"}]}, select = () => manager.select("default", spec, {packId: 1});
+  const first = await select();
+  assert.equal((await select()).generation, first.generation);
+  assert.equal(runs, 1);
+  replaced = true;
+  const second = await select();
+  assert.notEqual(second.generation, first.generation);
+  assert.deepEqual([runs, second.revision], [2, "2".repeat(64)]);
+  assert.equal((await manager.retry("default", second.generation)).revision, "3".repeat(64));
 });

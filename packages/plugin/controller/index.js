@@ -51,7 +51,11 @@ export default async function setupController({controller, plugin, logger}, {
     return url ? {url, token} : local ? {...local.state, local: true} : {};
   }
   const describe = ({packId, version}) => describePack(controller.modPacks.get(packId), {gameVersion: version, modStore: controller.modStore});
-  const exports = exporter({controller, logger, describe, supply,
+  function inputKey(packId, version) {
+    try { return describe({packId, version})?.inputKey; }
+    catch { return undefined; }
+  }
+  const exports = exporter({controller, logger, describe, supply, inputKey,
     connection: () => ({client: stopped ? undefined : session, name: config.get("asset_library.service_selection") ?? "clusterio.default"})});
   const items = itemReaders(() => ({job: current, pack: pack(), publication: catalog(principal())}),
     // Someone looking at icons never withdraws them from the consumers. The next synchronization decides that.
@@ -71,13 +75,11 @@ export default async function setupController({controller, plugin, logger}, {
     },
     folder: () => local && !config.get("asset_library.service_url") ? path => checkFolder(config, path) : undefined,
     async target() {
-      const version = current?.spec?.game ?? (await controller.factorioVersions?.get())?.find(({stable}) => stable)?.version;
+      const releases = await Promise.resolve(controller.factorioVersions?.get()).catch(() => undefined);
+      const version = releases?.find(({stable}) => stable)?.version ?? current?.spec?.game;
       return version && {version};
     },
-    inputKey(packId, gameVersion) {
-      try { return describe({packId, version: gameVersion})?.inputKey; }
-      catch { return undefined; }
-    },
+    inputKey,
     jobs: exports.jobs, jobOf: exports.jobOf,
     choices: () => Object.entries(config.get("asset_library.instance_artwork") ?? {}).map(([id, {packId, version} = {}]) =>
       ({instanceId: Number(id), packId, version})).filter(row => Object.values(row).every(value => value !== undefined)),
@@ -178,14 +180,10 @@ export default async function setupController({controller, plugin, logger}, {
 
   // Any exported pair can be looked at. Only the default pack is published to other plugins.
   async function openPair(pair) {
-    const client = session, {name, generation, revision} = await exports.open(pair);
+    const client = session, {revision} = await exports.open(pair);
     const pack = controller.modPacks.get(pair.packId) ?? {id: pair.packId};
     return {pack: {id: pack.id, name: (pack.name || "Mod pack " + pack.id) + " · Factorio " + pair.version},
-      publication: {revision, fingerprint: generation, open: async () => {
-        const result = await client.forPack(name).snapshot({capped: true});
-        if (result.revision !== revision) throw Object.assign(new Error("Export changed"), {status: 409});
-        return result;
-      }}};
+      publication: {revision, fingerprint: revision, open: async () => client.openRevision(revision, {capped: true})}};
   }
 
   async function synchronize(job) {
@@ -324,7 +322,11 @@ export default async function setupController({controller, plugin, logger}, {
   });
   hooks.modsUpdated?.attach(plugin.name, async () => refresh());
   hooks.controllerConfigFieldChanged.attach(plugin.name, async field => {
-    if (field === "asset_library.game_directory") void local?.restart();
+    // The library learns both when it starts. Its restart synchronizes by itself.
+    if (local && ["asset_library.game_directory", "asset_library.service_selection"].includes(field)) {
+      void local.restart();
+      if (!config.get("asset_library.service_url")) return;
+    }
     if (["controller.default_mod_pack_id", "asset_library.service_url", "asset_library.service_selection",
       "asset_library.game_version"].includes(field)) refresh();
   });

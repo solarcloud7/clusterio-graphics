@@ -33,8 +33,8 @@ export function dashboard(state, registry, applicationsFor, scope, downloads) {
       const id = identity([spec.game, build, manifest]);
       reason = candidates.length ? "Multiple matching clients. Pin an installation." :
         "Missing verified Factorio " + spec.game + (spec.build ? " build " + build : "") + ".";
-      if (!missing.has(id)) missing.set(id, {version: spec.game, build, manifest: manifest ?? null, selections: [], reason,
-        edition: spec.mods.some(mod => mod.name !== "base" && !mod.sha1) ? "expansion" : "alpha"});
+      if (!missing.has(id)) missing.set(id, {version: spec.game, build, manifest: manifest ?? null, selections: [], reason, edition: "alpha"});
+      if (spec.mods.some(mod => mod.name !== "base" && !mod.sha1)) missing.get(id).edition = "expansion";
       missing.get(id).selections.push(selection);
     }
     if (!inScope(main, selection) || value.packId === undefined) continue;
@@ -66,6 +66,6 @@ export function dashboard(state, registry, applicationsFor, scope, downloads) {
   }
   return {schema: 1, ok: true, requestKey: key, observedAt: new Date().toISOString(),
     exports, prepared: Object.values(state.prepared).filter(row => inScope(main, row.selection))
-      .map(({packId, version, requestKey, preparedAt}) => ({packId, version, requestKey, preparedAt})),
+      .map(({packId, version, requestKey, preparedAt, revision}) => ({packId, version, requestKey, preparedAt, revision})),
     downloads, clients, missingClients: [...missing.values()], selected: structuredClone(selected)};
 }

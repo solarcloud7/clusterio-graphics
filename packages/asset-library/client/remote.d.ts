@@ -241,7 +241,7 @@ export interface DashboardSnapshot {
   exports?: {packId: number; version: string; state: string; reason: string | null; missingMods: {name: string; version: string}[]}[];
   /** Every Factorio version and pack this controller has prepared, with its latest result. The key tells
    *  whether the pack's mods or startup settings have changed since. */
-  prepared?: readonly {packId: number; version: string; requestKey: string; preparedAt: string}[];
+  prepared?: readonly {packId: number; version: string; requestKey: string; preparedAt: string; revision: string}[];
   selected: DashboardSelection | null;
 }
 
@@ -264,6 +264,9 @@ export interface AssetService {
     work?: {reads: number; definitionRuns: number; decodes: number; transforms: number}}>;
   principal(): ServicePack;
   forPack(name: string): ServicePack;
+  /** Read one saved result, such as a `prepared` row of the dashboard, even after its selection changed. */
+  openRevision(revision: string, options?: {capped?: boolean}): Pick<ServiceSnapshot,
+    "revision" | "batch" | "getIcon" | "getSignalIcon" | "listIcons" | "getInventory" | "getLayers" | "getOriginal">;
   pointer(name: string): Promise<Selection>;
   list(): Promise<readonly string[]>;
   declare(name: string, requirements: AssetRequirements | null): Promise<{application: string; installed: boolean}>;

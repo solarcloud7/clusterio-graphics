@@ -1,7 +1,7 @@
 import {spawn} from "node:child_process";
 import {createHash} from "node:crypto";
 import {createReadStream, createWriteStream} from "node:fs";
-import {access, constants, lstat, mkdir, rename, rm} from "node:fs/promises";
+import {access, constants, lstat, mkdir, readdir, rename, rm} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {pipeline} from "node:stream/promises";
 import {setTimeout as wait} from "node:timers/promises";
@@ -15,6 +15,7 @@ const builds = {
 };
 const products = {expansion: "factorio-space-age", alpha: "factorio"};
 const attempts = 5;
+const leftover = /^\.download-\d+\.\d+\.\d+-(expansion|alpha)$/;
 
 // Only these messages reach a person. A network error can contain the address, which carries the token.
 class Refusal extends Error {}
@@ -159,10 +160,41 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
     return line[0];
   }
 
+  // Each version has one folder. Take Space Age when the account owns it, even for a pack that doesn't need it,
+  // so the same files work for every pack.
+  async function widest({version, edition, username, token}) {
+    if (edition === "expansion") return edition;
+    return ask({version, edition: "expansion", username, token}).then(() => "expansion", error => {
+      if (error instanceof Denied) return edition;
+      if (error instanceof Refusal) throw error;
+      refuse("Factorio.com couldn't be reached.");
+    });
+  }
+
+  // Only the latest download can be continued. Anything older would fill the disk for nothing.
+  async function tidy(keep) {
+    for (const name of await readdir(root)) {
+      if (leftover.test(name) && name !== keep) await rm(join(root, name), {recursive: true, force: true});
+    }
+  }
+
   async function install(job, username, token) {
-    const {version, edition} = job;
-    const target = join(root, version), work = join(root, ".download-" + version + "-" + edition);
+    const {version} = job, target = join(root, version);
     if (await present(target)) refuse("A folder for " + version + " already exists. It was left unchanged.");
+    const edition = job.edition = await widest({...job, username, token});
+    const folder = ".download-" + version + "-" + edition, work = join(root, folder);
+    await tidy(folder);
+    try { await fetchInto(job, target, work, username, token); }
+    catch (error) {
+      // Keep an unfinished download to continue it. Unpacked files, and anything on a full disk, only take space.
+      const full = error.code === "ENOSPC" || job.phase === "unpacking" && !closing.signal.aborted;
+      await rm(full ? work : join(work, "files"), {recursive: true, force: true}).catch(() => {});
+      throw error;
+    }
+  }
+
+  async function fetchInto(job, target, work, username, token) {
+    const {version, edition} = job;
     const name = products[edition] + "_" + build.file + "_" + version + "." + build.type;
     const expected = await checksum(name);
     await mkdir(work, {recursive: true});
@@ -186,7 +218,7 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
     if (await present(target)) refuse("A folder for " + version + " already exists. It was left unchanged.");
     await rename(files, target);
     job.phase = "verifying";
-    const client = await registry.inspect(version);
+    const client = await registry.install(version);
     if (client.verification !== "verified" || client.version !== version) {
       await rm(target, {recursive: true});
       refuse("The downloaded client couldn't be verified. It was deleted.");
@@ -198,7 +230,7 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
   function start(options) {
     check(!reason, reason);
     const {version, edition, username, token} = request(options);
-    check(!running || current.version === version && current.edition === edition, "Another client is downloading");
+    check(!running || current.version === version && [current.edition, "alpha"].includes(edition), "Another client is downloading");
     check(!registry.list().some(row => row.version === version && row.verification === "verified"),
       "This client is already installed");
     if (running) return status();

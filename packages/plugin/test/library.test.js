@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
-import {once} from "node:events";
-import {mkdtemp, readdir, rm, writeFile} from "node:fs/promises";
+import childProcess from "node:child_process";
+import {EventEmitter, once} from "node:events";
+import {mkdtemp, readdir, realpath, rm, symlink, writeFile} from "node:fs/promises";
 import {createServer} from "node:http";
+import {syncBuiltinESMExports} from "node:module";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
-import {Address, AsyncHook, Link, VirtualConnector, registerPluginMessages} from "@clusterio/lib";
+import {Address, AsyncHook, Link, ModPack, VirtualConnector, registerPluginMessages} from "@clusterio/lib";
 import {openService} from "@solarcloud7/factorio-asset-service";
 import setupController from "../controller/index.js";
-import {folders} from "../controller/library.js";
+import {folders, localLibrary} from "../controller/library.js";
 import {AccountCheckRequest, GameFolderRequest, plugin} from "../index.js";
 import {libraryStatusClient} from "../web/status.js";
 
@@ -21,8 +23,8 @@ async function controllerWith(t, {fields: extra, service} = {}) {
   control.validateSent = link.validateSent = true;
   const fields = {"controller.database_directory": directory, "asset_library.run_library": true, ...extra};
   const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "shutdown"].map(key => [key, new AsyncHook()]));
-  const warnings = [];
-  const controller = {hooks, config: {get: key => fields[key]}, modPacks: new Map(),
+  const warnings = [], packs = new Map();
+  const controller = {hooks, config: {get: key => fields[key]}, modPacks: packs,
     factorioVersions: {get: async () => [{version: "2.1.26", stable: false}, {version: "2.1.25", stable: true}]},
     handle: (type, handler) => link.handle(type, handler)};
   const stop = () => hooks.shutdown.invoke();
@@ -41,7 +43,7 @@ async function controllerWith(t, {fields: extra, service} = {}) {
     fields[field] = value;
     await hooks.controllerConfigFieldChanged.invoke(field);
   };
-  return {control, directory, fields, warnings, status, ready, stop, set};
+  return {control, directory, fields, packs, warnings, status, ready, stop, set};
 }
 
 test("the plugin runs the library beside the controller without an address or token", async t => {
@@ -71,6 +73,53 @@ test("a library that stops is started again", async t => {
   await writeFile(lock, JSON.stringify({host: "elsewhere", pid: 1, id: "x"}));
   const directory = join(f.directory, "asset-library", "library");
   await assert.rejects(openService({directory, program: "embedded.js"}), /already in use/);
+});
+
+test("a linked folder for Factorio versions works", async t => {
+  const target = await realpath(await mkdtemp(join(tmpdir(), "library-games-"))), link = target + "-link";
+  await symlink(target, link, "junction");
+  t.after(() => Promise.all([link, target].map(path => rm(path, {recursive: true, force: true}))));
+  const f = await controllerWith(t, {fields: {"asset_library.game_directory": link}});
+  assert.equal((await f.ready()).downloads.storage.path, target);
+});
+
+test("a library that can't be started is tried again", async t => {
+  const real = childProcess.fork, warnings = [];
+  let tries = 0;
+  t.mock.method(childProcess, "fork", (...args) => {
+    if (++tries === 1) throw new Error("EAGAIN");
+    if (tries > 2) return real(...args);
+    // Without a process there is only an error, and no exit.
+    const child = Object.assign(new EventEmitter(), {pid: undefined});
+    setImmediate(() => child.emit("error", new Error("EMFILE")));
+    return child;
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const directory = await mkdtemp(join(tmpdir(), "library-test-"));
+  const library = localLibrary({config: {get: key => ({"controller.database_directory": directory})[key]},
+    logger: {warn: text => warnings.push(text)}, onChange() {}, retryMs: 5});
+  t.after(async () => {
+    await library.stop();
+    await rm(directory, {recursive: true, force: true, maxRetries: 8});
+  });
+  await t.waitFor(() => assert.ok(library.state.url), {interval: 50, timeout: 15_000});
+  assert.deepEqual([tries, warnings.map(text => /EAGAIN|EMFILE/.exec(text)?.[0])], [3, ["EAGAIN", "EMFILE"]]);
+});
+
+test("another selection name works without restarting the controller", async t => {
+  const f = await controllerWith(t);
+  await f.ready();
+  const pack = ModPack.fromJSON({id: 12, name: "Test", factorio_version: "2.1.25"});
+  pack.mods.set("base", {name: "base", version: "2.1.25", enabled: true});
+  f.packs.set(12, pack);
+  await f.set("controller.default_mod_pack_id", 12);
+  await f.set("asset_library.service_selection", "cluster-a");
+  await t.waitFor(async () => {
+    const {selected} = await f.ready();
+    assert.deepEqual([selected.selection, selected.state], ["cluster-a", "waiting_for_client"]);
+  }, {interval: 50, timeout: 15_000});
+  assert.deepEqual(f.warnings, []);
 });
 
 test("the game folder can be a volume of its own", () => {

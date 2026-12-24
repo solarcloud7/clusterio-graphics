@@ -1,7 +1,7 @@
 import {hash} from "node:crypto";
 import {Value} from "@sinclair/typebox/value";
 import {editionOf} from "./pack.js";
-import {pairKey} from "./exports.js";
+import {finished, pairKey} from "./exports.js";
 import {AccountCheckRequest, ClientDownloadRequest, GameFolderRequest, LibraryStatusRequest} from "../index.js";
 
 const failure = (code, reason) => ({schema: 1, ok: false, code, reason});
@@ -13,7 +13,7 @@ function pending(job, pack) {
     runtimeVersion: job.spec?.game ?? null, clientId: null, generation: null,
     state: job.spec ? "checking" : "failed",
     reason: job.spec ? "Waiting for the current selection."
-      : job.unpinned ? "Choose which Factorio " + pack.factorioVersion + " release to use." : "Check the pack version, startup settings and mod pins.",
+      : job.unpinned ? "Choose which Factorio " + pack.factorioVersion + " release to use." : job.detail || "Check the pack version, startup settings and mod pins.",
     missingMods: [], revision: null, previousRevision: null, applications: [],
     coverage: {state: "untested", checked: 0, requiredGaps: 0, optionalGaps: 0},
     resolution: {finishedAt: null, outcome: null, runMs: null, reused: null},
@@ -23,21 +23,20 @@ function pending(job, pack) {
 // One answer for each Factorio version with one mod pack. Finished artwork stays usable while a newer export runs.
 export function exportStates({exports = [], prepared = []}, inputKey, jobOf, isDefault) {
   const rows = new Map();
-  for (const {packId, version, requestKey, preparedAt} of prepared) {
-    const key = pairKey({packId, version}), current = requestKey === inputKey(packId, version);
-    const known = rows.get(key), knownCurrent = known?.state === "ready";
-    // The default and an instance can both have made this pair. Prefer the one that is up to date, then the newer one.
-    if (known && (knownCurrent !== current ? knownCurrent : known.exportedAt > preparedAt)) continue;
+  for (const [key, {packId, version, preparedAt, current}] of finished(prepared, inputKey)) {
     rows.set(key, {packId, version, state: current ? "ready" : "changed", exportedAt: preparedAt, reason: null});
   }
   for (const pair of exports) {
-    const {packId, version, state, reason} = pair, key = pairKey(pair), row = rows.get(key);
+    const {packId, version, state, reason, missingMods = []} = pair, key = pairKey(pair), row = rows.get(key);
     if (row?.state === "ready") continue;
     const base = row ?? {packId, version, exportedAt: null, reason: null};
     // Only the default pack carries on by itself after a restart.
     const running = isDefault(pair) || jobOf(pair)?.task;
     if (state === "failed") rows.set(key, {...base, state: "failed", reason});
-    else if (state.startsWith("waiting")) rows.set(key, {...base, state: "waiting", reason});
+    else if (state.startsWith("waiting")) {
+      const [mod] = missingMods;
+      rows.set(key, {...base, state: "waiting", reason: mod ? "The mod file " + mod.name + " " + mod.version + " is missing." : reason});
+    }
     else if (["checking", "resolving"].includes(state)) {
       rows.set(key, running ? {...base, state: "working"} : {...base, state: "failed", reason: "The export was interrupted. Start it again."});
     }
@@ -59,8 +58,8 @@ export function attachStatus(controller, current, account = () => undefined, {se
     const key = same(credentials);
     let error, refused = false;
     try {
-      const {missingClients = []} = await client.dashboard();
-      const wanted = missingClients[0] ?? await target();
+      // Ask for a release that is surely offered. What a pack needs says nothing about the account.
+      const wanted = await target();
       if (!wanted) {
         if (key === same(account())) tested = {key};
         return "Choose a Factorio version first, so the test knows what to ask for.";
@@ -153,9 +152,7 @@ export function attachStatus(controller, current, account = () => undefined, {se
     if (!client) return {error: "Configure the Asset Library connection on the controller."};
     if (!credentials) return {error: "Set the Factorio username and token in the controller's settings."};
     try {
-      const {missingClients} = await client.dashboard();
-      const needed = missingClients.find(item => item.version === version);
-      const edition = needed?.edition ?? (packId === undefined ? "expansion" : editionOf(controller.modPacks.get(packId)));
+      const edition = packId === undefined ? "expansion" : editionOf(controller.modPacks.get(packId));
       await client.downloadClient({version, edition, ...credentials});
       return {};
     } catch (error) {

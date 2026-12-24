@@ -7,6 +7,7 @@ import {join} from "node:path";
 import test from "node:test";
 import {describeMount} from "../src/acquisition/storage.js";
 import {listen, openService} from "../src/index.js";
+import {readRecord, writeRecord} from "../src/storage/store.js";
 import {base, emitDump, game, installation, sha} from "../../../test/fixtures/installation.mjs";
 
 const windows = process.platform === "win32";
@@ -180,6 +181,51 @@ test("an account without Space Age works, and only a Space Age download says so"
   assert.deepEqual([phase, reason], ["failed", "This account doesn't own Space Age, which this mod pack needs."]);
 });
 
+test("a pack without Space Age still gets it when the account owns it, so one folder serves every pack", {skip: !supported}, async t => {
+  for (const owned of [true, false]) {
+    const f = await site(t, {respond({request, response}) {
+      if (owned || !request.url.includes("/expansion/")) return false;
+      response.writeHead(403).end();
+      return true;
+    }});
+    f.api.downloadClient({...wanted, edition: "alpha"});
+    // This site only publishes the Space Age archive.
+    const {phase, edition, reason} = await f.settled();
+    assert.deepEqual([phase, edition, reason], owned ? ["ready", "expansion", null] : ["failed", "alpha", "Factorio.com doesn't list this version."]);
+  }
+});
+
+test("a removed client can be downloaded again as another build", {skip: !supported}, async t => {
+  const f = await site(t);
+  f.api.downloadClient(wanted);
+  await f.settled();
+  assert.equal((await f.api.select(selection, spec, {packId: 1})).phase, "resolved");
+  await f.api.close();
+  const file = join(f.options.directory, "clients.json"), [row] = await readRecord(file);
+  await writeRecord(file, [{...row, manifest: "a".repeat(64)}]);
+  await rm(join(f.clientRoot, game), {recursive: true});
+  const again = await openService(f.options);
+  t.after(() => again.close());
+  assert.equal(again.dashboard().clients[0].verification, "missing");
+  again.downloadClient(wanted);
+  await t.waitFor(() => assert.equal(again.dashboard().downloads.current.phase, "ready"), {interval: 5, timeout: 20_000});
+  const [client, ...others] = again.dashboard().clients;
+  assert.deepEqual([client.verification, client.manifest, others], ["verified", row.manifest, []]);
+});
+
+test("a download that can't be unpacked leaves nothing behind", {skip: !supported}, async t => {
+  const broken = Buffer.from("not an archive");
+  const f = await site(t, {sums: sha(broken), respond({response}) {
+    response.writeHead(200, {"content-length": broken.length}).end(broken);
+    return true;
+  }});
+  await mkdir(join(f.clientRoot, ".download-2.0.1-alpha", "files"), {recursive: true});
+  await mkdir(join(f.clientRoot, ".something-else"));
+  f.api.downloadClient(wanted);
+  assert.equal((await f.settled()).phase, "failed");
+  assert.deepEqual(await readdir(f.clientRoot), [".something-else"]);
+});
+
 test("a controller manages its default and the exports named after it, and nothing else", async t => {
   const f = await site(t), http = await listen(f.api, {readToken: "reader", controllerToken: "controller"});
   t.after(() => http.close());
@@ -204,6 +250,15 @@ test("a client installed by another program is noticed once it is complete", {sk
   assert.equal((await f.api.select(selection, spec, {packId: 1})).phase, "resolved");
   assert.equal(f.api.dashboard().clients[0].location, target);
   assert.deepEqual(f.requests, []);
+});
+
+test("a client that is still being copied is looked at again when it is complete", {skip: !supported}, async t => {
+  const f = await site(t), source = join(f.dir, "Factorio_" + game), target = join(f.clientRoot, game);
+  await cp(join(source, "bin"), join(target, "bin"), {recursive: true});
+  assert.equal((await f.api.select(selection, spec, {packId: 1})).phase, "acquiring");
+  assert.equal(f.api.dashboard().clients[0].verification, "rejected");
+  await cp(join(source), target, {recursive: true, filter: path => !path.startsWith(join(source, "bin"))});
+  assert.equal((await f.api.select(selection, spec, {packId: 1})).phase, "resolved");
 });
 
 test("a volume, a folder and a container's own files are told apart", () => {
@@ -264,11 +319,12 @@ test("downloads are off by default and only the controller or an administrator c
 test("closing the service stops a download and keeps the part that arrived", {skip: !supported}, async t => {
   const f = await site(t, {respond({response, bytes}) {
     response.writeHead(200, {"content-length": bytes.length});
-    response.write(bytes.subarray(0, 1000));
+    response.write(bytes.subarray(0, 300));
     return true;
   }});
+  assert(f.bytes.length > 300);
   f.api.downloadClient(wanted);
-  await t.waitFor(() => assert.equal(f.api.dashboard().downloads.current.received, 1000));
+  await t.waitFor(() => assert.equal(f.api.dashboard().downloads.current.received, 300));
   await f.api.close();
   assert.deepEqual(await readdir(f.clientRoot), [".download-" + game + "-expansion"]);
 });

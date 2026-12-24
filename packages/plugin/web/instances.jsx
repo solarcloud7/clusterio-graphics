@@ -2,7 +2,7 @@ import {useEffect, useState} from "react";
 import {Button, Modal, Progress, Select, Spin, Tooltip} from "antd";
 import {CheckSquareFilled, CloudServerOutlined, DownloadOutlined, HistoryOutlined, SearchOutlined, UndoOutlined, WarningOutlined} from "@ant-design/icons";
 import {Link, useInstances, useModPacks} from "@clusterio/web_ui";
-import {exact, exportState, followers, instanceRows, otherExports, packOptions, versionState, versions} from "./instances-view.js";
+import {exact, exportState, followers, instanceRows, otherExports, packOptions, packProblem, versionState, versions} from "./instances-view.js";
 
 // Installed, downloading, or a button that downloads it.
 function VersionButton({row, view, canManage, act, client}) {
@@ -33,6 +33,7 @@ function Row({row, status, options, packs, access, client, onView, onChoose}) {
   const choose = change => act(() => onChoose(row, {version, packId, ...change}));
   const packName = packs.find(({value}) => value === packId)?.label ?? (packId === undefined ? undefined
     : packId === status.selected?.packId ? status.selected.name : "Deleted mod pack");
+  const problem = shared && made.state === "none" ? packProblem(status) : undefined;
   const working = made.state === "working", canExport = access.canManage && made.ready && !working;
   const hint = view.state !== "installed" && version ? "Download Factorio " + version + " first" : undefined;
   return <tr className={shared ? "al-default" : undefined} data-row={shared ? "default" : name}>
@@ -63,7 +64,7 @@ function Row({row, status, options, packs, access, client, onView, onChoose}) {
         <Tooltip title={made.viewable ? "View this artwork" : "Nothing exported yet"}><Button aria-label={"View artwork for " + name} icon={<SearchOutlined/>}
           disabled={!made.viewable} onClick={() => onView({version, packId})}/></Tooltip>
       </div>
-      <div className={"al-caption" + (error || made.state === "failed" ? " al-failed" : "")} role={error ? "alert" : undefined}>{error ?? made.caption}</div>
+      <div className={"al-caption" + (error || problem || made.state === "failed" ? " al-failed" : "")} role={error ? "alert" : undefined}>{error ?? problem ?? made.caption}</div>
     </td>
   </tr>;
 }
@@ -104,7 +105,8 @@ function Panels({status, client, access, instances, packs, synced, onView}) {
     if (servers.length && !await new Promise(answer => setAsking({servers, name: choices.find(({value}) => value === next.packId)?.label, answer}))) return;
     // A first pack brings its own version, so the row is complete after one choice.
     const version = next.version ?? exact(packs.get(next.packId)?.factorioVersion, known);
-    await client.select({version: version === row.version ? undefined : version, packId: pack ? next.packId : undefined});
+    // Another pack must not quietly change the version this row shows.
+    await client.select({version: !pack && version === row.version ? undefined : version, packId: pack ? next.packId : undefined});
   }
   const close = yes => { asking.answer(yes); setAsking(); };
   return <>

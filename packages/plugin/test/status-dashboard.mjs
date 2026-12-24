@@ -60,7 +60,7 @@ test("artwork is chosen, downloaded, exported and viewed from one table", {timeo
       return answer;
     }
     if (permission === "core.external.get_factorio_versions") {
-      return ["2.1.26", "2.1.25", "2.0.76"].map(version => ({version, stable: true, headlessUrl: ""}));
+      return ["2.1.26", "2.1.25", "2.0.76"].map(version => ({version, stable: version !== "2.1.26", headlessUrl: ""}));
     }
     if (permission === "core.controller.update_config") {
       if (refuse) throw new Error(refuse);
@@ -294,7 +294,7 @@ test("artwork is chosen, downloaded, exported and viewed from one table", {timeo
     assert.deepEqual(saved, []);
     await choose("Mod pack for Default", "Two Zero");
     await dialog.getByRole("button", {name: "Change it"}).click();
-    await t.waitFor(() => assert.deepEqual(saved.splice(0), [["controller.default_mod_pack_id", "14"]]));
+    await t.waitFor(() => assert.deepEqual(saved.splice(0), [["asset_library.game_version", "2.1.25"], ["controller.default_mod_pack_id", "14"]]));
     // The first choice of a pack fills in the version it was made for.
     await show(status({clients: [installed], downloads: downloads(), exports: [], choices: []}), "Not exported yet");
     await choose("Mod pack for Default", "My Pack");
@@ -326,7 +326,21 @@ test("artwork is chosen, downloaded, exported and viewed from one table", {timeo
     assert.ok(await button("View artwork for Default").isEnabled());
   });
 
-  await t.test("service problems replace the old status, and starting is noticed by itself", async () => {
+  await t.test("a short failure keeps what somebody is typing", async () => {
+    reply = done();
+    await visit(...admin);
+    const account = section("account");
+    await account.getByRole("button", {name: "Change"}).click();
+    await account.getByRole("textbox").first().fill("new-engineer");
+    await show({schema: 1, ok: false, code: "unavailable", reason: "The selected pack changed. Checking again."}, "Checking again.");
+    await screenshot("problem");
+    await show(done(), "Exported");
+    assert.equal(await account.getByRole("textbox").first().inputValue(), "new-engineer");
+  });
+
+  await t.test("service problems are shown at once, and starting is noticed by itself", async () => {
+    reply = {schema: 1, ok: false, code: "unreachable", reason: "Start the service."};
+    await visit(...admin);
     await show({schema: 1, ok: false, code: "unreachable", reason: "Start the service."}, "can't be reached");
     assert.equal(await panel.locator("[data-section]").count(), 0);
     await show(() => { throw new Error("Permission denied"); }, "Couldn't load the library status");

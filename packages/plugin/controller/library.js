@@ -1,6 +1,6 @@
 import {fork} from "node:child_process";
 import {randomBytes} from "node:crypto";
-import {access, mkdir, stat} from "node:fs/promises";
+import {access, mkdir, realpath, stat} from "node:fs/promises";
 import {constants as files} from "node:fs";
 import {constants, setPriority} from "node:os";
 import {dirname, isAbsolute, join, relative, resolve} from "node:path";
@@ -49,14 +49,19 @@ export function localLibrary({config, logger, onChange, retryMs = 5_000, service
     try {
       await mkdir(places.directory, {recursive: true});
       await mkdir(places.clientRoot, {recursive: true});
+      // The library refuses links inside its folder, so give it the place a linked folder leads to.
+      places.clientRoot = await realpath(places.clientRoot);
     } catch (error) {
       return lost(error.code === "EACCES" || error.code === "EROFS" ? "The controller can't write to " + (error.path ?? "its folder") + "."
         : "Its folder couldn't be created.");
     }
     if (stopped) return;
-    const started = child = fork(program(), [], {stdio: ["ignore", "ignore", "pipe", "ipc"], windowsHide: true, execArgv: []});
+    let started;
+    // A busy server can refuse another process. Try again later, like after a crash.
+    try { started = child = fork(program(), [], {stdio: ["ignore", "ignore", "pipe", "ipc"], windowsHide: true, execArgv: []}); }
+    catch (error) { return lost("It couldn't be started. " + error.message); }
     try { setPriority(started.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* Not every system allows it. */ }
-    started.stderr.on("data", data => logger.warn("Asset Library: " + data.toString().trim()));
+    started.stderr?.on("data", data => logger.warn("Asset Library: " + data.toString().trim()));
     started.on("message", ({url, error}) => {
       if (error) reason = error;
       else if (!stopped && child === started) {
@@ -64,9 +69,16 @@ export function localLibrary({config, logger, onChange, retryMs = 5_000, service
         onChange();
       }
     });
-    started.once("error", error => { reason = error.message; });
-    ended = new Promise(done => started.once("exit", done));
+    // Without a process there is no exit to wait for.
+    ended = new Promise(done => {
+      started.once("exit", done);
+      started.on("error", error => {
+        reason = error.message;
+        if (started.pid === undefined) done();
+      });
+    });
     void ended.then(() => { if (child === started) lost(reason); });
+    if (started.pid === undefined) return;
     started.send({service: {...service, ...places, clientDownloads: true},
       credentials: {readToken: randomBytes(32).toString("hex"), controllerToken: token,
         controllerSelection: config.get("asset_library.service_selection") ?? "clusterio.default"}}, () => {});

@@ -23,7 +23,7 @@ flowchart LR
 2. Install the plugin on the controller. Upgrade the plugin and the shared library in consuming applications together. Consumers need library 0.8.0 or newer to find it. See [moving from the earlier name](#move-from-the-graphics-plugin).
 3. Open **Asset Library** at `/asset-library` and add the Factorio account. Check where versions are saved, then select a Factorio version and mod pack in the **Default** row and download that version. See [below](#export-artwork-for-an-instance).
 
-This needs `asset_library.browse`, `asset_library.status`, `asset_library.manage` and Clusterio's `core.controller.update_config`. Testing an account sends it to factorio.com without downloading the game. Only an account that works is saved, in Clusterio's own settings. The page never receives the token back. It shows the username with a green check, a red mark if factorio.com refuses it, or a warning if it couldn't be tested, such as while factorio.com limits requests. That is tried again after five minutes. A saved account is tested once by itself after the controller starts or the account changes. Factorio.com gives the same answer for a wrong, expired or replaced token. An account without Space Age passes the test. Downloading a version for a pack with Space Age then says what is missing.
+This needs `asset_library.browse`, `asset_library.status`, `asset_library.manage` and Clusterio's `core.controller.update_config`. Testing an account sends it to factorio.com without downloading the game. Only an account that works is saved, in Clusterio's own settings. The page never receives the token back. It shows the username with a green check, a red mark if factorio.com refuses it, or a warning if it couldn't be tested, such as while factorio.com limits requests. That is tried again after five minutes. A saved account is tested once by itself after the controller starts or the account changes. Factorio.com gives the same answer for a wrong, expired or replaced token. An account without Space Age passes the test. Downloading a version for a pack with Space Age then says what is missing. An account that owns Space Age always gets it, so one download serves every pack.
 
 ### Keep Factorio versions on a Docker volume
 
@@ -138,7 +138,7 @@ flowchart LR
 | Download button | Installs the selected version, with a progress bar below it. |
 | Mod pack | Any pack in Clusterio. |
 | Export | Prepares the artwork. No game server is started or stopped. An unchanged pack reuses the finished result. |
-| Magnifying glass | Opens the exported items below the table. An older export stays viewable after its pack changed. Looking at a failed export never starts it again. |
+| Magnifying glass | Opens the exported items below the table. An older export stays viewable after its pack changed. Looking never starts an export. The latest artwork stays readable while a pack is exported again. |
 
 The **Default** row sets Clusterio's **Default Mod Pack** and `asset_library.game_version`. Its artwork is prepared by itself. Game servers without their own mod pack also load this pack the next time they start, so the page names them first.
 

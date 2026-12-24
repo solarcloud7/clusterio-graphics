@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {exportState, followers, instanceRows, otherExports, packOptions, versionState, versions} from "../web/instances-view.js";
+import {exportState, followers, instanceRows, otherExports, packOptions, packProblem, versionState, versions} from "../web/instances-view.js";
 import {client, pack, status} from "./status-replies.mjs";
 
 const now = new Date("2026-12-23T12:00:00Z");
@@ -8,9 +8,11 @@ const installed = client({version: "2.1.25"});
 const list = rows => new Map(rows.map(row => [row.id, row]));
 const downloads = change => ({blocked: null, account: true, current: null, ...change});
 
+const releases = ["2.1.26", "2.1.25", "2.0.76", "1.1.110"].map(version => ({version, stable: version !== "2.1.26"}));
+
 test("versions list what is installed and what can be downloaded, newest first", () => {
   const found = versions(status({clients: [installed, client({version: "2.0.76", edition: "headless"})]}),
-    ["2.1.26", "2.1.25", "2.0.76", "1.1.110"], ["2.1.9", undefined, "2.1"]);
+    releases, ["2.1.9", undefined, "2.1"]);
   assert.deepEqual(found.map(({value, installed}) => value + (installed ? " installed" : "")),
     ["2.1.26", "2.1.25 installed", "2.1.9", "2.0.76"]);
 });
@@ -44,6 +46,11 @@ test("an export needs the game files, and an older one stays viewable", () => {
   assert.match(state({state: "changed", exportedAt: at}).caption, /^Pack changed since /);
   assert.deepEqual(brief(state({state: "working", exportedAt: at})), ["working", false, true]);
   assert.deepEqual([...brief(state({state: "failed", reason: "Why."})), state({state: "failed", reason: "Why."}).caption], ["failed", true, false, "Why."]);
+  assert.equal(state({state: "failed", exportedAt: at}).viewable, true, "The earlier artwork is still there");
+  assert.equal(state({state: "waiting", reason: "A mod file is missing."}).caption, "A mod file is missing.");
+  assert.equal(state({state: "waiting", reason: "Missing client."}, {...pair, version: "2.1.26"}).caption, "Not exported yet");
+  assert.equal(packProblem(status({selected: pack({state: "failed", runtimeVersion: null, reason: "Pack has no enabled base mod"})})), "Pack has no enabled base mod");
+  assert.equal(packProblem(status({selected: pack()})), undefined);
   assert.equal(state({state: "ready", exportedAt: at}, {...pair, packId: 13}).state, "none", "Another pack's export is never shown");
 });
 
@@ -53,12 +60,15 @@ test("every instance starts with its server's version and pack until somebody ch
   const instances = list([{id: 1, name: "Beta", factorioVersion: "2.1.25"}, {id: 2, name: "Alpha", factorioVersion: "2.1", modPackId: 13},
     {id: 3, name: "Gamma", factorioVersion: "2.1.25"}, {id: 4, name: "Delta", factorioVersion: "stable"}, {id: 7, name: "Echo", factorioVersion: "2.0.1"},
     {id: 5, name: "Gone", isDeleted: true}, {id: 6, name: "Template", isTemplate: true}]);
-  const rows = instanceRows(value, instances, versions(value, ["2.1.26", "2.1.25", "2.0.76"]));
+  const rows = instanceRows(value, instances, versions(value, releases));
   assert.deepEqual(rows.map(({name, version, packId, custom}) => [name, version, packId, !!custom]), [["Default", "2.1.25", 12, false],
     ["Alpha", "2.1.25", 13, false], ["Beta", "2.1.25", 12, false], ["Delta", "2.1.25", 12, false], ["Echo", "2.0.1", 12, false], ["Gamma", "2.0.76", 14, true]]);
   const made = [{packId: 12, version: "2.1.25", exportedAt: "x"}, {packId: 12, version: "2.0.76", exportedAt: "x"}, {packId: 9, version: "2.0.76", exportedAt: null}];
   assert.deepEqual(otherExports({...value, exports: made}, rows), [made[1]]);
   assert.deepEqual(followers(instances), ["Beta", "Delta", "Echo", "Gamma"]);
+  // Nothing is installed yet, so the server's channel decides which release to offer.
+  const fresh = status(), channel = factorioVersion => instanceRows(fresh, list([{id: 1, name: "A", factorioVersion}]), versions(fresh, releases))[1].version;
+  assert.deepEqual(["stable", "latest", "2.1"].map(channel), ["2.1.25", "2.1.26", "2.1.26"]);
   const [empty] = instanceRows(status(), new Map(), []);
   assert.deepEqual([empty.version, empty.packId], [undefined, undefined]);
 });
