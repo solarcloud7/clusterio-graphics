@@ -815,6 +815,93 @@ test("rejected credentials on any controller read withdraw the approval, unlike 
   }
 });
 
+test("a caller hears about its failure before other listeners hear about the withdrawal", async t => {
+  const f = await environment(t);
+  const principal = f.connection.principal(), order = [];
+  await f.wait(1);
+  principal.onChange(() => { order.push("change"); });
+  f.provider.onCatalogChanged(() => { order.push(f.provider.status(1).state + " " + f.provider.status(1).available); });
+  // Applications wrap these calls in functions of their own.
+  const deep = async (read, depth) => depth ? await deep(read, depth - 1) : await read();
+  for (const read of [() => principal.snapshot(), (s, icon) => s.getIcon(item), s => s.getInventory(["item"]), (s, icon) => icon.toPNG()]) {
+    await f.command({action: "rebuild", packId: 1});
+    await f.wait(1);
+    const snapshot = await principal.snapshot(), icon = await snapshot.getIcon(item);
+    order.length = 0;
+    const {mock} = t.mock.method(globalThis, "fetch", respond(403));
+    await deep(() => read(snapshot, icon), 20).catch(({status}) => {
+      order.push("error " + status);
+      // The publication itself is already gone.
+      assert.equal(f.provider.catalog(1), undefined);
+    });
+    mock.restore();
+    await t.waitFor(() => assert.equal(order.length, 3));
+    assert.deepEqual([order[0], ...order.slice(1).sort()], ["error 403", "change", "failed false"], String(read));
+  }
+});
+
+test("a listener that asks for the status during a change never gets the old one", async t => {
+  const f = await environment(t), seen = [];
+  await f.wait(1);
+  const note = () => {
+    const {packId, state, available, detail} = f.provider.status(f.provider.principal());
+    seen.push([packId, state, available]);
+    assert.ok(available || detail, "Nothing says why there is no artwork");
+  };
+  t.after(f.connection.principal().onChange(note));
+  t.after(f.provider.onCatalogChanged(note));
+  const states = () => [...new Set(seen.splice(0).map(row => row.join(" ")))];
+  // Somebody can hear about a setting or a pack before the plugin does.
+  f.fields["controller.default_mod_pack_id"] = 2;
+  note();
+  assert.deepEqual(states(), ["2 checking false"]);
+  await f.choose(2);
+  await f.wait(2);
+  assert.deepEqual(states(), ["2 checking false", "2 resolved true"]);
+  const pack = f.packs.get(2);
+  pack.isDeleted = true;
+  note();
+  await f.hooks.modPacksUpdated.invoke([pack]);
+  assert.deepEqual(states(), ["2 checking false", "2 unavailable false"]);
+  pack.isDeleted = false;
+  await f.hooks.modPacksUpdated.invoke([pack]);
+  await f.wait(2);
+  assert.deepEqual(states(), ["2 checking false", "2 resolved true"]);
+  f.fields["asset_library.service_url"] = null;
+  await f.hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
+  assert.deepEqual(states(), ["2 unavailable false"]);
+  await f.hooks.shutdown.invoke();
+  note();
+  assert.deepEqual(states(), ["2 unavailable false"]);
+});
+
+test("the status says why a pack has no artwork", async t => {
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  const f = await environment(t, async (...args) => {
+    started.resolve();
+    await release.promise;
+    await simulateFactorio(...args);
+  });
+  const state = () => { const {state, available, detail} = f.provider.status(f.provider.principal()); return [state, available, detail]; };
+  await started.promise;
+  assert.deepEqual(state(), ["checking", false, "The mod pack is being checked."]);
+  release.resolve();
+  await f.wait(1);
+  assert.deepEqual(state(), ["resolved", true, ""]);
+  assert.deepEqual(f.provider.status(2), {packId: 2, state: "unavailable", available: false, coverage: "", revision: "",
+    detail: "Only the controller's default mod pack has artwork."});
+  f.fields["asset_library.game_version"] = "2.1.26";
+  await f.choose(1);
+  await f.wait(1, "acquiring");
+  assert.deepEqual(state(), ["acquiring", false, "Factorio 2.1.26 is missing."]);
+  f.fields["asset_library.game_version"] = game;
+  await f.choose(null);
+  assert.deepEqual(state(), ["unavailable", false, "No default mod pack is set in Clusterio."]);
+  f.packs.get(1).mods.get("base").enabled = false;
+  await f.choose(1);
+  assert.deepEqual(state(), ["unavailable", false, "Pack has no enabled base mod"]);
+});
+
 test("a late rejection from one publication cannot withdraw the next", async t => {
   const f = await environment(t);
   await f.wait(1);

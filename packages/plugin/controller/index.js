@@ -6,7 +6,7 @@ import {attachArtwork} from "./artwork.js";
 import {instanceChoices} from "./choices.js";
 import {exporter} from "./exports.js";
 import {itemReaders} from "./items.js";
-import {supplyMods} from "./mods.js";
+import {missingMods, supplyMods} from "./mods.js";
 import {describePack} from "./pack.js";
 import {checkFolder, localLibrary} from "./library.js";
 
@@ -32,6 +32,15 @@ const isRejection = ({status, code}) => [401, 403, 409].includes(status) || code
 const failureState = ({status, code}) =>
   code === "INCOMPATIBLE_SERVICE" ? "incompatible" : status === 403 ? "failed" : "waiting";
 
+// The states of a synchronization that ends with artwork.
+const finished = new Set(["ready", "resolved", "incomplete"]);
+
+// Name what the library still needs.
+function absence(missing = []) {
+  const games = missing.filter(({kind}) => kind === "installation").map(({game}) => "Factorio " + game + " is missing.");
+  return [...games, missingMods(missing.filter(({kind}) => kind === "archive"))].filter(Boolean).join(" ");
+}
+
 export default async function setupController({controller, plugin, logger}, {
   token = process.env.FACTORIO_ASSET_CONTROLLER_TOKEN, retryMs = 30_000, service,
 } = {}) {
@@ -50,6 +59,13 @@ export default async function setupController({controller, plugin, logger}, {
     const url = config.get("asset_library.service_url");
     return url ? {url, token} : local ? {...local.state, local: true} : {};
   }
+  // What a connection still needs.
+  function setup() {
+    const {url, token, local: own, error} = connection();
+    if (own) return error ? "The Asset Library couldn't start. " + error : "The Asset Library is starting.";
+    return url && !token ? "Set FACTORIO_ASSET_CONTROLLER_TOKEN for the controller and restart it."
+      : "Turn on “Run the Asset Library on this controller” in the controller settings and restart it.";
+  }
   const describe = ({packId, version}) => describePack(controller.modPacks.get(packId), {gameVersion: version, modStore: controller.modStore});
   function inputKey(packId, version) {
     try { return describe({packId, version})?.inputKey; }
@@ -67,12 +83,7 @@ export default async function setupController({controller, plugin, logger}, {
     const username = config.get("controller.factorio_username"), token = config.get("controller.factorio_token");
     return username && token ? {username, token} : undefined;
   }, {
-    setup() {
-      const {url, token, local: own, error} = connection();
-      if (own) return error ? "The Asset Library couldn't start. " + error : "The Asset Library is starting.";
-      return url && !token ? "Set FACTORIO_ASSET_CONTROLLER_TOKEN for the controller and restart it."
-        : "Turn on “Run the Asset Library on this controller” in the controller settings and restart it.";
-    },
+    setup,
     folder: () => local && !config.get("asset_library.service_url") ? path => checkFolder(config, path) : undefined,
     async target() {
       const releases = await Promise.resolve(controller.factorioVersions?.get()).catch(() => undefined);
@@ -91,12 +102,18 @@ export default async function setupController({controller, plugin, logger}, {
     }
   }
 
-  function revoke() {
+  // Take back the publication at once, and return it. Its listeners may ask for the status, so they are
+  // told after the state that explains the change is in place.
+  function withdraw() {
     const previous = publication;
     publication = undefined;
     coverage = "";
     absent = [];
-    if (previous) notify(changes, previous.packId);
+    return previous;
+  }
+
+  function announce(withdrawn) {
+    if (withdrawn) notify(changes, withdrawn.packId);
   }
 
   function schedule() {
@@ -109,8 +126,8 @@ export default async function setupController({controller, plugin, logger}, {
   // synchronization. The next one holds back partial artwork, or every retry would publish and withdraw it again.
   function reject(error) {
     current = {...current, busy: false, held: true, state: failureState(error), detail: error.reason ?? error.message, error};
-    revoke();
     schedule();
+    return withdraw();
   }
 
   function catalog(id) {
@@ -119,21 +136,26 @@ export default async function setupController({controller, plugin, logger}, {
     if (pack && !pack.isDeleted) return publication;
   }
 
+  // Without artwork, `state` and `detail` say why.
   function status(packId) {
-    if (packId !== principal() || current?.packId !== packId || stopped) {
-      return {packId, state: "unavailable", available: false, coverage: "", revision: "",
-        detail: "Only the controller default is selected"};
-    }
-    return {packId, state: current.state, available: !!catalog(packId), coverage,
-      revision: catalog(packId)?.revision ?? "", detail: current.detail.slice(0, 300)};
+    const without = (state, detail) => ({packId, state, available: false, coverage: "", revision: "", detail});
+    if (stopped) return without("unavailable", "The controller is stopping.");
+    if (packId !== principal()) return without("unavailable", "Only the controller's default mod pack has artwork.");
+    const published = catalog(packId);
+    // Somebody can ask before this plugin has heard about a change.
+    if (current?.packId !== packId || !published && finished.has(current.state)) return without("checking", "The default mod pack has just changed.");
+    return {packId, state: current.state, available: !!published, coverage,
+      revision: published?.revision ?? "", detail: current.detail.slice(0, 300)};
   }
 
   function publish(job, result) {
     if (job !== current || stopped) return;
     job.state = result.phase;
-    job.detail = result.error ?? result.missing?.map(m => m.name ? m.name + " " + m.version : "Factorio " + m.game).join(", ") ??
-      (result.gaps?.length ? result.gaps.length + " coverage gaps" : "");
-    if (!result.revision) return revoke();
+    job.detail = result.error ?? (absence(result.missing) || (result.gaps?.length ? result.gaps.length + " coverage gaps" : ""));
+    if (!result.revision) {
+      job.detail ||= "The mod pack is being prepared.";
+      return announce(withdraw());
+    }
     coverage = result.phase;
     const missing = (result.missing ?? []).map(source => JSON.stringify(source));
     const restored = absent.some(source => !missing.includes(source));
@@ -182,7 +204,7 @@ export default async function setupController({controller, plugin, logger}, {
     const known = publication && publication.fingerprint === before.generation && publication.revision === before.revision;
     // The service already names another selection. An outage from here on cannot retain this one.
     if (known) verify(before, job);
-    else revoke();
+    else announce(withdraw());
     const keep = known && !before.outdated;
     let result = keep ? await client.retry(name, before.generation)
       : await client.select(name, {game, settings, mods}, {packId, expected: before.generation ?? null});
@@ -205,13 +227,23 @@ export default async function setupController({controller, plugin, logger}, {
 
   function failed(job, error) {
     logger.warn("Asset Library synchronization failed. " + error.message);
-    if (!error.local && !isOutage(error)) return reject(error);
+    if (!error.local && !isOutage(error)) return announce(reject(error));
     // The inputs are unchanged, or refresh would have revoked them. Keep the last verified publication.
     // If only this controller lacks a file, the rest of the selection stays usable.
     if (error.local && job.partial) publish(job, job.partial);
     if (!error.local || !publication) job.state = "waiting";
     job.detail = error.reason ?? error.message;
     job.error = error;
+  }
+
+  function connect(job, url, token) {
+    try {
+      job.client = session ??= AssetLibrary.connectService({url, token,
+        onError: error => logger.warn("Asset Library: " + error.message)});
+    } catch (error) {
+      job.state = "failed";
+      job.detail = error.message;
+    }
   }
 
   function refresh(force = false) {
@@ -223,8 +255,8 @@ export default async function setupController({controller, plugin, logger}, {
     try {
       spec = describePack(controller.modPacks.get(packId),
         {gameVersion: config.get("asset_library.game_version"), modStore: controller.modStore});
-      if (!spec) detail = "No controller default";
-      if (!url || !token) detail = own ? "The Asset Library is starting" : "Configure the Asset Library URL and controller token";
+      if (!spec) detail = "No default mod pack is set in Clusterio.";
+      if (!url || !token) detail = setup();
     } catch (error) {
       detail = error.message;
       unpinned = error.code === "UNPINNED";
@@ -232,10 +264,11 @@ export default async function setupController({controller, plugin, logger}, {
     // A library this plugin runs gets another port and token at each start. Its artwork stays the same.
     const key = JSON.stringify([packId, own ? "local" : url, name, spec?.inputKey, own && !url ? "" : detail]);
     if (url === endpoint && current?.key === key && (current.busy || !force && ["ready", "resolved"].includes(current.state))) return;
-    if (current?.key !== key) revoke();
+    const withdrawn = current?.key === key ? undefined : withdraw();
     clearTimeout(timer);
     const held = current?.key === key && current.held;
     const job = current = {key, packId, name, spec, detail, unpinned, held, state: detail ? "unavailable" : "checking"};
+    if (!detail) job.detail = "The mod pack is being checked.";
     if (url !== endpoint) {
       clearArtwork();
       items.reset();
@@ -244,16 +277,9 @@ export default async function setupController({controller, plugin, logger}, {
       session = undefined;
       endpoint = url;
     }
-    if (!url || !token) return;
-    try {
-      session ??= AssetLibrary.connectService({url, token,
-        onError: error => logger.warn("Asset Library: " + error.message)});
-    } catch (error) {
-      job.state = "failed";
-      job.detail = error.message;
-      return;
-    }
-    job.client = session;
+    if (url && token) connect(job, url, token);
+    announce(withdrawn);
+    if (!job.client) return;
     job.busy = true;
     void synchronize(job).catch(error => {
       if (job === current && !stopped) failed(job, error);
@@ -312,7 +338,7 @@ export default async function setupController({controller, plugin, logger}, {
     stopped = true;
     clearArtwork();
     clearTimeout(timer);
-    revoke();
+    announce(withdraw());
     publications.clear();
     changes.clear();
     await session?.close();
@@ -336,6 +362,7 @@ export default async function setupController({controller, plugin, logger}, {
       changes.add(listener);
       return () => { changes.delete(listener); };
     },
-    openSnapshot: value => openSnapshot(value, reject),
+    // The caller learns from its own error first. The other listeners hear about the withdrawal afterwards.
+    openSnapshot: value => openSnapshot(value, error => setImmediate(announce, reject(error))),
   };
 }

@@ -152,4 +152,18 @@ Prefer `AssetLibrary.connectService({url, token}).forPack("clusterio.default")` 
 
 For an existing controller consumer, `await AssetLibrary.connect(context)` still provides a principal-only view. The bridge tracks Clusterio assignments and invalidates synchronous `assertCurrent()` on replacement. Explicit instance or pack IDs outside the current default return no artwork. A missing provider yields an empty reader. This compatibility behavior protects workflows such as Discord approval. It does not make the controller a permanent image store.
 
+The plugin reports `{packId, state, available, coverage, revision, detail}` for a pack. Without artwork, `detail` says why.
+
+| State | `available` | Meaning |
+| --- | --- | --- |
+| `unavailable` | No | There is no default pack, it can't be used, it isn't this pack, or the library isn't connected |
+| `checking` | Kept during a retry | The pack has just changed or is being checked |
+| `acquiring` | No | A Factorio version or a mod file is missing. `detail` names it |
+| `resolved`, `ready` | Yes | The artwork can be used. `ready` also passed an application's checks |
+| `incomplete` | Yes | Some artwork is missing. The rest can be used |
+| `waiting` | Kept during an outage or while only a mod file is missing | The last attempt failed. The controller tries again by itself |
+| `failed`, `incompatible` | No | The pack can't be prepared, or the library refuses the controller or is too old |
+
+When a read finds that the artwork is no longer valid, the publication is withdrawn at once. The caller gets the error first. The change is announced to the other listeners afterwards, and a listener that asks for the status then gets the new one.
+
 The [controller and direct reader paths](architecture/02-service-boundaries.md#two-ways-to-reach-the-service) both use the independent service. Clusterio core and its standard export operation are unchanged.
