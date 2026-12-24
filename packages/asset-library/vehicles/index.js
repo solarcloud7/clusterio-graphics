@@ -10,6 +10,9 @@ import {facing, rotatedCell} from "./sheets.js";
 export {exclusionReasons, vehicleGapReasons} from "./reasons.js";
 export {rampWheels} from "./ramps.js";
 
+// The service hands out its table with this version. Change it when a client needs something else from the table.
+export const vehicleRuleVersion = 1;
+export const vehicleTypes = Object.freeze(["locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon", "infinity-cargo-wagon"]);
 export const vehicleParts = Object.freeze(["wheels", "body", "mask", "cannon-barrel", "cannon-base", "lights"]);
 
 // Factorio's own limit for `direction_count`.
@@ -68,8 +71,9 @@ function slopedCell({direction_count: count}, {half, step}, orientation, slope) 
 function lists() {
   const gaps = [], excluded = [];
   // Both pairs of wheels have the same definition, which is named once.
-  const add = list => (path, reason) => {
-    if (!list.some(entry => entry.path === path && entry.reason === reason)) list.push({path, reason});
+  const add = (list, seen = new Set()) => (path, reason) => {
+    const {size} = seen;
+    if (seen.add(reason + " " + path).size > size) list.push({path, reason});
   };
   return {gaps, excluded, gap: add(gaps), exclude: add(excluded)};
 }

@@ -175,6 +175,13 @@ test("a missing or unusable part is named, and the others are still drawn", () =
   assert.deepEqual(vehicleCells(train({wheels: {rotated: sheet("wheel", undefined)}})).gaps, [{path: "wheels.rotated", reason: "invalid-geometry"}]);
 });
 
+test("a hundred thousand broken layers are named without holding up the program", () => {
+  const prototype = train({pictures: {rotated: {layers: Array(100_000).fill({filename: "a.png"})}}}), start = performance.now();
+  assert.equal(vehiclePicture(prototype).gaps.length, 100_000);
+  assert.equal(vehicleCells(prototype).gaps.length, 100_000);
+  assert.ok(performance.now() - start < 5000);
+});
+
 test("art that isn't part of the picture is listed with its reason", () => {
   const {excluded, gaps} = vehiclePicture(train({icon: "icon.png", horizontal_doors: {layers: [sheet("door", 1)]}, water_reflection: {pictures: sheet("water", 1)},
     front_light: [{picture: {filename: "cone.png"}}], minimap_representation: {filename: "map.png"},
