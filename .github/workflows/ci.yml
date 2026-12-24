@@ -55,6 +55,9 @@ jobs:
       - name: Check JavaScript syntax
         if: matrix.check == 'test'
         run: git ls-files -z -- '*.js' '*.mjs' | xargs -0 -n1 node --check
+      - name: Look for mistakes that the tests can miss
+        if: matrix.check == 'test'
+        run: pnpm run lint
       - name: Test standalone service, client and offline tools
         if: matrix.check == 'test'
         run: pnpm run test:types && pnpm run test:standalone

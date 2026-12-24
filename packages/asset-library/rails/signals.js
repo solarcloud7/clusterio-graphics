@@ -80,6 +80,7 @@ export async function signalPictures(type, prototype, layer, render) {
     "type or rail layer");
   const set = prototype?.[layer ? "elevated_picture_set" : "ground_picture_set"];
   check(set?.structure && set.rail_piece, "picture set");
+  /** @type {Record<string, any>} */
   const table = {version: signalRuleVersion, type, layer, handles: [], upper_rail_piece: null};
   const jobs = [];
   for (const role of ["rail_piece", "structure", "upper_rail_piece"]) {
@@ -112,6 +113,7 @@ export async function signalPictures(type, prototype, layer, render) {
     }
     if (structure) {
       const map = set.signal_color_to_structure_frame_index;
+      /** @type {Record<string, unknown>} */
       const byColor = {};
       for (const color of colors) {
         if (color === "blue" && type !== chain) continue;

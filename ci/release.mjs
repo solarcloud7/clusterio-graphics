@@ -14,6 +14,7 @@ const files = [
   "client/remote.d.ts",
   "client/remote.js",
   "client/transport.js",
+  "errors.js",
   "images/core.js",
   "images/image.js",
   "images/layers.js",
@@ -22,6 +23,7 @@ const files = [
   "offline/cache.js",
   "offline/definitions.js",
   "offline/exporter.js",
+  "offline/index.d.ts",
   "offline/index.js",
   "offline/render.js",
   "offline/sources.js",
@@ -29,6 +31,7 @@ const files = [
   "package.json",
   "pipes/index.d.ts",
   "pipes/index.js",
+  "provider.d.ts",
   "provider.js",
   "rails/elevated.d.ts",
   "rails/elevated.js",
@@ -39,6 +42,8 @@ const files = [
   "reader/catalog.js",
   "reader/internal.js",
   "reader/selection.js",
+  "testing.d.ts",
+  "testing.js",
 ];
 
 // pnpm uses the build OS in byte 9 of its gzip header. Standardize on the
@@ -64,7 +69,7 @@ export function validateLibrary(key, pkg, paths, version) {
   assert.deepEqual(paths.toSorted(), files, `Unexpected contents of ${key}`);
   assert.deepEqual(pkg.exports, {".": "./index.js", "./provider": "./provider.js",
     "./offline": "./offline/index.js", "./belts": "./belts/index.js", "./pipes": "./pipes/index.js",
-    "./rails": "./rails/index.js",
+    "./testing": "./testing.js", "./rails": "./rails/index.js",
     "./rails/elevated": "./rails/elevated.js", "./rails/signals": "./rails/signals.js"});
   assert.deepEqual(pkg.dependencies, {pngjs: "7.0.0", yauzl: "3.4.0"});
   assert.deepEqual(pkg.optionalDependencies, {sharp: "0.35.6"});

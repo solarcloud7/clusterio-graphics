@@ -101,7 +101,7 @@ export function groundColumns(profile, placement) {
   if (prototypeId1 === null) return gap("Missing measured rail ID");
 
   // The heading below only feeds the hash. Which picture to draw is the pack's own choice, in bodyDirection.
-  let value = placementHash(x, y, direction % selectionHeadings.get(type), prototypeId1);
+  let value = placementHash(x, y, direction % /** @type {number} */ (selectionHeadings.get(type)), prototypeId1);
   const next = () => {
     const column = 1 + value % count;
     value = Math.floor(value / count);

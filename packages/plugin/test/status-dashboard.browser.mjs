@@ -8,7 +8,7 @@ import test from "node:test";
 import {ControllerConfigSetFieldRequest, ControllerConfigSetPropRequest} from "@clusterio/lib";
 import {Value} from "@sinclair/typebox/value";
 import {chromium} from "playwright";
-import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, GameFolderRequest, LibraryStatusRequest} from "../index.js";
+import {ArtworkRequest, ClientDownloadRequest, GameFolderRequest, LibraryStatusRequest} from "../index.js";
 import {icon} from "./artwork-fixture.mjs";
 import {buildSite, local, serve} from "./dashboard-site.mjs";
 import {statusFixtures} from "./status-fixtures.mjs";

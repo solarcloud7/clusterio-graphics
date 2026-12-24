@@ -32,7 +32,9 @@ export function artwork(prototype, prefix = "") {
 // Both the offline exporter and the service interpret the same icon geometry.
 // Source descriptors are enough to plan the work, without decoding any pixels.
 export function layoutIcon(spec, cap, sources) {
-  let size, unit;
+  // The first layer sets both.
+  /** @type {any} */
+  let size, unit = 1;
   const layers = [];
   for (const [i, layer] of spec.layers.entries()) {
     const source = sources[i];

@@ -1,0 +1,156 @@
+// FROZEN. The public types of version 0.8.0. Never edit this file to make a test pass.
+/// <reference types="node" />
+import type {AssetService, ServiceOptions} from "./client/remote.js";
+export type * from "./client/remote.js";
+
+export type IconSource = "enhanced";
+export type IconQuery = {name: string; source?: IconSource} & (
+  | {type: string; category?: never}
+  | {category: string; type?: never}
+);
+/** A named Factorio signal. Quality is available to the caller for a separate badge. */
+export type Signal = {name: string; type?: string; quality?: string};
+export type IconEntry = {type: string; category: string; name: string; source: IconSource};
+export type InventoryIcon = IconEntry & {digest: string};
+
+export interface AssetImage {
+  readonly width: number;
+  readonly height: number;
+  readonly source: IconSource | "original";
+  /** A fresh encoded buffer. Original textures retain their exact file bytes. */
+  toPNG(): Promise<Buffer>;
+  /** A fresh row-major, straight-alpha RGBA buffer with four bytes per pixel. */
+  toRGBA(): Promise<Buffer>;
+}
+
+export function pixelDigestV1(image: {width: number; height: number; data: Buffer}): string;
+
+export interface AssetReader {
+  /** Exact type or unique category name. Reads only this pack’s published catalog. */
+  getIcon(query: IconQuery): Promise<AssetImage | undefined>;
+  /** Pass the blueprint slot's signal. Returns the base icon without a quality overlay. */
+  getSignalIcon(signal: Signal): Promise<AssetImage | undefined>;
+  /** Lists concrete identities, including types whose names collide. */
+  listIcons(category: string): Promise<readonly IconEntry[]>;
+  /** Only unambiguous names, with visual digests and no PNG encoding. */
+  getInventory(categories: readonly string[]): Promise<readonly InventoryIcon[]>;
+}
+
+export interface AssetSnapshot extends AssetReader {
+  /** Compare within this open pack. Replacements and revocations change the identity. */
+  readonly identity: string;
+  readonly packId?: number;
+  /** Verified game build and enabled mod pins for a game-resolved publication. */
+  readonly definitionIdentity?: DefinitionIdentity;
+  /** Throws if this snapshot has been superseded or revoked. */
+  assertCurrent(): void;
+}
+
+export interface AssetPack extends AssetReader {
+  snapshot(): Promise<AssetSnapshot>;
+  onChange(listener: () => void): () => void;
+}
+
+export interface AssetConnection {
+  /** Follows the controller default. Explicit requests outside the default return no art. */
+  principal(): AssetPack;
+  forPack(id: number): AssetPack;
+  /** Explicit non-principal instances have no supported catalog. */
+  forInstance(id: number): AssetPack;
+  close(): Promise<void>;
+}
+
+export interface AssetContext {
+  logger?: {warn(message: string): unknown};
+  controller: {
+    modPacks: {get(id: number): unknown};
+    instances: {get(id: number): unknown};
+    config: {get(field: string): unknown};
+  };
+  plugins?: {checkEnabled(name: string): boolean; waitFor(name: string): Promise<unknown>};
+}
+
+export type AssetRoots = Readonly<Record<string, string>>;
+export interface AssetSources {
+  getTexture(filename: string): Promise<AssetImage | undefined>;
+  close(): Promise<void>;
+}
+
+export interface CatalogOptions {
+  directory: string;
+  packId: number;
+  revision: string;
+  fingerprint?: string;
+}
+
+export interface ModPin {name: string; version: string; sha1?: string}
+export interface DefinitionOptions {
+  roots: AssetRoots;
+  executable?: string;
+  game: string;
+  mods: readonly ModPin[];
+  settings?: Uint8Array;
+  directory: string;
+  timeoutMs?: number;
+}
+export interface DefinitionIdentity {
+  game: string;
+  build: number;
+  checksums: Record<string, string>;
+  prototypeChecksum: string;
+  mods: readonly ModPin[];
+  settingsSha256: string;
+  dumpSha256: string;
+  executableSha256: string;
+  runtimeApiSha256: string;
+  scriptsSha256: string;
+  inputKey: string;
+}
+export interface ResolvedDefinitions {
+  defines: {prototypes: Record<string, Record<string, number>>};
+  prototypes: Record<string, unknown>;
+  definitionIdentity: DefinitionIdentity;
+  dumpPath: string;
+  cached: boolean;
+}
+export interface BuildStats {rendered: number; reused: number; unique: number; created: number}
+
+export interface BuildOptions extends Omit<CatalogOptions, "fingerprint"> {
+  defines: {prototypes: Record<string, unknown>};
+  prototypes: Record<string, unknown>;
+  roots: AssetRoots;
+  cacheDirectory?: string;
+  game?: string;
+  mods?: readonly ModPin[];
+  definitionIdentity?: DefinitionIdentity;
+  onBuildStats?: (stats: BuildStats) => void;
+  width?: number;
+  maxHeight?: number;
+}
+
+export interface CatalogIndex {
+  schema: 1;
+  sourceVersions?: Record<string, {version: string; sha1?: string}>;
+  definitionIdentity?: DefinitionIdentity;
+  packId: number;
+  revision: string;
+  entries: readonly {
+    category: string; type: string; name: string; sources: readonly string[];
+    sheet: number; x: number; y: number; size: number;
+  }[];
+  sheets: readonly {sha256: string; width: number; height: number; bytes: number}[];
+}
+
+export declare class AssetLibrary {
+  private constructor();
+  static buildFromGame(options: DefinitionOptions & {
+    packId: number; revision?: string; cacheDirectory: string;
+  }): Promise<Omit<ResolvedDefinitions, "defines" | "prototypes"> & {catalog: CatalogIndex; stats: BuildStats}>;
+  static resolveDefinitions(options: DefinitionOptions): Promise<ResolvedDefinitions>;
+  static connect(context: AssetContext): Promise<AssetConnection>;
+  static connect(context: ServiceOptions): Promise<AssetService>;
+  static connectService(options: ServiceOptions): AssetService;
+  static openCatalog(options: CatalogOptions): Promise<AssetPack>;
+  static openSources(roots: AssetRoots): Promise<AssetSources>;
+  static build(options: BuildOptions): Promise<CatalogIndex>;
+}

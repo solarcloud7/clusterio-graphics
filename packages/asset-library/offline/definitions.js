@@ -119,7 +119,7 @@ export function factorioBuild(log) {
 
 function verifyRun(log, inputs, requireFull) {
   const runtime = factorioBuild(log);
-  if (runtime?.game !== inputs.game) throw new Error("Unexpected Factorio executable version");
+  if (!runtime || runtime.game !== inputs.game) throw new Error("Unexpected Factorio executable version");
   if (requireFull && !runtime.full) {
     throw new Error("Expected the registered full Factorio client");
   }
