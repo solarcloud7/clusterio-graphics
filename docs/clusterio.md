@@ -57,7 +57,7 @@ Finished artwork and saved results are in `asset-library/library` inside the con
 | `asset_library.game_version` | Factorio version for the default pack. Usually [selected on the page](#export-artwork-for-an-instance). Without it, the version on the pack is used if it is exact. |
 | `asset_library.instance_artwork` | Versions and packs selected for instances. Set on the page. |
 | `asset_library.service_url` | Address of a library that runs elsewhere. Replaces the built-in one. |
-| `asset_library.service_selection` | Name of this cluster's selection in a shared library. Each export adds its version and pack to it, such as `cluster:2.1.25:3`. |
+| `asset_library.service_selection` | Name of this cluster's selection in a shared library. Each export adds its version and pack to it, such as `cluster:2.1.25:3`. So the name itself can't end like that. |
 
 The process has a lower priority than the controller, listens only on the local machine and starts again if it stops. Published artwork stays valid while it restarts.
 

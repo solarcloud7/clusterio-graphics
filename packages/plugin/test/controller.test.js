@@ -17,7 +17,7 @@ import {listen, openService} from "../../service/src/index.js";
 import setupController from "../controller/index.js";
 import {describePack} from "../controller/pack.js";
 import {recorder} from "./artwork-fixture.mjs";
-import {AccountCheckRequest, ClientDownloadRequest, ExportRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
+import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, ExportRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
 
 const game = "2.1.25";
 const base = {name: "base", version: game, enabled: true};
@@ -905,6 +905,29 @@ test("a failed download, account test, pack and connection are logged", async t 
   await f.hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
   assert.equal(f.warnings.at(-1), "The address or token of the Asset Library is invalid.");
   assert.equal(f.provider.status(1).state, "failed");
+});
+
+test("settings that can't work say what to change, everywhere", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const {"asset_library.service_url": url} = f.fields;
+  const set = async (field, value) => {
+    f.fields[field] = value;
+    await f.hooks.controllerConfigFieldChanged.invoke(field);
+  };
+  const reasons = async () => [f.provider.status(1).detail, (await f.libraryStatus()).reason,
+    (await f.request(ArtworkRequest, {action: "items", search: "", offset: 0, limit: 1})).error];
+  for (const [field, bad, good, reason] of [
+    ["asset_library.service_url", "not an address", url, /^The address or token of the Asset Library is invalid\.$/],
+    ["asset_library.service_url", null, url, /^Turn on “Run the Asset Library/],
+    ["asset_library.service_selection", "cluster:2.1.25:3", null, /^Choose another service selection/]]) {
+    await set(field, bad);
+    for (const text of await reasons()) assert.match(text, reason);
+    assert.equal(f.provider.catalog(1), undefined);
+    await set(field, good);
+    await f.wait(1);
+  }
+  assert.deepEqual(f.service.list(), ["clusterio.default"]);
 });
 
 test("the default pack may take longer to prepare than a request may wait", async t => {

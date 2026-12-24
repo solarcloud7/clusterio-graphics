@@ -1,5 +1,6 @@
 import {isDeepStrictEqual} from "node:util";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+import {controllerOf} from "@solarcloud7/factorio-asset-service/packs";
 import {LibraryCommand, isDigest} from "../index.js";
 import {attachStatus} from "./status.js";
 import {attachArtwork} from "./artwork.js";
@@ -48,16 +49,24 @@ export default async function setupController({controller, plugin, logger}, {
   let current, publication, session, endpoint, timer, stopped = false;
   const pack = () => controller.modPacks.get(principal());
   let local;
+  // The service would take such a name for an export of another controller.
+  function namedLikeExport() {
+    const name = selectionName(config);
+    return controllerOf(name) !== name;
+  }
   // An external address wins. Otherwise use the library this plugin runs, once it answers.
   function connection() {
+    if (namedLikeExport()) return {};
     const url = config.get("asset_library.service_url");
     return url ? {url, token} : local ? {...local.state, local: true} : {};
   }
   // What a connection still needs.
   function setup() {
+    if (namedLikeExport()) return "Choose another service selection in the controller settings. A name that ends with a version and a number belongs to an export.";
     const {url, token, local: own, error} = connection();
     if (own) return error ? "The Asset Library isn't running. " + error : "The Asset Library is starting.";
-    return url && !token ? "Set FACTORIO_ASSET_CONTROLLER_TOKEN for the controller and restart it."
+    if (url && token) return "The address or token of the Asset Library is invalid.";
+    return url ? "Set FACTORIO_ASSET_CONTROLLER_TOKEN for the controller and restart it."
       : "Turn on “Run the Asset Library on this controller” in the controller settings and restart it.";
   }
   const describe = ({packId, version}) => describePack(controller.modPacks.get(packId), {gameVersion: version, modStore: controller.modStore});
@@ -251,7 +260,7 @@ export default async function setupController({controller, plugin, logger}, {
         onError: error => failures.tell("inventory", "Asset Library: " + describeError(error))});
     } catch (error) {
       job.state = "failed";
-      job.detail = "The address or token of the Asset Library is invalid.";
+      job.detail = setup();
       failures.tell("connection", job.detail);
     }
   }
