@@ -54,6 +54,46 @@ Create a connection once at plugin startup and share it across requests. Use IDs
 - `snapshot.identity` identifies the current selection. Treat it as opaque and scoped to the open pack. A stale read or `assertCurrent()` throws. Discard late work and start again with a new snapshot. An image already selected keeps its own pixels.
 - Missing artwork returns `undefined`. Corrupt files or a failed integrity check can reject the operation. Keep an ordinary label available while waiting for valid art.
 
+## Tell errors apart
+
+Each error of a service or controller connection has a `code`. Compare the code, not the message, because the wording can change.
+
+```js
+import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+
+export async function readIcon(options, query) {
+  const client = AssetLibrary.connectService(options);
+  try {
+    const image = await client.forPack("clusterio.default").getIcon(query);
+    return image && await image.toPNG();
+  } catch (error) {
+    if (error.code === "SELECTION_UNAVAILABLE") return {phase: error.phase, reason: error.reason};
+    if (["UNREACHABLE", "TIMEOUT", "SERVICE_UNAVAILABLE"].includes(error.code)) return {retry: true};
+    throw error;
+  } finally {
+    await client.close();
+  }
+}
+```
+
+| Code | Meaning |
+| --- | --- |
+| `INVALID_ARGUMENT` | An option, name or query of this call is wrong. The message names it, but never repeats a token |
+| `SELECTION_UNAVAILABLE` | The selection has no artwork yet. `phase` is `unselected`, `acquiring`, `resolving` or `failed`. `reason` explains it, and `missing` lists files it waits for |
+| `STALE` | Newer artwork replaced this snapshot, or its artwork was withdrawn. Take a new snapshot |
+| `CONFLICT` | The selection changed in the meantime |
+| `UNREACHABLE`, `TIMEOUT` | The request did not get through, or took longer than `timeoutMs`. `cause` has the network error |
+| `SERVICE_UNAVAILABLE` | The service can't answer right now. Try again later |
+| `SERVICE_FAILED` | The service failed. Its log says why |
+| `UNAUTHORIZED`, `FORBIDDEN` | The token is unknown, or does not allow this |
+| `NOT_FOUND`, `REQUEST_REFUSED` | The service does not know this, or refused it. The message says why |
+| `INCOMPATIBLE_SERVICE` | The service is too old for this request |
+| `INVALID_RESPONSE` | An answer or image is damaged, or does not belong to the request |
+| `CLOSED` | The connection was closed |
+| `INCOMPLETE_INVENTORY` | Only for `onError`. `icons` lists what `getInventory` left out |
+
+A refused request also has the HTTP `status`. File readers and offline builds throw ordinary errors without these codes. TypeScript users can import `AssetError` and `AssetErrorCode`.
+
 ## Select an image
 
 These [four test cases](../../test/selection.test.js) use `await pack.getIcon({category: "item", name})`. The library checks for a unique match within the catalog.

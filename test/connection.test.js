@@ -180,6 +180,31 @@ test("catalog failures are visible and retryable without changing source", async
   assert.equal(await handle.getIcon({type: "item", name: "absent"}), undefined);
 });
 
+test("errors of a controller connection have codes, also those that the plugin raised without one", async t => {
+  const {open, provider, publications} = await setup(t);
+  const connection = await open();
+  const pack = connection.forPack(1);
+  const {openReader} = provider;
+  provider.openReader = async () => { throw Object.assign(Error("Restarting"), {status: 503}); };
+  await assert.rejects(pack.snapshot(), {code: "SERVICE_UNAVAILABLE", status: 503, message: "Restarting"});
+  provider.openReader = async () => { throw Error("Broken"); };
+  await assert.rejects(pack.snapshot(), {code: "SERVICE_FAILED", message: "Broken"});
+  provider.openReader = async () => { throw Object.assign(Error("Denied"), {code: "FORBIDDEN"}); };
+  await assert.rejects(pack.snapshot(), {code: "FORBIDDEN"});
+  provider.openReader = async () => { publications.delete(1); throw Error("Withdrawn"); };
+  await assert.rejects(pack.snapshot(), {code: "STALE", message: "Withdrawn"});
+  publications.set(1, {packId: 1, revision: "a2"});
+  provider.openReader = openReader;
+  const snapshot = await pack.snapshot();
+  publications.delete(1);
+  assert.throws(snapshot.assertCurrent, {code: "STALE", message: "Stale asset snapshot"});
+  assert.throws(() => connection.forPack("1"), {code: "INVALID_ARGUMENT", name: "TypeError"});
+  assert.throws(() => pack.onChange(), {code: "INVALID_ARGUMENT"});
+  await assert.rejects(pack.getIcon({name: "iron-plate"}), {code: "INVALID_ARGUMENT"});
+  await connection.close();
+  await assert.rejects(pack.snapshot(), {code: "CLOSED"});
+});
+
 test("the plugin is found by its name, or by its earlier one", async t => {
   const {open, provider} = await setup(t);
   for (const [enabled, expected] of [[["asset_library"], "asset_library"], [["graphics"], "graphics"], [["graphics", "asset_library"], "asset_library"]]) {

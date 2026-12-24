@@ -151,3 +151,11 @@ export async function buildTools(log: string, bytes: Buffer, directory: string) 
 export function detached(context: AssetContext) {
   context.controller.hooks?.shutdown?.detach("example");
 }
+
+import type {AssetError, AssetErrorCode} from "@solarcloud7/clusterio-asset-library";
+
+export function explain(error: AssetError) {
+  const later: AssetErrorCode[] = ["UNREACHABLE", "TIMEOUT", "SERVICE_UNAVAILABLE"];
+  if (error.code === "SELECTION_UNAVAILABLE") return [error.phase, error.reason, error.missing?.length];
+  return later.includes(error.code) ? error.cause : error.status;
+}

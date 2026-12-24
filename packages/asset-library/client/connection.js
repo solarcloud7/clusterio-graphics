@@ -1,6 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {digest} from "../reader/internal.js";
 import {createPack, createSnapshot} from "../reader/selection.js";
+import {coded, failure, invalid, statusCode} from "../errors.js";
 
 // The plugin was called "graphics" before.
 const names = ["asset_library", "graphics"];
@@ -54,14 +55,14 @@ export async function connect({controller, plugins, logger}) {
   let closed = false;
   const provider = await discover(plugins, warn, refreshAll, detach);
   function check() {
-    if (closed) throw new Error("Asset Library connection closed");
+    if (closed) throw failure("CLOSED", "Asset Library connection closed");
   }
 
   function follow(kind, id) {
     check();
-    if (kind !== "principal" && !Number.isSafeInteger(id)) throw new TypeError("Invalid " + kind + " ID");
+    if (kind !== "principal" && !Number.isSafeInteger(id)) throw invalid("Invalid " + kind + " ID");
     return createPack(() => watch(kind, id).snapshot(), listener => {
-      if (typeof listener !== "function") throw new TypeError("Expected a listener");
+      if (typeof listener !== "function") throw invalid("Expected a listener");
       return watch(kind, id).onChange(listener);
     });
   }
@@ -91,16 +92,23 @@ export async function connect({controller, plugins, logger}) {
       pinned = true;
       const captured = refresh();
       const assertCurrent = () => {
-        if (refresh() !== captured) throw new Error("Stale asset snapshot");
+        if (refresh() !== captured) throw failure("STALE", "Stale asset snapshot");
       };
+      // Errors of the service arrive with their code. The plugin's own errors have none.
+      async function answer(read) {
+        try { return await read(); } catch (error) {
+          if (typeof error?.code === "string" || !Object.isExtensible(error)) throw error;
+          throw coded(closed ? "CLOSED" : refresh() === captured ? statusCode(error.status) : "STALE", error);
+        }
+      }
       if (captured.publication && provider.openSnapshot) {
-        const remote = await provider.openSnapshot(captured.publication);
+        const remote = await answer(() => provider.openSnapshot(captured.publication));
         assertCurrent();
         // The controller-facing compatibility API protects a current approval.
         // Long-running jobs pin directly through connectService instead.
         const guarded = method => async value => {
           assertCurrent();
-          const result = await remote[method](value);
+          const result = await answer(() => remote[method](value));
           assertCurrent();
           return result;
         };
@@ -111,7 +119,7 @@ export async function connect({controller, plugins, logger}) {
           listIcons: guarded("listIcons"), getInventory: guarded("getInventory"),
         });
       }
-      const reader = captured.publication && await provider.openReader(captured.publication);
+      const reader = captured.publication && await answer(() => provider.openReader(captured.publication));
       assertCurrent();
       return createSnapshot({packId: captured.packId, identity: captured.identity, reader, assertCurrent});
     }

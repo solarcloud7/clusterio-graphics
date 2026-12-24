@@ -1,5 +1,5 @@
 import type {Columns1, Dir16, RailProfile} from "../rails/index.js";
-import type {AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, Signal} from "../index.js";
+import type {AssetErrorCode, AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, Signal} from "../index.js";
 import type {Readable} from "node:stream";
 
 export interface ServiceOptions {
@@ -11,6 +11,17 @@ export interface ServiceOptions {
   /** Failed subscription polls, and icons that `getInventory` omits because they have no visual digest.
    *  The latter error lists them in `icons`. */
   onError?: (error: unknown) => void;
+}
+
+/** Errors of a service or controller connection. File readers and builds have no codes. */
+export interface AssetError extends Error {
+  code: AssetErrorCode;
+  /** The HTTP status, or 409 if an answer does not belong to the selection. */
+  status?: number;
+  phase?: Selection["phase"];
+  reason?: string;
+  missing?: readonly MissingSource[];
+  icons?: readonly {type: string; name: string; category: string; gaps: readonly AssetGap[]}[];
 }
 
 export interface PackSpec {

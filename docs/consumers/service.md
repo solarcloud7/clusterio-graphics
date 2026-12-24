@@ -16,7 +16,7 @@ if (!report.ready) console.warn(report.missing, report.gaps);
 
 An application credential can install a [declaration](../service.md#declare-installed-applications) by calling `client.declare(name, value)`. Use the same session across jobs to reuse verified downloads. Keep declarations installed across disconnects. Call `unsubscribe()` and `await client.close()` at shutdown.
 
-A pending selection without a revision cannot yet be pinned. Once it has a revision, a required gap may keep the pack incomplete while other verified images remain usable. Never silently substitute a previous default.
+A pending selection without a revision cannot yet be pinned. Its error has the code `SELECTION_UNAVAILABLE` and says [how far it is and why](integrating.md#tell-errors-apart). Once it has a revision, a required gap may keep the pack incomplete while other verified images remain usable. Never silently substitute a previous default.
 
 The client polls status every five seconds while subscribed. Subscribers to one selection in a session share that check. It reports changes in requirements, coverage gaps, loss and repair even without a revision change. Call `status()` to get the initial report or to check immediately. Changes between two polls can go unobserved.
 

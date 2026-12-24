@@ -25,7 +25,7 @@ test("client rejects a transfer with the wrong content digest and can retry", as
   t.after(() => server.close());
   const client = await AssetLibrary.connect({url: "http://127.0.0.1:" + server.address().port, token: "test"});
   const icon = await client.principal().getIcon(item);
-  await assert.rejects(icon.toPNG(), /identity mismatch/);
+  await assert.rejects(icon.toPNG(), {code: "INVALID_RESPONSE", message: /identity mismatch/});
   assert.deepEqual(await icon.toPNG(), image([2]));
   await client.close();
 });
@@ -36,6 +36,76 @@ test("an error keeps its HTTP status with a null, malformed or missing body", as
   for (const body of ["null", "[]", "{", "", "<html>", '{"error":{"nested":true}}']) {
     const {mock} = t.mock.method(globalThis, "fetch", async () => new Response(body, {status: 503}));
     await assert.rejects(client.pointer("default"), {status: 503, message: "Asset service request failed"}, body);
+    mock.restore();
+  }
+});
+
+test("a wrong connection option is named and never repeated", () => {
+  const good = {url: "http://127.0.0.1", token: "test"};
+  for (const [option, value] of [["url", undefined], ["url", "secret"], ["url", "ftp://secret"],
+    ["url", "http://user:secret@127.0.0.1"], ["url", "http://127.0.0.1/?token=secret"], ["token", undefined],
+    ["token", ""], ["token", "secret with spaces"], ["cacheBytes", -1], ["timeoutMs", 0], ["timeoutMs", 1.5], ["pollMs", 0]]) {
+    assert.throws(() => AssetLibrary.connectService({...good, [option]: value}), error => {
+      assert.equal(error.code, "INVALID_ARGUMENT");
+      assert.match(error.message, option === "pollMs" ? /^Invalid poll interval/ : /^Invalid Asset Library connection/);
+      assert.match(error.message, new RegExp("\\b" + option + "\\b"));
+      assert.doesNotMatch(error.message + error.cause, /secret/);
+      return true;
+    }, option + " " + value);
+  }
+});
+
+test("each failed request has a stable code beside its status, name and cause", async t => {
+  const client = AssetLibrary.connectService({url: "http://127.0.0.1", token: "test"});
+  t.after(() => client.close());
+  const codes = {400: "REQUEST_REFUSED", 401: "UNAUTHORIZED", 403: "FORBIDDEN", 404: "NOT_FOUND", 408: "SERVICE_UNAVAILABLE",
+    409: "CONFLICT", 413: "REQUEST_REFUSED", 429: "SERVICE_UNAVAILABLE", 500: "SERVICE_FAILED", 503: "SERVICE_UNAVAILABLE"};
+  const broken = cause => async () => { throw new TypeError("fetch failed", {cause}); };
+  const answer = (body, type = "application/json") => async () => new Response(body, {headers: {"content-type": type}});
+  const lost = Object.assign(new Error("Synthetic"), {code: "ECONNREFUSED"});
+  for (const [reply, expected] of [
+    ...Object.entries(codes).map(([status, code]) =>
+      [async () => Response.json({error: "Why"}, {status}), {code, status: Number(status), message: "Why"}]),
+    [broken(lost), {code: "UNREACHABLE", name: "TypeError", message: "fetch failed", cause: lost}],
+    [answer("{"), {code: "INVALID_RESPONSE", name: "SyntaxError"}],
+    [answer("page", "text/html"), {code: "INVALID_RESPONSE", message: "Unexpected asset response"}],
+  ]) {
+    const {mock} = t.mock.method(globalThis, "fetch", reply);
+    await assert.rejects(client.pointer("default"), expected);
+    mock.restore();
+  }
+});
+
+test("a slow answer and a closed connection have codes of their own", async t => {
+  const server = createServer(() => {});
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const url = "http://127.0.0.1:" + server.address().port;
+  const hasty = AssetLibrary.connectService({url, token: "test", timeoutMs: 1});
+  await assert.rejects(hasty.pointer("default"), {code: "TIMEOUT", name: "TimeoutError"});
+  const client = AssetLibrary.connectService({url, token: "test"});
+  const pending = assert.rejects(client.pointer("default"), {code: "CLOSED", name: "AbortError"});
+  await once(server, "request");
+  await client.close();
+  await pending;
+  await assert.rejects(client.pointer("default"), {code: "CLOSED", message: "Asset Library connection closed"});
+});
+
+test("a selection without artwork says how far it is and why", async t => {
+  const client = AssetLibrary.connectService({url: "http://127.0.0.1", token: "test"});
+  t.after(() => client.close());
+  const missing = [{kind: "archive", name: "paint", version: "1.0.0", sha1: "a".repeat(40)}, {kind: "installation", game: "2.1.25"}];
+  for (const [answer, reason] of [
+    [{phase: "unselected"}, /Nothing is selected/],
+    [{phase: "acquiring", generation: "g", missing}, /paint, Factorio 2\.1\.25/],
+    [{phase: "resolving", generation: "g"}, /still being prepared/],
+    [{phase: "failed", generation: "g", error: "Synthetic failure"}, /^Synthetic failure$/],
+    [{phase: "failed", generation: "g"}, /couldn't be prepared/],
+  ]) {
+    const {mock} = t.mock.method(globalThis, "fetch", async () => Response.json({name: "default", ...answer}));
+    await assert.rejects(client.principal().snapshot(), {code: "SELECTION_UNAVAILABLE", status: 409,
+      message: "Asset selection unavailable", phase: answer.phase, reason, missing: answer.missing}, answer.phase);
     mock.restore();
   }
 });
@@ -88,7 +158,7 @@ const types = names => names.map(name => ({type: "item", name, category: "item",
 
 test("a batch that answers other requests is rejected as a whole", async t => {
   let change;
-  const {snapshot} = await pinned(t, {}, {rows: rows => change(rows), list: types(["iron", "copper", "steel"])});
+  const {client, snapshot} = await pinned(t, {}, {rows: rows => change(rows), list: types(["iron", "copper", "steel"])});
   const reader = await snapshot();
   const queries = [{kind: "icon", type: "item", name: "iron"}, {kind: "icon", category: "item", name: "copper"},
     {kind: "original", path: "__base__/a.png"}];
@@ -96,7 +166,11 @@ test("a batch that answers other requests is rejected as a whole", async t => {
   for (change of [only({revision: "b".repeat(64)}), only({kind: "sprite"}), only({name: "copper"}), only({type: "tool"}),
     only({name: undefined}), rows => rows.toReversed(), rows => rows.slice(1), rows => [...rows, rows[0]], () => null,
     rows => [null, ...rows.slice(1)], ([a, b, c]) => [a, b, {...c, image: {...c.image, original: "__base__/b.png"}}]]) {
-    await assert.rejects(reader.batch(queries), {status: 409}, String(change));
+    await assert.rejects(reader.batch(queries), {status: 409, code: "INVALID_RESPONSE"}, String(change));
+  }
+  for (const [wrong, call] of [["batch", () => reader.batch("iron")], ["source", () => reader.getIcon({name: "iron", source: "original"})],
+    ["category", () => reader.listIcons("")], ["revision", () => client.openRevision("latest")]]) {
+    await assert.rejects(async () => call(), {code: "INVALID_ARGUMENT"}, wrong);
   }
   change = rows => rows.toReversed();
   await assert.rejects(reader.getInventory(["item"]), {status: 409});
@@ -131,6 +205,7 @@ test("an icon without a digest is reported and the rest of the inventory stays u
   const rows = await (await snapshot()).getInventory(["item"]);
   assert.deepEqual(rows.map(row => row.name), ["copper"]);
   assert.equal(errors.length, 1);
+  assert.equal(errors[0].code, "INCOMPLETE_INVENTORY");
   assert.match(errors[0].message, /1 icon.*iron/);
   assert.deepEqual(errors[0].icons, [{type: "item", name: "iron", category: "item", gaps}]);
 });

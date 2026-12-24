@@ -1,4 +1,5 @@
 import {fromPixels} from "../images/image.js";
+import {invalid} from "../errors.js";
 import {limits} from "./internal.js";
 
 /**
@@ -6,8 +7,8 @@ import {limits} from "./internal.js";
  * @param {{category?: string, type?: string, name?: string, source?: string}} query
  */
 function lookup(reader, {category, type, name, source}) {
-  if ((type === undefined) === (category === undefined)) throw new TypeError("Specify either type or category");
-  if (source !== undefined && source !== "enhanced") throw new TypeError("Unknown icon source");
+  if ((type === undefined) === (category === undefined)) throw invalid("Specify either type or category");
+  if (source !== undefined && source !== "enhanced") throw invalid("Unknown icon source");
   if (!reader || typeof name !== "string" || !name) return undefined;
   if (category !== undefined) {
     if (typeof category !== "string") return undefined;

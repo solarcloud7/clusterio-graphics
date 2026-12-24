@@ -3,10 +3,21 @@ import {profileGap} from "../rails/index.js";
 import {limits} from "../reader/internal.js";
 import {signalQuery} from "../reader/selection.js";
 import {uniqueIcons} from "../images/core.js";
+import {failure, invalid} from "../errors.js";
 import {segment, sha, transport} from "./transport.js";
 
 // The service contradicts the pinned selection or the request. This counts as the conflict it can report itself.
-const conflict = message => Object.assign(new Error(message), {status: 409});
+/** @type {(message: string, code?: import("../index.js").AssetErrorCode, details?: object) => Error} */
+const conflict = (message, code = "INVALID_RESPONSE", details) => failure(code, message, {status: 409, ...details});
+
+// Say why a selection has nothing to read yet.
+function unavailable({phase, missing, error}) {
+  const wanted = missing?.map(source => source.name ?? "Factorio " + source.game).join(", ");
+  const reason = phase === "failed" ? error ?? "The pack couldn't be prepared."
+    : phase === "unselected" ? "Nothing is selected under this name."
+      : wanted ? "Waiting for " + wanted + "." : "The pack is still being prepared.";
+  return conflict("Asset selection unavailable", "SELECTION_UNAVAILABLE", {phase, reason, missing});
+}
 
 function isAnswer(row, revision, {kind, type, name, path, state}) {
   if (row?.revision !== revision || row.kind !== kind || !Array.isArray(row.gaps)
@@ -23,18 +34,18 @@ function isAnswer(row, revision, {kind, type, name, path, state}) {
 
 // An older service ignores a size limit and returns the full image.
 function requireIconLimits(supported) {
-  if (!supported) throw Object.assign(new Error("Upgrade the Asset Library service. It does not support icon size limits"),
-    {code: "INCOMPATIBLE_SERVICE"});
+  if (!supported) throw failure("INCOMPATIBLE_SERVICE",
+    "Upgrade the Asset Library service. It does not support icon size limits");
 }
 
 function pinned(io, info, current, onError, options) {
   const {name, revision, generation, packId} = info, capped = options?.capped;
-  if (!sha(revision)) throw conflict("Asset selection unavailable");
+  if (!sha(revision)) throw unavailable(info);
   if (capped) requireIconLimits(info.iconLimits === true);
   const base = "revisions/" + revision, selection = {revision, generation, opened: io.next()};
 
   async function batch(queries, categories = []) {
-    if (!Array.isArray(queries)) throw new TypeError("Expected an asset batch");
+    if (!Array.isArray(queries)) throw invalid("Expected an asset batch");
     const output = [];
     for (let i = 0; i < queries.length; i += 256) {
       const slice = queries.slice(i, i + 256);
@@ -70,7 +81,7 @@ function pinned(io, info, current, onError, options) {
   }
 
   async function getIcon(query) {
-    if (query.source !== undefined && query.source !== "enhanced") throw new TypeError("Unknown icon source");
+    if (query.source !== undefined && query.source !== "enhanced") throw invalid("Unknown icon source");
     return (await batch([{...query, kind: "icon", capped}]))[0].image;
   }
 
@@ -99,8 +110,8 @@ function pinned(io, info, current, onError, options) {
     // Without a digest nobody can approve the icon. Report it, so it does not look absent.
     if (icons.length) {
       const names = icons.slice(0, 5).map(icon => icon.type + "/" + icon.name).join(", ");
-      onError(Object.assign(new Error("Inventory omits " + icons.length +
-        (icons.length === 1 ? " icon" : " icons") + " without a visual digest: " + names), {icons}));
+      onError(failure("INCOMPLETE_INVENTORY", "Inventory omits " + icons.length +
+        (icons.length === 1 ? " icon" : " icons") + " without a visual digest: " + names, {icons}));
     }
     return inventory;
   }
@@ -112,7 +123,7 @@ function pinned(io, info, current, onError, options) {
   return Object.freeze({
     name, revision, identity: generation, packId, definitionIdentity: info.definitionIdentity,
     batch: queries => batch(queries), railProfile, getIcon, listIcons, getInventory, isCurrent,
-    async assertCurrent() { if (!await isCurrent()) throw new Error("Stale asset snapshot"); },
+    async assertCurrent() { if (!await isCurrent()) throw failure("STALE", "Stale asset snapshot"); },
     getSignalIcon: signal => getIcon(signalQuery(signal)),
     async getLayers(query) { return (await batch([{...query, kind: "sprite"}]))[0]; },
     async getOriginal(path) { return (await batch([{kind: "original", path}]))[0].image; },
@@ -155,7 +166,9 @@ function monitor(status, pollMs, onError) {
  */
 export function connectService(options) {
   const {pollMs = 5000, onError = () => {}} = options;
-  if (!Number.isSafeInteger(pollMs) || pollMs <= 0) throw new Error("Invalid poll interval");
+  if (!Number.isSafeInteger(pollMs) || pollMs <= 0) {
+    throw failure("INVALID_ARGUMENT", "Invalid poll interval. pollMs needs a whole number above 0.");
+  };
   const io = transport(options);
   const subscriptions = new Map();
   const selection = name => "selections/" + segment(name);
@@ -191,6 +204,7 @@ export function connectService(options) {
     // A revision never changes, so it stays readable after its selection moved on.
     // It has no selection, so there is nothing to compare for freshness or a rail profile.
     openRevision(revision, options) {
+      if (!sha(revision)) throw conflict("Asset selection unavailable", "INVALID_ARGUMENT");
       const {batch, getIcon, getSignalIcon, listIcons, getInventory, getLayers, getOriginal} =
         pinned(io, {revision, generation: revision, iconLimits: true}, undefined, onError, options);
       return Object.freeze({revision, batch, getIcon, getSignalIcon, listIcons, getInventory, getLayers, getOriginal});
@@ -203,11 +217,11 @@ export function connectService(options) {
       io.request("account", "POST", {version, edition, username, token}),
     listSources: () => io.request("sources"),
     async listArtwork(id, {search = "", offset = 0, limit = 100} = {}) {
-      if (!sha(id)) throw new Error("Invalid source identity");
+      if (!sha(id)) throw failure("INVALID_ARGUMENT", "Invalid source identity");
       const query = new URLSearchParams({search, offset: String(offset), limit: String(limit)});
       const page = await io.request("sources/" + id + "/artwork?" + query);
       if (page.id !== id || page.offset !== offset || !Array.isArray(page.files) || page.files.length > limit) {
-        throw new Error("Unexpected artwork page");
+        throw failure("INVALID_RESPONSE", "Unexpected artwork page");
       }
       return page;
     },

@@ -12,6 +12,7 @@ const files = [
   "client/remote.d.ts",
   "client/remote.js",
   "client/transport.js",
+  "errors.js",
   "images/core.js",
   "images/image.js",
   "images/layers.js",

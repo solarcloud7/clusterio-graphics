@@ -22,6 +22,42 @@ export interface AssetImage {
   toRGBA(): Promise<Buffer>;
 }
 
+/** What went wrong, for a program. The message is for people and can change. */
+export const errorCodes: readonly [
+  /** An option, name or query of this call is wrong. The message names it. */
+  "INVALID_ARGUMENT",
+  /** This connection was closed. */
+  "CLOSED",
+  /** Newer artwork replaced this snapshot, or its artwork was withdrawn. Take a new snapshot. */
+  "STALE",
+  /** The selection has no artwork yet. `phase` and `reason` say why. */
+  "SELECTION_UNAVAILABLE",
+  /** The service is too old for this request. */
+  "INCOMPATIBLE_SERVICE",
+  /** The request did not get through. `cause` has the network error. */
+  "UNREACHABLE",
+  /** No complete answer arrived within `timeoutMs`. */
+  "TIMEOUT",
+  /** The service does not know the token. */
+  "UNAUTHORIZED",
+  /** The token does not allow this. */
+  "FORBIDDEN",
+  "NOT_FOUND",
+  /** The selection changed in the meantime. */
+  "CONFLICT",
+  /** The service refused the request for another reason, which the message gives. */
+  "REQUEST_REFUSED",
+  /** The service can't answer right now. Try again later. */
+  "SERVICE_UNAVAILABLE",
+  /** The service failed. Its log says why. */
+  "SERVICE_FAILED",
+  /** An answer or image is damaged, or does not belong to the request. */
+  "INVALID_RESPONSE",
+  /** Only for `onError`. `icons` lists what `getInventory` left out. */
+  "INCOMPLETE_INVENTORY",
+];
+export type AssetErrorCode = (typeof errorCodes)[number];
+
 export function pixelDigestV1(image: {width: number; height: number; data: Buffer}): string;
 
 export interface AssetReader {

@@ -7,6 +7,7 @@ import {createPack, createSnapshot} from "./reader/selection.js";
 import {openSources} from "./offline/textures.js";
 import {openSources as openFiles} from "./offline/sources.js";
 
+export {errorCodes} from "./errors.js";
 export {pixelDigestV1} from "./images/core.js";
 
 export class AssetLibrary {
