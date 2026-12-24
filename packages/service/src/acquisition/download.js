@@ -1,11 +1,11 @@
 import {spawn} from "node:child_process";
 import {createHash} from "node:crypto";
 import {createReadStream, createWriteStream} from "node:fs";
-import {access, constants, lstat, mkdir, readdir, rename, rm} from "node:fs/promises";
+import {lstat, mkdir, mkdtemp, readdir, rename, rm} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {pipeline} from "node:stream/promises";
 import {setTimeout as wait} from "node:timers/promises";
-import {accept} from "../refusal.js";
+import {accept, passing} from "../refusal.js";
 import {exact} from "./paths.js";
 import {storageOf} from "./storage.js";
 
@@ -71,8 +71,9 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
   async function blocked() {
     if (!clientDownloads || !root) return ["off", "Downloads are switched off for this library."];
     if (!build) return ["platform", "Factorio has no full client for this kind of server."];
-    try { await access(root, constants.W_OK); }
-    catch { return ["read_only", "The library can't write to its client folder."]; }
+    // Windows only tells by trying. A busy system or a full disk can recover, and a download reports it.
+    try { await rm(await mkdtemp(join(root, ".write-")), {recursive: true, force: true}); }
+    catch (error) { if (!passing(error)) return ["read_only", "The library can't write to its client folder."]; }
     if (build.type !== "tar.xz") return [null, null];
     return execute("xz", ["--version"]).then(() => [null, null], () => ["no_xz", "The library's server needs xz to unpack Factorio."]);
   }

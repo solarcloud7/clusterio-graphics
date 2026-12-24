@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {once} from "node:events";
+import {chmodSync} from "node:fs";
 import {cp, mkdir, readFile, readdir, rename, rm, utimes, writeFile} from "node:fs/promises";
 import {createServer} from "node:http";
 import {join} from "node:path";
@@ -342,4 +343,47 @@ test("closing the service stops a download and keeps the part that arrived", {sk
   await t.waitFor(() => assert.equal(f.api.dashboard().downloads.current.received, 300));
   await f.api.close();
   assert.deepEqual(await readdir(f.clientRoot), [".download-" + game + "-expansion"]);
+});
+
+// Forbid adding anything to an empty folder, the way each system does it. It can still be deleted.
+function lock(folder) {
+  const icacls = (...args) => execFileSync(join(process.env.SystemRoot, "System32", "icacls.exe"), [folder, ...args], {stdio: "ignore"});
+  if (windows) icacls("/deny", "*S-1-1-0:(WD,AD)");
+  else chmodSync(folder, 0o555);
+  return () => windows ? icacls("/remove:d", "*S-1-1-0") : chmodSync(folder, 0o755);
+}
+
+test("a client folder that can't be written is refused before anything is downloaded", {skip: !supported || process.getuid?.() === 0}, async t => {
+  const f = await site(t);
+  await f.api.close();
+  const unlock = lock(f.clientRoot), api = await openService(f.options);
+  t.after(() => api.close());
+  const {problem, blocked} = api.dashboard().downloads;
+  assert.deepEqual([problem, blocked], ["read_only", "The library can't write to its client folder."]);
+  assert.throws(() => api.downloadClient(wanted), /can't write/);
+  assert.deepEqual(f.requests, []);
+  await api.close();
+  unlock();
+  const again = await openService(f.options);
+  t.after(() => again.close());
+  assert.equal(again.dashboard().downloads.problem, null);
+  assert.deepEqual(await readdir(f.clientRoot), [], "Checking left something behind");
+});
+
+// The controller asks for this phase before it moves the folder.
+test("a running download is reported until it ends, and blocks another one", {skip: !supported}, async t => {
+  const arrived = Promise.withResolvers();
+  const f = await site(t, {respond({response, bytes}) {
+    response.writeHead(200, {"content-length": bytes.length});
+    response.write(bytes.subarray(0, 300));
+    void arrived.promise.then(() => response.end(bytes.subarray(300)));
+    return true;
+  }});
+  f.api.downloadClient(wanted);
+  await t.waitFor(() => assert.equal(f.api.dashboard().downloads.current.received, 300));
+  assert.equal(f.api.dashboard().downloads.current.phase, "downloading");
+  assert.throws(() => f.api.downloadClient({...wanted, version: "2.0.1"}), /Another client is downloading/);
+  arrived.resolve();
+  assert.equal((await f.settled()).phase, "ready");
+  assert.throws(() => f.api.downloadClient(wanted), /already installed/);
 });
