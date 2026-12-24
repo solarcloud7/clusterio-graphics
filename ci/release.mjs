@@ -59,6 +59,12 @@ const files = [
   "reader/selection.js",
   "testing.d.ts",
   "testing.js",
+  "vehicles/index.d.ts",
+  "vehicles/index.js",
+  "vehicles/places.js",
+  "vehicles/ramps.js",
+  "vehicles/reasons.js",
+  "vehicles/sheets.js",
 ];
 
 // pnpm uses the build OS in byte 9 of its gzip header. Standardize on the
@@ -86,7 +92,8 @@ export function validateLibrary(key, pkg, paths, version) {
     "./offline": "./offline/index.js", "./belts": "./belts/index.js", "./machines": "./machines/index.js",
     "./pipes": "./pipes/index.js", "./testing": "./testing.js",
     "./rails": "./rails/index.js",
-    "./rails/elevated": "./rails/elevated.js", "./rails/signals": "./rails/signals.js"});
+    "./rails/elevated": "./rails/elevated.js", "./rails/signals": "./rails/signals.js",
+    "./vehicles": "./vehicles/index.js"});
   assert.deepEqual(pkg.dependencies, {pngjs: "7.0.0", yauzl: "3.4.0"});
   assert.deepEqual(pkg.optionalDependencies, {sharp: "0.35.6"});
 }

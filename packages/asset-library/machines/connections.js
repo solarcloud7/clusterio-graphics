@@ -24,8 +24,10 @@ const pictures = ["pipe_covers", "pipe_picture", "mirrored_pipe_picture"];
 const frozen = ["pipe_covers_frozen", "pipe_picture_frozen", "mirrored_pipe_picture_frozen"];
 const outward = {north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0]};
 const exists = state => state === "connected" || state === "open";
+/** @type {(value: any) => any} */
 const pair = value => Array.isArray(value) ? value : [value?.x, value?.y];
 // Lua writes an empty table for an empty list.
+/** @type {(value: any) => any} */
 const list = value => Array.isArray(value) ? value : value && typeof value === "object" && !Object.keys(value).length ? [] : undefined;
 const flag = value => value === undefined || typeof value === "boolean";
 const names = value => value === undefined || !!list(value)?.every(name => typeof name === "string");

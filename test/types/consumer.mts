@@ -236,3 +236,21 @@ async function beltsAndPipes() {
   pipePicture({north: true});
   return {left, end, png};
 }
+
+import {rampWheels, vehicleCells, vehiclePicture, type VehicleGapReason, type VehiclePart} from "@solarcloud7/clusterio-asset-library/vehicles";
+export function vehicle(prototype: Record<string, unknown>) {
+  const wheels = rampWheels(prototype, {orientation: 0.25, slope: 0.1, height: 1});
+  const {layers, gaps, bounds} = vehiclePicture(prototype, {orientation: 0.25, slope: 0.1, wheels, elevated: true});
+  const reason: VehicleGapReason | undefined = gaps[0]?.reason, part: VehiclePart = layers[0].part;
+  if (!bounds || reason === "unsupported-heading" || reason === "missing-graphics") return;
+  const style: LayerStyle = layers[0], cell = vehicleCells(prototype).sheets[0].cells[layers[0].picture.index];
+  // @ts-expect-error A misspelled part is found before it runs.
+  if (part === "wheel") return;
+  // @ts-expect-error So is a misspelled reason.
+  if (reason === "missing-wheels") return;
+  // @ts-expect-error And the option of a machine.
+  vehiclePicture(prototype, {direction: 4});
+  // @ts-expect-error Both pairs of wheels are needed.
+  vehiclePicture(prototype, {wheels: [{slope: 0, height: 0}]});
+  return [style.scale, cell.region.left, layers[0].shift[0]];
+}
