@@ -97,8 +97,8 @@ test("any chosen version can be downloaded with an account, and its token never 
 
 test("each version and pack has one export state, and finished artwork is never lost", () => {
   const at = "2026-12-22T19:44:14.440Z", later = "2026-12-23T10:00:00.000Z";
-  const states = (exports, prepared, {key = "now", job, main} = {}) => [...exportStates({exports, prepared}, () => key,
-    () => job, () => !!main).values()].map(({state, exportedAt, reason}) => [state, exportedAt, reason]);
+  const states = (exports, prepared, {key = "now", job, main, supplying} = {}) => [...exportStates({exports, prepared}, () => key,
+    () => job, () => !!main, supplying).values()].map(({state, exportedAt, reason}) => [state, exportedAt, reason]);
   const pair = {packId: 1, version: "2.1.25"}, made = {...pair, requestKey: "now", preparedAt: at};
   const seen = (state, reason = null) => ({...pair, state, reason, missingMods: []});
   assert.deepEqual(states([], [made]), [["ready", at, null]]);
@@ -116,4 +116,6 @@ test("each version and pack has one export state, and finished artwork is never 
   assert.deepEqual(states([seen("waiting_for_client", "Missing.")], []), [["waiting", null, "Missing."]]);
   assert.deepEqual(states([{...seen("waiting_for_mods"), missingMods: [{name: "maraxsis", version: "1.42.1"}]}], []),
     [["waiting", null, "The mod file maraxsis 1.42.1 is missing."]]);
+  assert.deepEqual(states([{...seen("waiting_for_mods"), missingMods: [{name: "maraxsis", version: "1.42.1"}]}], [], {main: true, supplying: true}),
+    [["working", null, null]]);
 });

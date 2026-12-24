@@ -1,4 +1,3 @@
-import {setTimeout as wait} from "node:timers/promises";
 import {ExportRequest} from "../index.js";
 
 export const pairKey = ({packId, version}) => version + "/" + packId;
@@ -17,20 +16,21 @@ export function finished(prepared = [], inputKey) {
 
 // Prepare one Factorio version with one mod pack. Every pair has its own selection in the library, so an export
 // never disturbs the default pack or another pair. The library reuses whatever it already has.
-export function exporter({controller, logger, connection, describe, supply, inputKey, followMs = 5_000}) {
+export function exporter({controller, logger, connection, describe, supply, inputKey}) {
   const jobs = new Map();
   const nameOf = pair => connection().name + ":" + pair.version + ":" + pair.packId;
 
-  // A large pack can take longer than a request may wait. The library keeps working, so follow its selection.
+  // A large pack can take longer than a request may wait. The library keeps working, so join it again.
+  // A retry also resumes work that a restarted library lost.
   async function patiently(client, name, request) {
-    try { return await request(); } catch (error) {
-      if (error.name !== "TimeoutError" && !["UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"].includes(error.cause?.code)) throw error;
-    }
     for (;;) {
-      await wait(followMs, undefined, {ref: false});
+      try { return await request(); } catch (error) {
+        if (error.name !== "TimeoutError" && !["UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"].includes(error.cause?.code)) throw error;
+      }
       if (connection().client !== client) throw new Error("The Asset Library was restarted. Start the export again.");
       const found = await client.pointer(name);
       if (found.phase !== "resolving") return found;
+      request = () => client.retry(name, found.generation);
     }
   }
 

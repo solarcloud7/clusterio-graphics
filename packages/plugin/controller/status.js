@@ -21,7 +21,7 @@ function pending(job, pack) {
 }
 
 // One answer for each Factorio version with one mod pack. Finished artwork stays usable while a newer export runs.
-export function exportStates({exports = [], prepared = []}, inputKey, jobOf, isDefault) {
+export function exportStates({exports = [], prepared = []}, inputKey, jobOf, isDefault, supplying = false) {
   const rows = new Map();
   for (const [key, {packId, version, preparedAt, current}] of finished(prepared, inputKey)) {
     rows.set(key, {packId, version, state: current ? "ready" : "changed", exportedAt: preparedAt, reason: null});
@@ -35,7 +35,9 @@ export function exportStates({exports = [], prepared = []}, inputKey, jobOf, isD
     if (state === "failed") rows.set(key, {...base, state: "failed", reason});
     else if (state.startsWith("waiting")) {
       const [mod] = missingMods;
-      rows.set(key, {...base, state: "waiting", reason: mod ? "The mod file " + mod.name + " " + mod.version + " is missing." : reason});
+      // The controller is still sending the default pack's mods.
+      if (mod && supplying && isDefault(pair)) rows.set(key, {...base, state: "working"});
+      else rows.set(key, {...base, state: "waiting", reason: mod ? "The mod file " + mod.name + " " + mod.version + " is missing." : reason});
     }
     else if (["checking", "resolving"].includes(state)) {
       rows.set(key, running ? {...base, state: "working"} : {...base, state: "failed", reason: "The export was interrupted. Start it again."});
@@ -101,7 +103,7 @@ export function attachStatus(controller, current, account = () => undefined, {se
         Object.assign(snapshot.downloads, {account: !!saved, username: saved?.username ?? null, movable: !!folder(),
           accountTestedAt: known?.at ?? null, accountError: known?.error ?? null, accountRefused: !!known?.refused, accountChecking: !known && !!testing});
       }
-      const rows = exportStates(snapshot, inputKey, jobOf, pair => pair.packId === pack?.id && pair.version === job?.spec?.game);
+      const rows = exportStates(snapshot, inputKey, jobOf, pair => pair.packId === pack?.id && pair.version === job?.spec?.game, !!job?.busy);
       for (const [key, {packId, version, task, error}] of jobs()) {
         const row = rows.get(key) ?? {packId, version, exportedAt: null, reason: null};
         if (task) rows.set(key, {...row, state: "working", reason: null});

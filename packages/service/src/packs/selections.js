@@ -66,6 +66,7 @@ export async function selections(store, sources, definitions, assets, downloads)
       .filter(([, app]) => !app.selections || app.selections.includes(name)));
   }
 
+  // Its client was replaced by another build. Selecting it again prepares it with that one.
   const outdated = ({spec, installation}) => !spec.installation && !!installation && sources.registry.replaced(installation, spec.game);
 
   function pointer(name) {
@@ -74,7 +75,7 @@ export async function selections(store, sources, definitions, assets, downloads)
     const {generation, packId, revision, phase, missing, error, fingerprint, definitionIdentity} = selected;
     const lastConfirmedAt = confirmations.get(name) ?? selected.selectedAt;
     return structuredClone({name, generation, packId, revision, phase, missing, error, fingerprint, definitionIdentity,
-      iconLimits: true, lastConfirmedAt, requirementsKey: identity(applicationsFor(name))});
+      iconLimits: true, lastConfirmedAt, requirementsKey: identity(applicationsFor(name)), ...(outdated(selected) && {outdated: true})});
   }
 
   async function status(name) {
@@ -173,7 +174,7 @@ export async function selections(store, sources, definitions, assets, downloads)
     const current = get(label(name));
     if (!current || current.generation !== generation) throw Object.assign(new Error("Selection changed"), {status: 409});
     confirmations.set(name, new Date().toISOString());
-    if (current.revision && !outdated(current)) return confirmed(name, generation);
+    if (current.revision) return confirmed(name, generation);
     return resolve(name, current);
   }
 

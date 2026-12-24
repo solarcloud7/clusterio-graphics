@@ -5,15 +5,15 @@ import {exporter} from "../controller/exports.js";
 const version = "2.1.25", pair = {packId: 2, version};
 const mods = [{name: "base", version}, {name: "space-age", version}];
 
-function setup({clients = [], prepared = [], select = async () => ({revision: "b"}), pointer = async () => ({})} = {}) {
+function setup({clients = [], prepared = [], select = async () => ({revision: "b"}), pointer = async () => ({}), retry} = {}) {
   const selected = [];
   const client = {
-    dashboard: async () => ({clients, prepared}), pointer,
+    dashboard: async () => ({clients, prepared}), pointer, retry,
     select: async (...args) => { selected.push(args); return select(); },
   };
   let handler, live = client;
   const api = exporter({controller: {handle: (type, f) => { handler = f; }}, logger: {warn() {}},
-    connection: () => ({client: live, name: "main"}), followMs: 5, describe: () => ({game: version, mods, packId: 2}), supply: async () => false, inputKey: () => "now"});
+    connection: () => ({client: live, name: "main"}), describe: () => ({game: version, mods, packId: 2}), supply: async () => false, inputKey: () => "now"});
   return {api, selected, start: () => handler(pair), restart() { live = {...client}; }};
 }
 const shown = f => f.api.open(pair).then(({revision}) => revision, ({message, exportFailed}) => [message, exportFailed]);
@@ -48,21 +48,21 @@ test("game files without Space Age are explained before Factorio starts", async 
   await t.waitFor(() => assert.equal(g.selected.length, 1));
 });
 
-test("an export that outlasts its request is followed to the end", async t => {
+test("an export that outlasts its request is joined until it ends", async t => {
   const timeout = async () => { throw Object.assign(new TypeError("fetch failed"), {cause: {code: "UND_ERR_HEADERS_TIMEOUT"}}); };
-  let asked = 0, last = {phase: "available", revision: "d"};
-  const pointer = async () => ++asked < 4 ? {phase: "resolving"} : last;
-  const f = setup({select: timeout, pointer});
+  let left = 2, last = {phase: "available", revision: "d"};
+  const asked = [], f = setup({select: timeout, pointer: async () => ({phase: "resolving", generation: "g"}), async retry(name, generation) {
+    asked.push([name, generation]);
+    return left-- ? timeout() : last;
+  }});
   await f.start();
-  await t.waitFor(() => assert.equal(asked, 4));
   await t.waitFor(() => assert.deepEqual(f.api.jobs(), []));
-  asked = 0;
-  last = {phase: "failed", error: "Bad mod."};
+  assert.deepEqual(asked, Array(3).fill(["main:2.1.25:2", "g"]));
+  [left, last] = [0, {phase: "failed", error: "Bad mod."}];
   await f.start();
   await t.waitFor(async () => assert.deepEqual(await shown(f), ["Bad mod.", true]));
-  // The restarted library has lost the work.
-  const g = setup({select: timeout, pointer: async () => ({phase: "resolving"})});
+  // The connection to a restarted library is a new one.
+  const g = setup({select: () => { g.restart(); return timeout(); }});
   await g.start();
-  g.restart();
   await t.waitFor(async () => assert.match((await shown(g))[0], /restarted/));
 });

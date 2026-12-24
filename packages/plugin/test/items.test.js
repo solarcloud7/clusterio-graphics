@@ -3,7 +3,7 @@ import test from "node:test";
 import * as lib from "@clusterio/lib";
 import {limits} from "@solarcloud7/clusterio-asset-library/offline";
 import {words} from "../controller/items.js";
-import {ArtworkRequest, ExportRequest, LibraryStatusRequest, itemCategories, pictureBatch} from "../index.js";
+import {ArtworkRequest, ExportRequest, LibraryCommand, LibraryStatusRequest, itemCategories, pictureBatch} from "../index.js";
 import {artworkClient} from "../web/artwork.js";
 import {pictureLoader} from "../web/pictures.js";
 import {artworkFixture, icon, packFixture} from "./artwork-fixture.mjs";
@@ -360,4 +360,23 @@ test("an export that can't start or finish says why", async t => {
   for (let i = 0; i < 3; i++) assert.deepEqual(await f.list({pair: {packId: 2, version: "2.0.76"}}), {error: "Download Factorio 2.0.76 first."});
   assert.ok(mock.calls.length && mock.calls.every(({arguments: [, options]}) => options.method === "GET" || !options.method), "Looking at a failed export started it again");
   assert.ok(f.provider.catalog(1), "The default is unaffected");
+});
+
+test("the default stays published while it is prepared for a replaced client", async t => {
+  const f = await fixture(t), real = globalThis.fetch, posts = [];
+  await f.available();
+  const published = f.provider.catalog(1);
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const {pathname} = new URL(url);
+    if (options.method === "POST") posts.push(pathname);
+    const reply = await real(url, options);
+    if (options.method === "POST" || !pathname.endsWith("/selections/clusterio.default")) return reply;
+    return Response.json({...await reply.json(), outdated: true}, {headers: reply.headers.has("x-asset-work") ? {"x-asset-work": reply.headers.get("x-asset-work")} : {}});
+  });
+  await f.control.send(new LibraryCommand("rebuild", 1));
+  assert.equal(f.provider.catalog(1), published);
+  await t.waitFor(() => assert.equal(posts.length, 1));
+  assert.match(posts[0], /\/selections\/clusterio\.default$/, "It is selected again, not retried");
+  await f.available();
+  assert.equal(f.provider.catalog(1), published);
 });

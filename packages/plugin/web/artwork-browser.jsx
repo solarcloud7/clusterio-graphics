@@ -219,12 +219,15 @@ export function ArtworkBrowser({client, statusClient, access}) {
   const browser = useRef(null);
   // The default pack, until somebody opens another export.
   const [chosenPair, setPair] = useState();
-  const main = status.status?.selected, ownPair = main?.runtimeVersion ? {version: main.runtimeVersion, packId: main.packId} : undefined;
-  const pair = chosenPair && !(chosenPair.version === ownPair?.version && chosenPair.packId === ownPair.packId) ? chosenPair : undefined;
+  // The default is read as it is published. Until its new export is ready, its saved one is opened like any other pair.
+  const {selected: main, exports = []} = status.shown ?? {};
+  const isMain = ({version, packId}) => version === main?.runtimeVersion && packId === main?.packId;
+  const published = (exports.find(isMain)?.state ?? "ready") === "ready";
+  const pair = chosenPair && !(published && isMain(chosenPair)) ? chosenPair : undefined;
   const pairKey = pair ? pair.version + "/" + pair.packId : "";
   const items = useMemo(() => pair ? {...client, listItems: query => client.listItems({...query, pair})} : client, [client, pairKey]);
   // Until something exists to browse, setup has the page to itself.
-  const browsable = !statusClient || pair || status.status?.selected?.revision || sources?.length > 0;
+  const browsable = !statusClient || pair || main?.revision || sources?.length > 0;
   // Start with the files when there is no pack to show. Afterwards only the viewer switches.
   const settled = useRef(false);
   const start = useCallback(state => {

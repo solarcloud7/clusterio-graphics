@@ -15,6 +15,7 @@ const builds = {
 };
 const products = {expansion: "factorio-space-age", alpha: "factorio"};
 const attempts = 5;
+const staleMs = 60 * 60_000;
 const leftover = /^\.download-\d+\.\d+\.\d+-(expansion|alpha)$/;
 
 // Only these messages reach a person. A network error can contain the address, which carries the token.
@@ -172,9 +173,13 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
   }
 
   // Only the latest download can be continued. Anything older would fill the disk for nothing.
+  // Another library can share this folder, so leave whatever changed lately.
   async function tidy(keep) {
     for (const name of await readdir(root)) {
-      if (leftover.test(name) && name !== keep) await rm(join(root, name), {recursive: true, force: true});
+      if (!leftover.test(name) || name === keep) continue;
+      const folder = join(root, name), files = [folder, ...(await readdir(folder).catch(() => [])).map(file => join(folder, file))];
+      const changed = Math.max(...await Promise.all(files.map(file => present(file).then(stat => stat?.mtimeMs ?? 0))));
+      if (Date.now() - changed > staleMs) await rm(folder, {recursive: true, force: true});
     }
   }
 

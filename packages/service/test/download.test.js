@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {once} from "node:events";
-import {cp, mkdir, readFile, readdir, rename, rm, writeFile} from "node:fs/promises";
+import {cp, mkdir, readFile, readdir, rename, rm, utimes, writeFile} from "node:fs/promises";
 import {createServer} from "node:http";
 import {join} from "node:path";
 import test from "node:test";
+import {setTimeout as wait} from "node:timers/promises";
 import {describeMount} from "../src/acquisition/storage.js";
 import {listen, openService} from "../src/index.js";
 import {readRecord, writeRecord} from "../src/storage/store.js";
@@ -44,7 +45,7 @@ async function site(t, {respond, sums} = {}) {
   t.after(() => { server.closeAllConnections(); server.close(); });
   const clientRoot = join(f.dir, "clients");
   await mkdir(clientRoot);
-  const options = {directory: join(f.dir, "private"), clientRoot, clientDownloads: true, retryMs: 5,
+  const options = {directory: join(f.dir, "private"), clientRoot, clientDownloads: true, retryMs: 5, settleMs: 20,
     factorioUrl: "http://127.0.0.1:" + server.address().port, run: (_, __, {cwd}) => emitDump(cwd, {item: {}, recipe: {}})};
   const api = await openService(options);
   t.after(() => api.close());
@@ -219,11 +220,15 @@ test("a download that can't be unpacked leaves nothing behind", {skip: !supporte
     response.writeHead(200, {"content-length": broken.length}).end(broken);
     return true;
   }});
-  await mkdir(join(f.clientRoot, ".download-2.0.1-alpha", "files"), {recursive: true});
+  const old = join(f.clientRoot, ".download-2.0.1-alpha"), before = new Date(Date.now() - 2 * 60 * 60_000);
+  await mkdir(old);
+  await utimes(old, before, before);
+  // Another library that shares the folder is downloading this one.
+  await mkdir(join(f.clientRoot, ".download-2.0.2-alpha"));
   await mkdir(join(f.clientRoot, ".something-else"));
   f.api.downloadClient(wanted);
   assert.equal((await f.settled()).phase, "failed");
-  assert.deepEqual(await readdir(f.clientRoot), [".something-else"]);
+  assert.deepEqual(await readdir(f.clientRoot), [".download-2.0.2-alpha", ".something-else"]);
 });
 
 test("a controller manages its default and the exports named after it, and nothing else", async t => {
@@ -255,6 +260,16 @@ test("a client installed by another program is noticed once it is complete", {sk
 test("a client that is still being copied is looked at again when it is complete", {skip: !supported}, async t => {
   const f = await site(t), source = join(f.dir, "Factorio_" + game), target = join(f.clientRoot, game);
   await cp(join(source, "bin"), join(target, "bin"), {recursive: true});
+  // It grows while the library looks, so nothing is read yet.
+  const looking = f.api.select(selection, spec, {packId: 1});
+  for (let i = 0; i < 20; i++) {
+    await writeFile(join(target, "part-" + i), "");
+    await wait(5);
+  }
+  assert.equal((await looking).phase, "acquiring");
+  assert.deepEqual(f.api.dashboard().clients, []);
+  for (let i = 0; i < 20; i++) await rm(join(target, "part-" + i));
+  // Stopped halfway, it is refused, and read again once more files arrive.
   assert.equal((await f.api.select(selection, spec, {packId: 1})).phase, "acquiring");
   assert.equal(f.api.dashboard().clients[0].verification, "rejected");
   await cp(join(source), target, {recursive: true, filter: path => !path.startsWith(join(source, "bin"))});

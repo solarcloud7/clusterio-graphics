@@ -1,6 +1,7 @@
 import {createHash} from "node:crypto";
 import {lstat, readFile, readdir, realpath} from "node:fs/promises";
 import {join, resolve} from "node:path";
+import {setTimeout as wait} from "node:timers/promises";
 import {check, digest, identity, maxTexture, readRecord, stamp, writeRecord} from "../storage/store.js";
 import {exact} from "./paths.js";
 import {once} from "../concurrency.js";
@@ -46,7 +47,7 @@ function summary(id, game, source) {
     verification: "checking", verifiedAt: null, reason: null, selections: []};
 }
 
-export function clients(store, {clientRoot, immutableClients = false}, scan, publish, load) {
+export function clients(store, {clientRoot, immutableClients = false, settleMs = 2_000}, scan, publish, load) {
   const records = new Map(), locations = new Map(), pending = new Map(), seen = new Map();
   const registry = join(store.root, "clients.json");
   const file = game => join(store.root, "installations", game + ".json");
@@ -132,6 +133,9 @@ export function clients(store, {clientRoot, immutableClients = false}, scan, pub
       if (!entry.isDirectory() || name.startsWith(".") || records.get(identity(["client", name]))?.verification === "verified") continue;
       const mark = await program(join(root, name));
       if (!mark || seen.get(name) === mark) continue;
+      // Leave a folder that is still growing for the next look.
+      await wait(settleMs);
+      if (await program(join(root, name)) !== mark) continue;
       seen.set(name, mark);
       // Keep a refused one listed, so its reason stays visible.
       await examine(root, name);

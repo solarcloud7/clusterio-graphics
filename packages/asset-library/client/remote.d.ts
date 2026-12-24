@@ -104,6 +104,8 @@ export interface Selection {
   fingerprint?: string;
   lastConfirmedAt?: string;
   requirementsKey?: string;
+  /** Another build replaced the Factorio client this was prepared with. Select it again to prepare it anew. */
+  outdated?: boolean;
   /** The service supports `capped` icon requests. */
   iconLimits?: boolean;
 }

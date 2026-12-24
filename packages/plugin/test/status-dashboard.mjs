@@ -264,6 +264,9 @@ test("artwork is chosen, downloaded, exported and viewed from one table", {timeo
     await button("View artwork for Default").click();
     await page.waitForFunction(() => document.querySelectorAll(".al-tile").length === 40);
     assert.equal(viewed.at(-1), undefined, "The default uses the published pack");
+    // Nothing is published while a changed default is exported again. Its saved artwork is opened instead.
+    await show(done({...both, exports: [made({state: "working"}), old]}), "Exporting…");
+    await t.waitFor(() => assert.deepEqual(viewed.at(-1), {packId: 12, version: "2.1.25"}));
     await show(done({...both, exports: [made(), {...old, state: "failed", exportedAt: null, reason: "Factorio rejected a mod."}]}), "Factorio rejected a mod.");
   });
 

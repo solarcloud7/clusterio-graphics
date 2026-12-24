@@ -310,12 +310,16 @@ test("the plugin's own leftover lock never blocks it, and a stranger's always do
 
 test("a pack is prepared again when another build replaced its client", async t => {
   const {dir} = await installation(t);
-  let replaced = false, runs = 0;
+  let replaced = false, fail = false, runs = 0;
   const manager = await selections({root: dir}, {
     installation: async () => ({id: "game", builtins: ["base"]}), archive: async () => undefined, repairs: () => [],
     registry: {confirm() {}, async look() {}, replaced: () => replaced},
   }, {
-    resolve: async () => ({revision: String(++runs).repeat(64), definitionIdentity: {}}),
+    async resolve() {
+      const revision = String(++runs).repeat(64);
+      if (fail) throw new Error("Factorio stopped.");
+      return {revision, definitionIdentity: {}};
+    },
     open: async () => ({roots: new Map([["core", {source: {}}]])}),
   }, {coverage: async () => ({ready: false, gaps: [], coverage: {state: "untested"}, applications: []})});
   const spec = {game: "2.1.25", mods: [{name: "base", version: "2.1.25"}]}, select = () => manager.select("default", spec, {packId: 1});
@@ -323,8 +327,14 @@ test("a pack is prepared again when another build replaced its client", async t 
   assert.equal((await select()).generation, first.generation);
   assert.equal(runs, 1);
   replaced = true;
-  const second = await select();
-  assert.notEqual(second.generation, first.generation);
-  assert.deepEqual([runs, second.revision], [2, "2".repeat(64)]);
-  assert.equal((await manager.retry("default", second.generation)).revision, "3".repeat(64));
+  assert.equal(manager.pointer("default").outdated, true);
+  assert.equal((await manager.retry("default", first.generation)).revision, first.revision, "A retry never changes a revision");
+  fail = true;
+  const broken = await select();
+  assert.notEqual(broken.generation, first.generation);
+  assert.deepEqual([broken.phase, broken.revision], ["failed", undefined]);
+  // A failure is not mistaken for finished work.
+  replaced = fail = false;
+  assert.equal((await select()).revision, "3".repeat(64));
+  assert.equal(manager.pointer("default").outdated, undefined);
 });

@@ -204,10 +204,11 @@ export default async function setupController({controller, plugin, logger}, {
     // The service already names another selection. An outage from here on cannot retain this one.
     if (known) verify(before, job);
     else revoke();
-    let result = known ? await client.retry(name, before.generation)
+    const keep = known && !before.outdated;
+    let result = keep ? await client.retry(name, before.generation)
       : await client.select(name, {game, settings, mods}, {packId, expected: before.generation ?? null});
     if (!live()) return;
-    verify(result, job, known ? before : undefined);
+    verify(result, job, keep ? before : undefined);
     if (result.revision && result.missing?.length) {
       // A later repair can fail while other layers are already usable.
       if (job.held) job.partial = result;

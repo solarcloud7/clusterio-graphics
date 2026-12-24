@@ -11,7 +11,7 @@ async function commandOf(pid) {
   const [file, args] = process.platform === "win32"
     ? [join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
       ["-NoProfile", "-NonInteractive", "-Command", "(Get-CimInstance Win32_Process -Filter 'ProcessId=" + pid + "').CommandLine"]]
-    : ["ps", ["-o", "command=", "-p", String(pid)]];
+    : ["ps", ["-ww", "-o", "command=", "-p", String(pid)]];
   const {stdout} = await promisify(execFile)(file, args, {windowsHide: true, timeout: 10_000}).catch(() => ({stdout: ""}));
   return stdout.trim();
 }
