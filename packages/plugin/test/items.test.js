@@ -340,6 +340,7 @@ test("a pack that isn't the default is exported and viewed on its own", async t 
   assert.deepEqual([f.provider.catalog(2), f.provider.principal(), f.service.list()], [undefined, 1, ["clusterio.default", "clusterio.default:" + version + ":2"]]);
   // Exporting the same thing again, or viewing the default as a pair, never starts Factorio.
   assert.deepEqual(await f.control.send(new ExportRequest(pair)), {});
+  await t.waitFor(async () => assert.equal(await state(2), "ready"), {timeout: 5000});
   assert.deepEqual(names(await f.list({pair: {packId: 1, version}})), names(mine));
   assert.equal(runs, 2);
   f.packs.get(2).settings.startup.set("option", {value: 6});
