@@ -47,7 +47,10 @@ const unreadReason = error => passing(error) ? "The Factorio files couldn't be r
   : "The Factorio files can't be read. The library's log says why.";
 
 // How long a client whose files can't be read is left alone at most. Reading one again takes gigabytes.
-const longestWaitMs = 30 * 60_000;
+const minute = 60_000;
+const longestWaitMs = error => (passing(error) ? 5 : 30) * minute;
+// Files that differ aren't read again until they look different. Once a day is for a rare error that looked like a difference.
+const refusedMs = 24 * 60 * minute;
 
 const unknown = {edition: "unknown", build: "unknown"};
 function summary(id, game, source) {
@@ -103,7 +106,18 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
     await save();
   }
 
-  const save = () => writeRecord(registry, list().filter(row => row.id !== row.manifest));
+  let unsaved = false, savedAt = 0;
+  async function save() {
+    unsaved = true;
+    savedAt = Date.now();
+    await writeRecord(registry, list().filter(row => row.id !== row.manifest));
+    unsaved = false;
+  }
+  // The list is only needed after a restart, so a failure stops nothing. The next look tries again and logs nothing new.
+  async function saveList() {
+    const again = unsaved;
+    await save().catch(error => { if (!again) log("The file clients.json couldn't be saved. " + describe(error)); });
+  }
 
   async function examine(root, name, {fresh = false, mark} = {}) {
     const directory = join(root, name);
@@ -180,9 +194,9 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
   async function remember(name, error, before) {
     const mark = await markOf(name), last = failures.get(name);
     if (!differs(error)) {
-      const waitMs = last?.waitMs && last.mark === mark ? Math.min(2 * last.waitMs, longestWaitMs) : recheckMs;
+      const waitMs = last?.waitMs && last.mark === mark ? Math.min(2 * last.waitMs, longestWaitMs(error)) : recheckMs;
       failures.set(name, {mark, waitMs, until: Date.now() + waitMs, error});
-    } else if (mark && mark === before) failures.set(name, {mark, until: Infinity});
+    } else if (mark && mark === before) failures.set(name, {mark, until: Date.now() + refusedMs});
     else failures.delete(name);
   }
   function hopeless(name, mark) {
@@ -202,14 +216,14 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
         if (await markOf(name) !== mark) return;
         // Keep a refused one listed, so its reason stays visible.
         await examine(resolve(clientRoot), name, {mark});
-        // The list is only needed after a restart.
-        await save().catch(error => log("The file clients.json couldn't be saved. " + describe(error)));
+        await saveList();
       } finally { looked.set(name, Date.now()); }
     });
   }
 
   // When this version isn't here, look for clients that another program installed or repaired since the last look.
   async function look(version) {
+    if (unsaved && Date.now() - savedAt >= recheckMs) await saveList();
     if (!clientRoot || list().some(row => row.version === version && row.verification === "verified")) return;
     for (const entry of await readdir(resolve(clientRoot), {withFileTypes: true}).catch(() => [])) {
       const {name} = entry;
@@ -220,6 +234,7 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
 
   // The files of a marked client can be right again.
   async function recover(id) {
+    if (unsaved && Date.now() - savedAt >= recheckMs) await saveList();
     if (!clientRoot || find(id)) return find(id);
     for (const row of list().filter(row => row.manifest === id && row.location)) {
       await reread(basename(row.location));

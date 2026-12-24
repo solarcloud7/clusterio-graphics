@@ -37,7 +37,7 @@ flowchart TD
 |---|---|
 | Required name absent | Other assets remain available. Check the exact prototype, pack and declaration. Optional gaps do not block readiness. |
 | Pinned mod missing or damaged | Supply the matching ZIP. A controller can resupply a matching archive from its mod store. A repaired request can recover without changing the revision. |
-| Mounted installation changed or missing | Restore the registered files. The library checks them again by itself. After a read error that can take up to 30 minutes, or a restart. An intentionally different build needs its own registration. |
+| Mounted installation changed or missing | Restore the registered files. The library checks them again by itself. After a disk that couldn't be read, that can take up to 30 minutes, or a restart. An intentionally different build needs its own registration. |
 | Definition dump missing | A lookup that needs definitions can run the resolver again. Reads of a known original path or prepared digest can bypass the dump. |
 | Prepared image damaged | Repeat the asset request to regenerate it from verified inputs. A direct read of the damaged digest can fail. |
 | Controller unavailable | Direct clients can use retained service selections. The service cannot observe a newer controller default until reconciliation. |

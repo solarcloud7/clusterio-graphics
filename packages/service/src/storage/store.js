@@ -93,9 +93,10 @@ const isStagedFolder = async path => /^import-[a-zA-Z0-9]{6}$/.test(basename(pat
 // Remove what an interrupted import left. Only the owner of the storage may do this, because another one could be importing.
 export async function clearStaging({root}, log) {
   const directory = join(root, "staging");
-  for (const name of await readdir(directory)) {
+  for (const entry of await readdir(directory, {withFileTypes: true})) {
+    const {name} = entry;
     // Anything else belongs to somebody who used this folder for something of their own.
-    if (!isStagedFile(name) && !await isStagedFolder(join(directory, name))) continue;
+    if (!(entry.isFile() && isStagedFile(name)) && !await isStagedFolder(join(directory, name))) continue;
     await rm(join(directory, name), {recursive: true, force: true, maxRetries: 3})
       .catch(error => log("The rest of an interrupted import couldn't be removed. " + describe(error)));
   }

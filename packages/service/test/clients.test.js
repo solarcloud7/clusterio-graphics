@@ -307,7 +307,7 @@ test("a damaged list of clients is made again from the client folder, and the st
 
 test("a client with a file that can't be read is read ever more rarely, and recovers by itself", async t => {
   t.mock.timers.enable({apis: ["Date"], now: Date.now()});
-  for (const [code, verification] of [["EIO", "rejected"], ["EMFILE", "checking"]]) {
+  for (const [code, verification, longest, reads] of [["EIO", "rejected", 30, 11], ["EMFILE", "checking", 5, 30]]) {
     const f = await mounted(t), lines = [], restore = unreadable(t, f.file, code);
     const api = await openService({...f.options, settleMs: 5, log: line => lines.push(line)});
     t.after(() => api.close());
@@ -318,13 +318,24 @@ test("a client with a file that can't be read is read ever more rarely, and reco
       assert.equal((await api.select(selection, spec, {packId: 1})).phase, "acquiring");
     }
     assert.equal(api.dashboard().clients[0].verification, verification);
-    // The waits of two hours are 10 seconds, then twice as long each time, and half an hour at most.
-    assert(files() - start <= 11 * total, code + " led to " + (files() - start) + " files read");
+    // The waits of two hours are 10 seconds, then twice as long each time, up to the longest one.
+    assert(files() - start <= reads * total, code + " led to " + (files() - start) + " files read");
     assert.equal(lines.length, 1, "Logged once: " + lines);
     restore();
-    t.mock.timers.tick(31 * minute);
+    t.mock.timers.tick(longest * minute + synchronize);
     assert.equal((await api.select(selection, spec, {packId: 1})).phase, "resolved");
     assert.equal(api.dashboard().clients[0].verification, "verified");
+    // After it worked again, the next trouble starts with the short wait.
+    for (const [round, attempts, pause] of [["long", 20, longest * minute], ["short", 1, synchronize]]) {
+      const again = unreadable(t, f.file, code), pack = another(attempts);
+      for (let i = 0; i < attempts; i++) {
+        t.mock.timers.tick(synchronize);
+        assert.equal((await api.select(round, pack)).phase, "failed");
+      }
+      again();
+      t.mock.timers.tick(pause);
+      assert.equal((await api.select(round, pack)).phase, "resolved", code + " after a " + round + " trouble");
+    }
     await api.close();
   }
 });
@@ -369,6 +380,20 @@ test("a client that stays wrong is read once, and only looked at now and then", 
   t.mock.timers.tick(10_000);
   assert.equal(await read(), 0);
   assert(files() > refused);
+});
+
+test("a client that was refused by mistake is read again after a day", async t => {
+  t.mock.timers.enable({apis: ["Date"], now: Date.now()});
+  const f = await mounted(t), restore = unreadable(t, f.file, "ENOENT");
+  const api = await openService({...f.options, settleMs: 5, log() {}}), phase = async () => (await api.select(selection, spec, {packId: 1})).phase;
+  t.after(() => api.close());
+  t.mock.timers.tick(minute);
+  assert.equal(await phase(), "acquiring");
+  restore();
+  t.mock.timers.tick(minute);
+  assert.equal(await phase(), "acquiring", "Files that differ aren't read all the time");
+  t.mock.timers.tick(24 * 60 * minute);
+  assert.equal(await phase(), "resolved");
 });
 
 test("an error that isn't about the contents never refuses an intact client", async t => {
@@ -425,7 +450,15 @@ test("a full disk doesn't stop a client from recovering, nor make it read again 
   assert.equal(files() - before, total, "The client was read once");
   assert.match(lines.join(), /clients\.json.*ENOSPC/);
   assert(!lines.join().includes(f.options.directory));
+  assert.equal(lines.filter(line => line.includes("clients.json")).length, 1, "Logged once: " + lines);
+  // What a restart needs is saved as soon as there is space again.
+  const saved = async () => JSON.parse(await readFile(join(f.options.directory, "clients.json"), "utf8")).value[0].verifiedAt;
+  const {verifiedAt} = api.dashboard().clients[0];
+  assert.notEqual(await saved(), verifiedAt);
   restore();
+  t.mock.timers.tick(synchronize);
+  assert.equal(await read(), 0);
+  assert.equal(await saved(), verifiedAt);
 });
 
 test("a client that recovered is not reported as missing, and a later failure keeps its own reason", async t => {
