@@ -22,7 +22,7 @@ export async function artworkFixture(t, {run = assert.fail, register, modPacks =
   const [a, b] = VirtualConnector.makePair(new Address(Address.control, 2), new Address(Address.controller, 0));
   const control = new Link(a), link = new Link(b);
   control.validateSent = link.validateSent = true;
-  const fields = {"graphics.service_url": http.url, ...extra};
+  const fields = {"asset_library.service_url": http.url, ...extra};
   const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "shutdown"]
     .map(key => [key, new AsyncHook()]));
   const handlers = new Map();
@@ -84,6 +84,8 @@ export async function packFixture(t, {items, absent = [], hold = () => {}}) {
     const value = Object.assign(new ModPack(), {id, name: "Test pack " + id, factorioVersion: f.game});
     value.mods.set("base", {name: "base", version: f.game, enabled: true});
     value.mods.set("quality", {name: "quality", version: f.game, enabled: true});
+    // Clusterio lists it like this. The generated game doesn't have it.
+    value.mods.set("recycler", {name: "recycler", version: f.game, enabled: false});
     value.mods.set("paint", {...f.paint, enabled: true});
     return value;
   };

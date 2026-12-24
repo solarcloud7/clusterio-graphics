@@ -30,7 +30,7 @@ export function attachArtwork(controller, current, items) {
     return {offset, part, transfer: key};
   }
 
-  const replaced = () => ({state: "changed", error: "Asset Library connection changed. Refresh sources."});
+  const replaced = () => ({state: "changed", error: "The Asset Library connection changed."});
 
   controller.handle(ArtworkRequest, async (request, src) => {
     const client = current();
@@ -69,6 +69,7 @@ export function attachArtwork(controller, current, items) {
       if (error instanceof TypeError && error.cause) {
         return {error: "The controller could not reach the Asset Library. Check the service and its configured URL."};
       }
+      if (error.exportFailed) return {error: error.message};
       if (listing) return {error: "The library couldn't read this pack's items. Try again shortly."};
       return {error: error.message.slice(0, 300)};
     }

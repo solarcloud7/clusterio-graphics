@@ -104,6 +104,8 @@ export interface Selection {
   fingerprint?: string;
   lastConfirmedAt?: string;
   requirementsKey?: string;
+  /** Another build replaced the Factorio client this was prepared with. Select it again to prepare it anew. */
+  outdated?: boolean;
   /** The service supports `capped` icon requests. */
   iconLimits?: boolean;
 }
@@ -180,7 +182,25 @@ export interface ClientInstallation {
   verification: "checking" | "verified" | "missing" | "rejected" | "changed";
   verifiedAt: string | null;
   reason: string | null;
+  /** The folder on the service machine. Null for a copy kept in the library's own storage. */
+  location?: string | null;
   selections: readonly string[];
+}
+
+export interface ClientDownloads {
+  /** Why this service can't download a client, or null when it can. */
+  blocked: string | null;
+  /** The same as a code: switched off, no client for this platform, no write access, or `xz` missing. */
+  problem?: "off" | "platform" | "read_only" | "no_xz" | null;
+  /** Where clients are saved. A `container` folder or an `unnamed` volume is lost with the container. */
+  storage?: {
+    path: string; kind: "volume" | "folder" | "unnamed" | "container"; name: string | null; freeBytes: number | null;
+  } | null;
+  current: {
+    version: string; edition: "expansion" | "alpha";
+    phase: "downloading" | "checking" | "unpacking" | "verifying" | "ready" | "failed";
+    received: number; total: number | null; reason: string | null;
+  } | null;
 }
 
 export interface DashboardSelection {
@@ -215,13 +235,29 @@ export interface DashboardSnapshot {
   clients: readonly ClientInstallation[];
   missingClients: readonly {
     version: string; build: number | "unknown"; manifest: string | null; selections: readonly string[]; reason: string;
+    /** The smallest edition that includes the pack's built-in mods. */
+    edition?: "expansion" | "alpha";
   }[];
+  downloads?: ClientDownloads;
+  /** Every version and pack this controller selected or exported, with its current progress. */
+  exports?: {packId: number; version: string; state: string; reason: string | null; missingMods: {name: string; version: string}[]}[];
+  /** Every Factorio version and pack this controller has prepared, with its latest result. The key tells
+   *  whether the pack's mods or startup settings have changed since. */
+  prepared?: readonly {packId: number; version: string; requestKey: string; preparedAt: string; revision: string}[];
   selected: DashboardSelection | null;
 }
 
 export interface AssetService {
   /** Controller or administrator only. Returns saved observations without starting work. */
   dashboard(): Promise<DashboardSnapshot>;
+  /** Controller or administrator only. Starts one background download and returns at once. Follow it in
+   *  `dashboard().downloads`. The service uses the Factorio account for this download and never stores it. */
+  downloadClient(options: {version: string; edition: "expansion" | "alpha"; username: string; token: string}):
+    Promise<ClientDownloads>;
+  /** Controller or administrator only. Asks factorio.com whether the account may download this client.
+   *  Nothing is downloaded or stored. */
+  checkAccount(options: {version: string; edition: "expansion" | "alpha"; username: string; token: string}):
+    Promise<{ok: boolean; reason: string | null; refused: boolean}>;
   listSources(): Promise<readonly ArtworkSource[]>;
   listArtwork(id: string, options?: {search?: string; offset?: number; limit?: number}):
     Promise<{id: string; offset: number; total: number; files: readonly OriginalEntry[]}>;
@@ -230,6 +266,9 @@ export interface AssetService {
     work?: {reads: number; definitionRuns: number; decodes: number; transforms: number}}>;
   principal(): ServicePack;
   forPack(name: string): ServicePack;
+  /** Read one saved result, such as a `prepared` row of the dashboard, even after its selection changed. */
+  openRevision(revision: string, options?: {capped?: boolean}): Pick<ServiceSnapshot,
+    "revision" | "batch" | "getIcon" | "getSignalIcon" | "listIcons" | "getInventory" | "getLayers" | "getOriginal">;
   pointer(name: string): Promise<Selection>;
   list(): Promise<readonly string[]>;
   declare(name: string, requirements: AssetRequirements | null): Promise<{application: string; installed: boolean}>;

@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Diagrams](diagrams.md)
 
-The standalone service owns its storage and runs Factorio. The controller plugin follows the default pack and supplies missing archives. A direct client can keep reading a retained revision during a controller outage while the service and its sources remain accessible.
+The Clusterio plugin starts the service as a separate process on the controller. The same service can run on its own. It owns its storage and runs Factorio. The controller plugin follows the default pack and supplies missing archives. A direct client can keep reading a retained revision during a controller outage while the service and its sources remain accessible.
 
 ## Where the Clusterio plugin fits
 

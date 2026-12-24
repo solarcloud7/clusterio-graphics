@@ -179,3 +179,14 @@ test("catalog failures are visible and retryable without changing source", async
   assert.equal((await handle.getIcon(planet)).width, 128);
   assert.equal(await handle.getIcon({type: "item", name: "absent"}), undefined);
 });
+
+test("the plugin is found by its name, or by its earlier one", async t => {
+  const {open, provider} = await setup(t);
+  for (const [enabled, expected] of [[["asset_library"], "asset_library"], [["graphics"], "graphics"], [["graphics", "asset_library"], "asset_library"]]) {
+    const asked = [];
+    const connection = await open({checkEnabled: name => enabled.includes(name), waitFor: async name => { asked.push(name); return provider; }});
+    assert.ok((await connection.principal().snapshot()).identity);
+    assert.deepEqual(asked, [expected]);
+    await connection.close();
+  }
+});

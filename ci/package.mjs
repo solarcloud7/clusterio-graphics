@@ -72,13 +72,13 @@ try {
   const {main} = await json(join(web, "manifest.json"));
   const bundle = await import(pathToFileURL(join(web, main)));
   const {plugin} = await bundle.get("./");
-  assert.equal(plugin.name, "graphics");
+  assert.equal(plugin.name, "asset_library");
   assert.equal(plugin.title, "Clusterio Asset Library");
   assert.equal(plugin.hostEntrypoint, undefined);
   assert.equal(plugin.webEntrypoint, "./web");
   assert.ok(plugin.routes.includes("/asset-library"));
   assert.equal(plugin.controllerEntrypoint, "controller/index.js");
-  assert.equal((await bundle.get("./package.json")).version, versions.get("@solarcloud7/clusterio-graphics"));
+  assert.equal((await bundle.get("./package.json")).version, versions.get("@solarcloud7/clusterio-asset-library-plugin"));
 
   const tests = ["packages/asset-library/test/signals.test.js", "packages/asset-library/test/elevated.test.js",
     "packages/asset-library/test/rails.test.js", "packages/service/test/rail-profile.test.js",
@@ -87,7 +87,7 @@ try {
     "test/end-to-end/artwork.test.js", "packages/plugin/test/artwork.test.js", "packages/plugin/test/status.test.js",
     "packages/plugin/test/items.test.js",
     "packages/service/test/clients.test.js", "packages/asset-library/test/client.test.js", "test/contracts/chat-relay.test.js",
-    "packages/plugin/test/load.test.js", "packages/plugin/test/graphics.test.js"];
+    "packages/plugin/test/load.test.js", "packages/plugin/test/controller.test.js"];
   for (const path of [...tests, "contracts/asset-service.v1.json", "test/types/consumer.mts", "test/fixtures/chat-relay-v1.json",
     "test/fixtures/installation.mjs", "test/fixtures/lifecycle.mjs", "test/fixtures/rails.mjs", "test/fixtures/startup.mjs",
     "test/fixtures/open-chat-relay.mjs", "packages/plugin/test/artwork-fixture.mjs", "packages/plugin/test/status-fixtures.mjs"]) await copy(path);

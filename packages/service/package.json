@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "description": "Retain Factorio sources, resolve pack revisions and prepare artwork on demand.",
   "engines": {"node": ">=24"},
-  "exports": {".": "./src/index.js"},
+  "exports": {".": "./src/index.js", "./embedded": "./cli/embedded.js"},
   "files": ["src", "cli"],
   "scripts": {"start": "node cli/main.js serve"},
   "dependencies": {

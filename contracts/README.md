@@ -6,9 +6,11 @@ All paths below follow `/v1/`. Authenticate with a bearer token. JSON requests u
 
 | Method | Path | Result |
 |---|---|---|
-| GET | `dashboard` | Controller or administrator only. Recorded client inventory, missing versions, scoped selections, application counts and last resolution. See `DashboardSnapshot` in the public client types. |
+| GET | `dashboard` | Controller or administrator only. Recorded client inventory, missing versions, scoped selections, `exports` and `prepared` artwork for each version and pack, application counts and last resolution. See `DashboardSnapshot` in the public client types. |
+| POST | `clients` | Controller or administrator only. Download a full client with `{version, edition, username, token}`. Returns at once. Progress is in `dashboard`. |
 | GET | `selections` | Current assignment names |
 | GET | `selections/{name}` | Lightweight pointer, generation, phase, revision and definition identity when resolved |
+| POST | `account` | Test a Factorio account with factorio.com. The reply is `{ok, reason, refused}`. Only a denied username or token is `refused`. Nothing is stored |
 | GET | `selections/{name}/status` | Fresh coverage report with required and optional gaps |
 | POST | `selections/{name}` | Select `{spec, packId?, expected?}`. A supplied expected generation, or null for a new name, guards against stale updates |
 | POST | `selections/{name}/retry` | Retry `{generation}` after a repair or upload |

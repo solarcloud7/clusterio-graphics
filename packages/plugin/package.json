@@ -1,5 +1,5 @@
 {
-  "name": "@solarcloud7/clusterio-graphics",
+  "name": "@solarcloud7/clusterio-asset-library-plugin",
   "description": "Controller integration for the independent Factorio Asset Library service.",
   "version": "0.1.0",
   "private": true,
@@ -19,6 +19,7 @@
     "@clusterio/lib": "^2.1.2"
   },
   "devDependencies": {
+    "@ant-design/icons": "^5.6.1",
     "@clusterio/lib": "2.1.2",
     "@clusterio/web_ui": "2.1.2",
     "playwright": "1.66.1",
@@ -28,7 +29,8 @@
   },
   "dependencies": {
     "@sinclair/typebox": "^0.34.52",
-    "@solarcloud7/clusterio-asset-library": "workspace:*"
+    "@solarcloud7/clusterio-asset-library": "workspace:*",
+    "@solarcloud7/factorio-asset-service": "workspace:*"
   },
   "scripts": {
     "build": "vite build"

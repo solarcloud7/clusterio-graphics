@@ -30,9 +30,9 @@ function unavailable({job, pack}) {
 
 // Search the current publication by name and hand out its icons. One snapshot and one
 // list of names serve every request until the publication is replaced or withdrawn.
-export function itemReader(current, openSnapshot) {
-  const active = new Map();
-  let view, total = 0;
+export function itemReader(current, openSnapshot, limits = {active: new Map(), total: 0}) {
+  const {active} = limits;
+  let view;
   const isCurrent = opened => view === opened && current().publication === opened.publication;
 
   async function load(publication) {
@@ -108,17 +108,50 @@ export function itemReader(current, openSnapshot) {
 
   return {
     clear() { view = undefined; },
+    has: id => view?.id === id,
     async handle(request, src) {
       const own = active.get(src.id) ?? 0;
-      if (own >= perConnection || total >= inTotal) return {error: "The library is busy. Try again shortly."};
+      if (own >= perConnection || limits.total >= inTotal) return {error: "The library is busy. Try again shortly."};
       active.set(src.id, own + 1);
-      total++;
+      limits.total++;
       try { return await (request.action === "items" ? list(request) : pictures(request)); }
       finally {
-        total--;
+        limits.total--;
         if (active.get(src.id) > 1) active.set(src.id, active.get(src.id) - 1);
         else active.delete(src.id);
       }
+    },
+  };
+}
+
+// The default pack has one reader. Every other exported pair somebody opens gets its own, and the oldest is dropped.
+export function itemReaders(current, openSnapshot, openPair) {
+  const limits = {active: new Map(), total: 0}, main = itemReader(current, openSnapshot, limits), others = new Map();
+
+  async function reader(pair) {
+    const {publication, pack} = await openPair(pair), key = pair.version + "/" + pair.packId;
+    let entry = others.get(key);
+    if (entry?.shown.publication.fingerprint !== publication.fingerprint || entry.shown.publication.revision !== publication.revision) {
+      const shown = {publication, pack, job: {spec: {}}};
+      entry = {shown, items: itemReader(() => shown, value => value.open(), limits)};
+    }
+    others.delete(key);
+    others.set(key, entry);
+    if (others.size > 4) others.delete(others.keys().next().value);
+    return entry.items;
+  }
+
+  return {
+    clear: main.clear,
+    reset() {
+      main.clear();
+      others.clear();
+    },
+    async handle(request, src) {
+      const {action, pair, snapshot} = request;
+      if (action === "items" && pair) return (await reader(pair)).handle(request, src);
+      const opened = action === "pictures" && [...others.values()].find(({items}) => items.has(snapshot));
+      return (opened ? opened.items : main).handle(request, src);
     },
   };
 }

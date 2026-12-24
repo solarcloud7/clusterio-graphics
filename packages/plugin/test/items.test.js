@@ -3,7 +3,7 @@ import test from "node:test";
 import * as lib from "@clusterio/lib";
 import {limits} from "@solarcloud7/clusterio-asset-library/offline";
 import {words} from "../controller/items.js";
-import {ArtworkRequest, itemCategories, pictureBatch} from "../index.js";
+import {ArtworkRequest, ExportRequest, LibraryCommand, LibraryStatusRequest, itemCategories, pictureBatch} from "../index.js";
 import {artworkClient} from "../web/artwork.js";
 import {pictureLoader} from "../web/pictures.js";
 import {artworkFixture, icon, packFixture} from "./artwork-fixture.mjs";
@@ -179,12 +179,12 @@ test("a withdrawn publication, another connection and a shutdown drop the snapsh
   await f.choose(1);
   await f.available();
   const second = await f.list();
-  const url = f.fields["graphics.service_url"];
-  f.fields["graphics.service_url"] = null;
-  await f.hooks.controllerConfigFieldChanged.invoke("graphics.service_url");
+  const url = f.fields["asset_library.service_url"];
+  f.fields["asset_library.service_url"] = null;
+  await f.hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
   assert.equal((await f.list()).state, "unconfigured");
-  f.fields["graphics.service_url"] = url;
-  await f.hooks.controllerConfigFieldChanged.invoke("graphics.service_url");
+  f.fields["asset_library.service_url"] = url;
+  await f.hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
   await f.available();
   assert.equal((await f.pictures(second.snapshot, "iron-plate")).state, "changed");
   const third = await f.list();
@@ -267,7 +267,7 @@ test("a viewer without permission gets no names or pictures", async t => {
   await f.available();
   // Clusterio's control connection refuses a request like this before any handler sees it.
   f.link.validatePermission = (message, entry) => {
-    assert.equal(entry.Request.permission, "graphics.browse");
+    assert.equal(entry.Request.permission, "asset_library.browse");
     const error = new lib.PermissionError("Permission denied");
     f.link.connector.sendResponseError(lib.Link.errorToResponse(error, false), message.src);
     throw error;
@@ -312,4 +312,71 @@ test("the page asks for few pictures at once, skips cancelled ones and drops old
   want("b", 99);
   await settle();
   assert.equal(asked.length, 5, "A picture of the old pack was kept for the new one");
+});
+
+test("a pack that isn't the default is exported and viewed on its own", async t => {
+  let runs = 0;
+  const f = await fixture(t, {hold: () => { runs++; }}), version = f.pack.factorioVersion;
+  await f.available();
+  f.packs.get(2).settings.startup.set("option", {value: 5});
+  const published = f.provider.catalog(1), rows = async () => (await f.control.send(new LibraryStatusRequest({}))).exports;
+  const state = async packId => (await rows()).find(row => row.packId === packId)?.state;
+  assert.deepEqual([await state(1), await state(2), runs], ["ready", undefined, 1]);
+  // Browsing needs less permission than exporting, so it never starts one.
+  assert.deepEqual(await f.list({pair: {packId: 2, version}}), {error: "This hasn't been exported yet."});
+  assert.deepEqual([runs, f.service.list()], [1, ["clusterio.default"]]);
+  assert.deepEqual(await f.control.send(new ExportRequest({packId: 2, version})), {});
+  await t.waitFor(async () => assert.equal(await state(2), "ready"), {timeout: 5000});
+  assert.equal(runs, 2);
+  const pair = {packId: 2, version}, [mine, other] = [await f.list(), await f.list({pair})];
+  assert.deepEqual(names(other), names(mine));
+  assert.notEqual(other.pack.revision, mine.pack.revision);
+  assert.equal(other.pack.name, "Test pack 2 · Factorio " + version);
+  // Pictures come from the export they were listed in, and the default stays published.
+  for (const {snapshot} of [mine, other]) assert.ok((await f.pictures(snapshot, "iron-plate")).pictures[0].png);
+  assert.equal(f.provider.catalog(1), published);
+  assert.deepEqual([f.provider.catalog(2), f.provider.principal(), f.service.list()], [undefined, 1, ["clusterio.default", "clusterio.default:" + version + ":2"]]);
+  // Exporting the same thing again, or viewing the default as a pair, never starts Factorio.
+  assert.deepEqual(await f.control.send(new ExportRequest(pair)), {});
+  assert.deepEqual(names(await f.list({pair: {packId: 1, version}})), names(mine));
+  assert.equal(runs, 2);
+  f.packs.get(2).settings.startup.set("option", {value: 6});
+  assert.equal(await state(2), "changed");
+  assert.deepEqual(names(await f.list({pair})), names(other), "The finished export stays viewable");
+  f.packs.get(2).isDeleted = true;
+  assert.equal((await f.list({pair})).pack.revision, other.pack.revision, "So does the export of a deleted pack");
+});
+
+test("an export that can't start or finish says why", async t => {
+  const f = await fixture(t), send = data => f.control.send(new ExportRequest(data));
+  await f.available();
+  assert.deepEqual(await send({packId: 99, version: "2.1.25"}), {error: "This mod pack no longer exists."});
+  assert.deepEqual(await send({packId: 2, version: "2.0.76"}), {});
+  await t.waitFor(async () => {
+    const row = (await f.control.send(new LibraryStatusRequest({}))).exports.find(({version}) => version === "2.0.76");
+    assert.deepEqual([row?.state, row?.reason], ["failed", "Download Factorio 2.0.76 first."]);
+  }, {timeout: 5000});
+  const {mock} = t.mock.method(globalThis, "fetch");
+  for (let i = 0; i < 3; i++) assert.deepEqual(await f.list({pair: {packId: 2, version: "2.0.76"}}), {error: "Download Factorio 2.0.76 first."});
+  assert.ok(mock.calls.length && mock.calls.every(({arguments: [, options]}) => options.method === "GET" || !options.method), "Looking at a failed export started it again");
+  assert.ok(f.provider.catalog(1), "The default is unaffected");
+});
+
+test("the default stays published while it is prepared for a replaced client", async t => {
+  const f = await fixture(t), real = globalThis.fetch, posts = [];
+  await f.available();
+  const published = f.provider.catalog(1);
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const {pathname} = new URL(url);
+    if (options.method === "POST") posts.push(pathname);
+    const reply = await real(url, options);
+    if (options.method === "POST" || !pathname.endsWith("/selections/clusterio.default")) return reply;
+    return Response.json({...await reply.json(), outdated: true}, {headers: reply.headers.has("x-asset-work") ? {"x-asset-work": reply.headers.get("x-asset-work")} : {}});
+  });
+  await f.control.send(new LibraryCommand("rebuild", 1));
+  assert.equal(f.provider.catalog(1), published);
+  await t.waitFor(() => assert.equal(posts.length, 1));
+  assert.match(posts[0], /\/selections\/clusterio\.default$/, "It is selected again, not retried");
+  await f.available();
+  assert.equal(f.provider.catalog(1), published);
 });

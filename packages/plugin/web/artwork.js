@@ -12,9 +12,9 @@ export function artworkClient(control) {
 
   // One list at a time, however fast somebody types.
   let last = Promise.resolve();
-  function listItems({search, category, offset, limit, snapshot}) {
+  function listItems({search, category, offset, limit, snapshot, pair}) {
     const reply = last.then(() => send({action: "items", search, offset, limit,
-      ...(category && {category}), ...(snapshot && {snapshot})}));
+      ...(category && {category}), ...(snapshot && {snapshot}), ...(pair && {pair})}));
     last = reply.catch(() => {});
     return reply;
   }

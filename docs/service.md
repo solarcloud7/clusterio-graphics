@@ -2,6 +2,8 @@
 
 [Architecture](architecture/README.md) · [API](../contracts/README.md) · [Controller setup](clusterio.md)
 
+The Clusterio plugin [runs this library by itself](clusterio.md#setup). Use this guide to run it separately, for example without Clusterio or for several clusters.
+
 One private service manages verified sources, Factorio runs and the processing cache for all connected applications. An administrator can supply a single read-only client installation for each build. A standalone import and a controller selection use the same resolver. The workspace supplies a Node 24 application. No service, client installation or game data is bundled in the public npm package.
 
 ## First registration
@@ -10,11 +12,30 @@ Install the workspace with `pnpm install --frozen-lockfile`. Choose storage on a
 
 ### Shared installation
 
-Mount a parent folder with one **clean trusted full client** per subdirectory. Set `FACTORIO_ASSET_CLIENT_ROOT` to the parent on the service machine, for example `/clients` with the volume at `/clients/2125`. For an embedded service use `openService({directory, clientRoot})`. Give the worker read and execute access. Keep other writers out of the installation, including during verification. Registration is local. There is no upload through Clusterio or HTTP.
+Mount a parent folder with one **clean trusted full client** per subdirectory. Set `FACTORIO_ASSET_CLIENT_ROOT` to the parent on the service machine, for example `/clients` with the volume at `/clients/2125`. For an embedded service use `openService({directory, clientRoot})`. Give the worker read and execute access. Keep other writers out of the installation, including during verification. Registration is local. There is no upload through Clusterio or HTTP. The service can also [download a missing client](#download-a-missing-client).
 
 At startup the service reads each version from `data/base/info.json`, checks for base graphics, hashes the tree and stores a manifest. It reads originals and executes Factorio directly on the mount. Only mods need a separate file view. Build and edition remain unknown until confirmed by a run or a matching saved revision. Preserve the mount while any revision needs it. Add a new build in its own directory and restart the service to discover it. Replacing files in an existing directory invalidates that registration.
 
 By default every new Factorio launch rechecks the entire tree by content. A saved result avoids the launch and that second scan. Only for a guaranteed immutable snapshot with no other writers, set `FACTORIO_ASSET_IMMUTABLE_CLIENTS=true` to recheck the tree, file identities and timestamps before launch instead. Startup still hashes every file. A read-only mount alone does not prevent another process from writing the backing volume.
+
+### Download a missing client
+
+Set `FACTORIO_ASSET_CLIENT_DOWNLOADS=true` and give the service write access to its client folder. Games and other programs should keep mounting that folder read-only. When the selected pack needs a client that isn't installed, an administrator can start the download from the Asset Library page in Clusterio. The folder of every installed client is shown on the same page.
+
+```mermaid
+flowchart LR
+    A[Administrator presses<br/>Download] --> C[Controller adds its<br/>Factorio account]
+    C --> S[Asset Library downloads<br/>from factorio.com]
+    S --> H{Matches the published<br/>checksum?}
+    H -->|No| X[Delete it and<br/>show the reason]
+    H -->|Yes| U[Unpack into a new<br/>version folder]
+    U --> V[Verify every file]
+    V --> P[The waiting pack<br/>continues]
+```
+
+The account comes from the controller settings `controller.factorio_username` and `controller.factorio_token`. It must own the edition being downloaded. A pack that enables built-in mods needs Space Age. The controller sends the account to the service for that download only. The service never stores it, logs it or returns it. Use HTTPS or a private network between them.
+
+An interrupted download continues from where it stopped. A folder that already exists is never changed. A finished version appears under its final name only after it is complete on disk. A full client that another program puts in the folder is noticed while a pack waits for it. Downloads work on Linux x64 and Windows x64. On Linux the service also needs `xz`, which slim Node images leave out. The page says so when it is missing.
 
 ### Stored copy
 

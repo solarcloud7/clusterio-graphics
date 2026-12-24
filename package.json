@@ -1,5 +1,5 @@
 {
-  "name": "clusterio-graphics",
+  "name": "clusterio-asset-library",
   "description": "Clusterio Asset Library shares Factorio icons and original textures across applications.",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "test:standalone": "node --import ./test/fixtures/standalone.mjs --test test/*.test.js test/contracts/*.test.js test/end-to-end/*.test.js packages/service/test/*.test.js packages/asset-library/test/*.test.js",
     "test:controller": "node --test packages/plugin/test/*.test.js",
     "test:types": "tsc --noEmit --strict --target es2024 --module nodenext test/types/consumer.mts",
-    "test:package": "pnpm --filter @solarcloud7/clusterio-graphics build && node ci/package.mjs",
+    "test:package": "pnpm --filter @solarcloud7/clusterio-asset-library-plugin build && node ci/package.mjs",
     "test:relay": "pnpm run test:package --relay",
     "test:principal": "node packages/plugin/test/real-principal.mjs",
     "test:artwork": "node --import ./test/fixtures/standalone.mjs test/end-to-end/real-artwork.mjs",

@@ -184,8 +184,19 @@ export function connectService(options) {
 
   return Object.freeze({
     forPack, principal: () => forPack("default"), pointer,
+    // A revision never changes, so it stays readable after its selection moved on.
+    // It has no selection, so there is nothing to compare for freshness or a rail profile.
+    openRevision(revision, options) {
+      const {batch, getIcon, getSignalIcon, listIcons, getInventory, getLayers, getOriginal} =
+        pinned(io, {revision, generation: revision, iconLimits: true}, undefined, onError, options);
+      return Object.freeze({revision, batch, getIcon, getSignalIcon, listIcons, getInventory, getLayers, getOriginal});
+    },
     list: () => io.request("selections"),
     dashboard: () => io.request("dashboard"),
+    downloadClient: ({version, edition, username, token}) =>
+      io.request("clients", "POST", {version, edition, username, token}),
+    checkAccount: ({version, edition, username, token}) =>
+      io.request("account", "POST", {version, edition, username, token}),
     listSources: () => io.request("sources"),
     async listArtwork(id, {search = "", offset = 0, limit = 100} = {}) {
       if (!sha(id)) throw new Error("Invalid source identity");

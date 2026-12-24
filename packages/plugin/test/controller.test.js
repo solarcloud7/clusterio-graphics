@@ -16,7 +16,7 @@ import {settings as expectedSettings, startupKey} from "../../../test/fixtures/s
 import {listen, openService} from "../../service/src/index.js";
 import setupController from "../controller/index.js";
 import {describePack} from "../controller/pack.js";
-import {ArtworkRequest, GraphicsCommand, LibraryStatusRequest, plugin} from "../index.js";
+import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
 
 registerPluginMessages([plugin]);
 const game = "2.1.25";
@@ -58,16 +58,28 @@ test("effective inputs are independent of pack IDs, runtime options, disabled mo
   assert.throws(() => describePack(p, {modStore: {getMod: () => mod}}), /checksum/);
 });
 
-test("a partial target requires a matching exact pin and leaves Clusterio's pack unchanged", () => {
+test("the chosen Factorio version decides, whatever version is written on the pack", () => {
   const pack = makePack(1);
-  pack.factorioVersion = "2.1";
-  pack.mods.get("base").version = "2.1.0";
+  pack.factorioVersion = "2.0";
+  for (const name of ["base", "quality", "space-age"]) pack.mods.set(name, {name, version: "2.0.0", enabled: true});
+  const before = JSON.stringify([...pack.mods]);
   assert.throws(() => describePack(pack), /exact/);
-  assert.throws(() => describePack(pack, {gameVersion: "2.0.10"}), /exact/);
-  const {game: pinned, mods} = describePack(pack, {gameVersion: game});
-  assert.equal(pinned, game);
-  assert.equal(mods[0].version, game);
-  assert.equal(pack.mods.get("base").version, "2.1.0");
+  assert.throws(() => describePack(pack, {gameVersion: "2.1"}), /exact/);
+  const names = gameVersion => {
+    const {game: used, mods} = describePack(pack, {gameVersion});
+    assert.ok(used === gameVersion && mods.every(({version}) => version === gameVersion));
+    return mods.map(({name}) => name);
+  };
+  // The recycler is part of Quality in 2.0 and a mod of its own from 2.1.
+  assert.deepEqual(names("2.0.76"), ["base", "quality", "space-age"]);
+  assert.deepEqual(names(game), ["base", "quality", "recycler", "space-age"]);
+  assert.equal(JSON.stringify([...pack.mods]), before, "Clusterio's pack changed");
+  // Somebody who turned it off keeps it off, and a version without it leaves it out.
+  pack.mods.set("recycler", {name: "recycler", version: game, enabled: false});
+  assert.deepEqual(names(game), ["base", "quality", "space-age"]);
+  pack.factorioVersion = "2.1";
+  pack.mods.get("recycler").enabled = true;
+  assert.deepEqual(names("2.0.76"), ["base", "quality", "space-age"]);
 });
 
 test("legacy provider verifies actual game, archive and startup identities before accepting a publication", async t => {
@@ -100,12 +112,13 @@ async function environment(t, run = simulateFactorio) {
   const credentials = {readToken: "reader", controllerToken: "controller"};
   let http = await listen(service, credentials);
   const port = Number(new URL(http.url).port);
-  const fields = {"controller.default_mod_pack_id": 1, "graphics.service_url": http.url};
+  const fields = {"controller.default_mod_pack_id": 1, "asset_library.service_url": http.url};
   const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "modsUpdated", "shutdown"]
     .map(key => [key, new AsyncHook()]));
   const packs = new Map([[1, makePack(1)], [2, makePack(2)]]);
   for (const pack of packs.values()) {
     pack.mods.set("quality", {name: "quality", version: game, enabled: true});
+    pack.mods.set("recycler", {name: "recycler", version: game, enabled: false});
     pack.mods.set("paint", {...f.paint, enabled: true});
   }
   const warnings = [];
@@ -114,9 +127,9 @@ async function environment(t, run = simulateFactorio) {
     config: {get: key => fields[key]}, hooks, modPacks: packs, instances: new Map(),
     modStore: new ModStore(f.dir, new Map([["paint_1.0.0.zip", f.paint]])),
     handle(type, fn) {
-      if (type === GraphicsCommand) command = fn;
+      if (type === LibraryCommand) command = fn;
       else if (type === LibraryStatusRequest) libraryStatus = fn;
-      else assert.equal(type, ArtworkRequest);
+      else assert([AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest].includes(type));
     },
     sendTo() { assert.fail("Must not contact a Clusterio host"); },
   };

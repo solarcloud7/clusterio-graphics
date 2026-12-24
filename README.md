@@ -11,7 +11,11 @@ Start with the [architecture overview](docs/architecture/README.md#what-runs-whe
 | [plugin](packages/plugin) | Clusterio controller integration, configuration and management commands |
 | [capture](packages/capture) | Private, independent Factorio reference captures |
 
-## Run the service
+## Use it with Clusterio
+
+Install the plugin on the controller and follow the steps on its [Asset Library page](docs/clusterio.md#setup). The plugin runs the library by itself, without another container.
+
+## Run the service separately
 
 Use Node 24 and the workspace's pinned pnpm. Run `pnpm install --frozen-lockfile`. Keep data and secrets outside the checkout. [Register a trusted full client and import a pack](docs/service.md) before starting `pnpm service serve`. Alternatively, [configure the Clusterio controller](docs/clusterio.md) to supply its selection and missing mod archives.
 

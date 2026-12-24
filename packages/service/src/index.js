@@ -1,5 +1,6 @@
 export {listen} from "./api/http.js";
 import {claim} from "./storage/lease.js";
+import {downloads} from "./acquisition/download.js";
 import {sources} from "./acquisition/sources.js";
 import {railMeasurements} from "./definitions/rail-ids.js";
 import {railProfile} from "./assets/rail-profile.js";
@@ -10,9 +11,9 @@ import {selections} from "./packs/selections.js";
 import {inventory, parseSpec} from "./packs/spec.js";
 
 export async function openService(options) {
-  const {store, release} = await claim(options.directory);
+  const {store, release} = await claim(options.directory, options.program);
   try {
-    const api = await initialize(store, options);
+    const {api, stop} = await initialize(store, options);
     let closing;
     const active = new Set();
     function guard(fn) {
@@ -29,7 +30,7 @@ export async function openService(options) {
     }
     const functions = Object.entries(api).map(([name, fn]) => [name, guard(fn)]);
     return Object.freeze({...Object.fromEntries(functions),
-      close() { return closing ??= Promise.allSettled([...active]).then(release); }});
+      close() { return closing ??= Promise.allSettled([...active, stop()]).then(release); }});
   } catch (error) {
     await release();
     throw error;
@@ -43,8 +44,11 @@ async function initialize(store, options) {
   const measure = railMeasurements(store, resolver, options);
   const images = processor(store, options);
   const library = assets(store, images);
-  const assignments = await selections(store, original, resolver, library);
-  return Object.freeze({
+  const clients = await downloads(options, original.registry);
+  const assignments = await selections(store, original, resolver, library, clients);
+  const api = Object.freeze({
+    downloadClient: clients.start,
+    checkAccount: clients.checkAccount,
     importInstallation: original.importInstallation,
     importMod: original.importMod,
     listSources: original.listSources,
@@ -73,4 +77,5 @@ async function initialize(store, options) {
         processing: images.stats});
     },
   });
+  return {api, stop: clients.close};
 }

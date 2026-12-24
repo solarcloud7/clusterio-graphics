@@ -4,7 +4,7 @@ import {once} from "../concurrency.js";
 import {check, identity, readRecord, writeRecord} from "../storage/store.js";
 import {validateQuery} from "../assets/selection.js";
 import {inventory, parseSpec} from "./spec.js";
-import {dashboard, resolution} from "./dashboard.js";
+import {dashboard, requestKey, resolution} from "./dashboard.js";
 
 export function label(value) {
   check(typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(value),
@@ -30,9 +30,9 @@ function requirements(value) {
 
 // Serialize just the durable pointer updates. Resolution and reading are
 // independent. A slow completion may publish its revision, never a newer pointer.
-export async function selections(store, sources, definitions, assets) {
+export async function selections(store, sources, definitions, assets, downloads) {
   const file = join(store.root, "assignments.json");
-  let state = await readRecord(file) ?? {selections: {}, applications: {}};
+  let state = {selections: {}, applications: {}, prepared: {}, ...await readRecord(file)};
   let tail = Promise.resolve();
   const jobs = new Map(), confirmations = new Map();
   const get = name => Object.hasOwn(state.selections, name) && state.selections[name];
@@ -53,10 +53,21 @@ export async function selections(store, sources, definitions, assets) {
     return task;
   }
 
+  // Artwork belongs to one Factorio version with one mod pack. Remember the latest result of each pair.
+  function remember(selection, {packId, spec}, revision) {
+    if (packId === undefined || !revision) return undefined;
+    const row = {selection, packId, version: spec.game, requestKey: requestKey(spec), revision};
+    return update("prepared", identity([selection, packId, spec.game]), old => old?.requestKey === row.requestKey && old.revision === revision
+      ? old : {...row, preparedAt: new Date().toISOString()});
+  }
+
   function applicationsFor(name) {
     return Object.fromEntries(Object.entries(state.applications)
       .filter(([, app]) => !app.selections || app.selections.includes(name)));
   }
+
+  // Its client was replaced by another build. Selecting it again prepares it with that one.
+  const outdated = ({spec, installation}) => !spec.installation && !!installation && sources.registry.replaced(installation, spec.game);
 
   function pointer(name) {
     const selected = get(label(name));
@@ -64,7 +75,7 @@ export async function selections(store, sources, definitions, assets) {
     const {generation, packId, revision, phase, missing, error, fingerprint, definitionIdentity} = selected;
     const lastConfirmedAt = confirmations.get(name) ?? selected.selectedAt;
     return structuredClone({name, generation, packId, revision, phase, missing, error, fingerprint, definitionIdentity,
-      iconLimits: true, lastConfirmedAt, requirementsKey: identity(applicationsFor(name))});
+      iconLimits: true, lastConfirmedAt, requirementsKey: identity(applicationsFor(name)), ...(outdated(selected) && {outdated: true})});
   }
 
   async function status(name) {
@@ -111,6 +122,7 @@ export async function selections(store, sources, definitions, assets) {
       let retained;
       const attempt = {};
       try {
+        await sources.registry.look(spec.game);
         retained = await inventory(sources, spec);
         if (retained.missing.length) {
           await publish({phase: "acquiring", missing: retained.missing, error: undefined});
@@ -122,6 +134,7 @@ export async function selections(store, sources, definitions, assets) {
             sources.registry.confirm(retained.game.id, result.definitionIdentity);
             await publish({phase: "available", revision: result.revision, resolution: resolution(attempt),
               definitionIdentity: {...result.definitionIdentity, mods: spec.mods}});
+            await remember(name, selected, result.revision);
           }
         }
       } catch (error) {
@@ -142,13 +155,14 @@ export async function selections(store, sources, definitions, assets) {
       if (expected !== undefined && (current?.generation ?? null) !== expected) {
         throw Object.assign(new Error("Selection changed"), {status: 409});
       }
-      if (current?.fingerprint === fingerprint) return current;
+      if (current?.fingerprint === fingerprint && !outdated(current)) return current;
       return {generation: randomUUID(), packId, fingerprint, spec, phase: "resolving",
         previousRevision: current?.revision ?? current?.previousRevision,
         selectedAt: new Date().toISOString()};
     });
     if (get(name) === selected) confirmations.set(name, new Date().toISOString());
     if (selected.revision) {
+      await remember(name, selected, selected.revision);
       await update("selections", name, current => current === selected ?
         {...current, resolution: resolution({outcome: "reused"})} : current);
       return confirmed(name, selected.generation);
@@ -187,7 +201,7 @@ export async function selections(store, sources, definitions, assets) {
   }
 
   function snapshot(scope) {
-    return dashboard(state, sources.registry, applicationsFor, scope);
+    return dashboard(state, sources.registry, applicationsFor, scope, downloads.status());
   }
   for (const selected of Object.values(state.selections)) {
     if (selected.installation && selected.definitionIdentity) sources.registry.confirm(selected.installation, selected.definitionIdentity);
