@@ -40,14 +40,17 @@ export function follow(io, pollMs) {
     let failures = 0;
     while (!signal.aborted) {
       const started = performance.now();
+      let heard = false;
       const end = await io.stream("events", silenceMs, signal, line => {
         if (!line.startsWith("data:")) return;
+        heard = true;
         const change = parse(line.slice("data:".length));
         if (change) tell(change);
       });
       if (signal.aborted) return;
-      // The next connection starts with everything. Without one, reading is the only way to notice an outage.
-      if (end !== "closed") tell(everything);
+      // The next connection starts with everything. Without one, reading is the only way to notice an outage. A proxy
+      // can also close every connection before the first message, and then nothing would ever be heard.
+      if (end !== "closed" || !heard) tell(everything);
       const lasted = performance.now() - started;
       if (lasted >= pollMs) failures = 0;
       // Nobody can announce that a service is back, so try again. Wait longer after each failure, but a service that

@@ -1,20 +1,25 @@
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
 import {once} from "node:events";
+import {mkdtemp, rm, writeFile} from "node:fs/promises";
 import {createServer} from "node:http";
+import {createServer as createSecureServer} from "node:https";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import test from "node:test";
 import {setTimeout as wait} from "node:timers/promises";
 import {promisify} from "node:util";
 import {AssetLibrary, serviceParts} from "@solarcloud7/clusterio-asset-library";
+import {certificate} from "../../../test/fixtures/certificate.mjs";
 
 // Longer than any test. Only an event can bring a change then.
 const never = 3_600_000;
 const everything = {parts: [...serviceParts]};
 
 // A service that announces what a test tells it. It counts how often each status is read.
-async function announcer(t, port = 0) {
+async function announcer(t, port = 0, secure) {
   const states = {a: "ready", b: "ready"}, reads = {a: 0, b: 0}, streams = new Set();
-  const service = {states, reads, streams, opened: 0, alive: true, gate: undefined,
+  const service = {states, reads, streams, opened: 0, alive: true, gate: undefined, mute: false, refuse: false,
     send(text) { for (const response of streams) response.write(text); },
     tell(change) { service.send("data: " + JSON.stringify(change) + "\n\n"); },
     // Change a selection and say so, as the real service does.
@@ -24,12 +29,14 @@ async function announcer(t, port = 0) {
     },
     cut() { for (const response of streams) response.destroy(); },
     async stop() { server.close(); server.closeAllConnections(); if (server.listening) await once(server, "close"); }};
-  const server = createServer(async (request, response) => {
+  async function answer(request, response) {
     if (request.url === "/v1/events") {
       service.opened++;
+      if (service.refuse) return request.socket.destroy();
       streams.add(response);
       response.once("close", () => streams.delete(response));
       response.writeHead(200, {"content-type": "text/event-stream", connection: "close"});
+      if (service.mute) return response.end();
       return response.write("data: " + JSON.stringify(everything) + "\n\n");
     }
     const name = request.url.split("/").at(-2), state = states[name];
@@ -37,7 +44,8 @@ async function announcer(t, port = 0) {
     await service.gate;
     response.writeHead(typeof state === "number" ? state : 200, {"content-type": "application/json"});
     response.end(JSON.stringify(typeof state === "number" ? {error: "Synthetic"} : {name, phase: state}));
-  });
+  }
+  const server = secure ? createSecureServer(secure, answer) : createServer(answer);
   server.listen(port, "127.0.0.1");
   await once(server, "listening");
   service.port = server.address().port;
@@ -109,6 +117,39 @@ test("after a lost connection the client connects again, reads once and has miss
     assert.deepEqual([service.opened, service.reads.a], [i + 2, i + 3]);
   }
   assert.deepEqual(errors, []);
+});
+
+test("a connection that always closes before its first message hides no change", async t => {
+  const service = await announcer(t), seen = [];
+  service.mute = true;
+  // The default wait. After each failure it gets longer, so the service isn't flooded.
+  const {client} = connect(t, service, {pollMs: undefined});
+  client.forPack("a").onChange(({phase}) => { seen.push(phase); });
+  await t.waitFor(() => assert(service.reads.a > 1));
+  service.states.a = "failed";
+  await t.waitFor(() => assert.deepEqual(seen, ["failed"]), {timeout: 10_000});
+  await wait(1000);
+  assert(service.opened < 8, service.opened + " connections");
+});
+
+test("a short cut long after an outage is over within a moment", {timeout: 30_000}, async t => {
+  const service = await announcer(t), {client} = connect(t, service, {pollMs: 2000});
+  client.onChange(() => {});
+  await t.waitFor(() => assert.equal(service.streams.size, 1));
+  service.refuse = true;
+  service.cut();
+  // The next wait would be the longest one by now.
+  await t.waitFor(() => assert(service.opened > 5), {timeout: 10_000});
+  service.refuse = false;
+  await t.waitFor(() => assert.equal(service.streams.size, 1), {timeout: 5000});
+  await wait(2100);
+  // The first cut of a long connection never has to wait, so only the second one shows it.
+  for (let i = 0; i < 2; i++) {
+    const {opened} = service, start = performance.now();
+    service.cut();
+    await t.waitFor(() => assert(service.opened > opened && service.streams.size === 1), {timeout: 5000, interval: 10});
+    assert(performance.now() - start < 1200, "It took " + (performance.now() - start) + " ms");
+  }
 });
 
 test("a change during a read causes another one", async t => {
@@ -210,21 +251,28 @@ test("a listener that throws or changes its message disturbs nobody", async t =>
 });
 
 test("a program that only listens can end", {timeout: 30_000}, async t => {
-  const service = await announcer(t);
-  // It listens to the service, to one that refuses and to one that doesn't exist.
+  const service = await announcer(t), secure = certificate(), protectedService = await announcer(t, 0, secure);
+  const directory = await mkdtemp(join(tmpdir(), "events-")), trusted = join(directory, "certificate.pem");
+  t.after(() => rm(directory, {recursive: true, force: true}));
+  await writeFile(trusted, secure.cert);
+  // It listens to the service by address and by name, to an encrypted one, to one that refuses and to one that doesn't
+  // exist. Node connects differently to a name.
   const program = `
     import {createServer} from "node:http";
     import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
     const refusing = createServer((request, response) => response.writeHead(404).end()).listen(0, "127.0.0.1", () => {
       refusing.unref();
-      for (const port of [${service.port}, refusing.address().port, 1]) {
-        const client = AssetLibrary.connectService({url: "http://127.0.0.1:" + port, token: "test", onError() {}});
-        client.onChange(({parts}) => console.log(port === ${service.port} ? "heard " + parts : "asks"));
+      for (const [name, url] of Object.entries({plain: "http://127.0.0.1:${service.port}", named: "http://localhost:${service.port}",
+        encrypted: "https://localhost:${protectedService.port}",
+        refusing: "http://127.0.0.1:" + refusing.address().port, absent: "http://127.0.0.1:1"})) {
+        const client = AssetLibrary.connectService({url, token: "test", onError() {}});
+        client.onChange(({parts}) => console.log(name + " " + parts));
         client.forPack("a").onChange(() => {});
       }
       setTimeout(() => {}, 1000);
     });`;
-  const {stdout} = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", program], {cwd: import.meta.dirname, timeout: 15_000});
-  assert.match(stdout, /heard dashboard,selections,sources/);
-  assert.match(stdout, /asks/);
+  const {stdout} = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", program],
+    {cwd: import.meta.dirname, timeout: 15_000, env: {...process.env, NODE_EXTRA_CA_CERTS: trusted}});
+  for (const name of ["plain", "named", "encrypted", "refusing", "absent"]) assert(stdout.includes(name + " dashboard,selections,sources"), name);
+  assert.deepEqual([service.opened, protectedService.opened], [2, 1], "All of them were really heard");
 });

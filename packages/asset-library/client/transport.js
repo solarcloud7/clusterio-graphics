@@ -125,7 +125,7 @@ export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 10
         headers: {authorization: "Bearer " + token, accept: "text/event-stream"}});
       call.on("socket", socket => {
         socket.unref();
-        // An encrypted connection forgets this while it connects.
+        // For a host name, Node can try several addresses, and each attempt forgets this.
         socket.once("connect", () => socket.unref());
       });
       call.on("timeout", () => {

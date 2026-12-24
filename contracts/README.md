@@ -76,7 +76,7 @@ data: {"parts":["dashboard","selections"],"selections":["clusterio.default"]}
 - **Every credential can listen.** `dashboard` and `sources` are only announced to controller and administrator credentials, which can read them. An unknown part belongs to a newer service, so ignore it.
 - **A line with `:` comes every two seconds.** Without any line for five seconds, the service is gone or frozen. Connect again.
 - **Each credential can have 16 open connections.** Another one is refused with 503. The service closes the connection of a listener that doesn't read, and all of them when it stops.
-- **Received bytes of a download** are announced about once a second, and every other change at once. A file that was deleted, damaged or repaired outside the library is noticed within about 30 seconds, if somebody has asked for the status of its selection. Two values are never announced: the counters in `stats` and `lastConfirmedAt` of a selection.
+- **Received bytes of a download** are announced about once a second, and other changes at once, with three exceptions. A file that was deleted, damaged or repaired outside the library, a picture that fails to render, and a damaged mod file that a new upload repaired are noticed within about 30 seconds, if somebody has asked for the status of the selection. Two values are never announced: the counters in `stats` and `lastConfirmedAt` of a selection.
 - **A service up to version 0.9.0** answers 404. Ask it regularly instead.
 
 ## Requests and images
