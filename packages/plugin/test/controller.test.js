@@ -6,7 +6,7 @@ import {chmod, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {syncBuiltinESMExports} from "node:module";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {AsyncHook, ModPack, ModStore, registerPluginMessages} from "@clusterio/lib";
+import {AsyncHook, ModPack, ModStore} from "@clusterio/lib";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {validateIndex} from "@solarcloud7/clusterio-asset-library/provider";
 import {buildTestPublication} from "../../../test/fixtures/open-chat-relay.mjs";
@@ -16,9 +16,9 @@ import {settings as expectedSettings, startupKey} from "../../../test/fixtures/s
 import {listen, openService} from "../../service/src/index.js";
 import setupController from "../controller/index.js";
 import {describePack} from "../controller/pack.js";
+import {recorder} from "./artwork-fixture.mjs";
 import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
 
-registerPluginMessages([plugin]);
 const game = "2.1.25";
 const base = {name: "base", version: game, enabled: true};
 const mod = {name: "addition", version: "1.2.3", enabled: true, sha1: "1".repeat(40)};
@@ -105,7 +105,7 @@ test("legacy provider verifies actual game, archive and startup identities befor
   }
 });
 
-async function environment(t, run = simulateFactorio) {
+async function environment(t, run = simulateFactorio, {retryMs} = {}) {
   const f = await scenario(t);
   const service = await openService({...f.options, run});
   await service.importInstallation(f.registration);
@@ -121,7 +121,7 @@ async function environment(t, run = simulateFactorio) {
     pack.mods.set("recycler", {name: "recycler", version: game, enabled: false});
     pack.mods.set("paint", {...f.paint, enabled: true});
   }
-  const warnings = [];
+  const {log, warnings, logger} = recorder();
   let command, libraryStatus;
   const controller = {
     config: {get: key => fields[key]}, hooks, modPacks: packs, instances: new Map(),
@@ -133,8 +133,8 @@ async function environment(t, run = simulateFactorio) {
     },
     sendTo() { assert.fail("Must not contact a Clusterio host"); },
   };
-  const provider = await setupController({controller, plugin, logger: {warn: msg => warnings.push(msg)}},
-    {token: "controller"});
+  const provider = await setupController({controller, plugin, logger},
+    {token: "controller", retryMs});
   const connection = await AssetLibrary.connect({controller, plugins: {
     checkEnabled: () => true, waitFor: async () => provider,
   }});
@@ -154,7 +154,7 @@ async function environment(t, run = simulateFactorio) {
     await stop();
     await service.close();
   });
-  return {...f, provider, service, http, hooks, connection, command, wait, choose, fields, controller, packs, warnings,
+  return {...f, provider, service, http, hooks, connection, command, wait, choose, fields, controller, packs, log, warnings,
     libraryStatus, stop, start};
 }
 
@@ -383,6 +383,78 @@ test("an archive changed in the controller store fails its pin and can be suppli
   await f.wait(2);
   const layer = await f.connection.principal().getIcon(item);
   assert.equal((await layer.toRGBA())[0], 90);
+});
+
+test("the controller tries again by itself after a failed synchronization and after a refusal", async t => {
+  const f = await environment(t, undefined, {retryMs: 5});
+  await f.wait(1);
+  // Nobody asks for a rebuild here.
+  await f.stop();
+  await f.wait(1, "waiting");
+  await f.start();
+  await f.wait(1);
+  const {mock} = t.mock.method(globalThis, "fetch", respond(401));
+  await t.waitFor(() => assert.equal(f.provider.catalog(1), undefined), {timeout: 5000});
+  mock.restore();
+  await t.waitFor(() => assert.ok(f.provider.catalog(1)), {timeout: 5000});
+});
+
+test("the controller tries again by itself after a consumer's read was refused", async t => {
+  const f = await environment(t, undefined, {retryMs: 50});
+  await f.wait(1);
+  const snapshot = await f.connection.principal().snapshot();
+  // The refusal ends a synchronization that would otherwise have planned the next one.
+  const {fetch} = globalThis, asked = Promise.withResolvers(), never = Promise.withResolvers();
+  const {mock} = t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.endsWith("/batch")) return respond(403)();
+    if (url.endsWith("/retry")) { asked.resolve(); await never.promise; }
+    return fetch(url, options);
+  });
+  await asked.promise;
+  await assert.rejects(snapshot.getIcon(item), {status: 403});
+  mock.restore();
+  assert.equal(f.provider.catalog(1), undefined);
+  await t.waitFor(() => assert.ok(f.provider.catalog(1)), {timeout: 5000});
+  never.resolve();
+});
+
+test("changing the Factorio version withdraws the artwork and prepares that version", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const before = await f.connection.principal().snapshot();
+  f.fields["asset_library.game_version"] = "2.1.26";
+  await f.hooks.controllerConfigFieldChanged.invoke("asset_library.game_version");
+  assert.throws(before.assertCurrent, /Stale/);
+  await f.wait(1, "acquiring");
+  assert.deepEqual(f.service.pointer("clusterio.default").missing, [{kind: "installation", game: "2.1.26"}]);
+  f.fields["asset_library.game_version"] = game;
+  await f.hooks.controllerConfigFieldChanged.invoke("asset_library.game_version");
+  await f.wait(1);
+  assert.ok(f.provider.catalog(1));
+});
+
+test("a failing listener doesn't stop the others, and an unsubscribed one hears nothing more", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const other = async () => {
+    await f.choose(f.provider.principal() === 1 ? 2 : 1);
+    await f.wait(f.provider.principal());
+  };
+  for (const event of ["onCatalogChanged", "onCatalogPublished"]) {
+    const heard = [], gone = t.mock.fn(), before = f.warnings.length;
+    const stop = [() => { throw new Error("Thrown"); }, async () => { throw new Error("Rejected"); }, value => heard.push(value)]
+      .map(listener => f.provider[event](listener));
+    f.provider[event](gone)();
+    await other();
+    assert.ok(heard.length, event);
+    await t.waitFor(() => assert.ok(["Thrown", "Rejected"].every(name =>
+      f.warnings.slice(before).some(text => /listener failed/.test(text) && text.includes(name)))));
+    assert.equal(gone.mock.callCount(), 0, event);
+    for (const unsubscribe of stop) unsubscribe();
+    const count = heard.length;
+    await other();
+    assert.equal(heard.length, count, event);
+  }
 });
 
 // Synchronize once with a substitute for the controller's network requests.

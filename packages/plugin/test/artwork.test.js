@@ -5,6 +5,7 @@ import {join} from "node:path";
 import test from "node:test";
 import {PNG} from "pngjs";
 import {archive, mod} from "../../../test/fixtures/installation.mjs";
+import {attachArtwork} from "../controller/artwork.js";
 import {ArtworkRequest} from "../index.js";
 import {artworkClient} from "../web/artwork.js";
 import {artworkFixture} from "./artwork-fixture.mjs";
@@ -55,6 +56,46 @@ test("the dashboard distinguishes a service outage from missing artwork and reco
   fields["asset_library.service_url"] = http.url;
   await hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
   assert.deepEqual(await client.listSources(), []);
+});
+
+// Only the transfers matter here, so the service is a stand-in with one picture that needs two messages.
+function transfers() {
+  let handle, reads = 0, gate;
+  const bytes = randomBytes(500 * 1024), file = {path: "a.png", size: bytes.length};
+  const client = {async getSourceOriginal() { reads++; await gate; return {bytes}; }};
+  const clear = attachArtwork({handle: (type, handler) => { handle = handler; }}, () => client);
+  const open = (id, size = file.size) => handle({action: "open", id: "x", file: {...file, size}}, {id});
+  const next = (id, {transfer, part}) => handle({action: "next", transfer, offset: Buffer.from(part, "base64").length}, {id});
+  return {bytes, open, next, clear, reads: () => reads, hold(promise) { gate = promise; }};
+}
+
+test("a file transfer belongs to the user who opened it", async t => {
+  const f = transfers();
+  t.after(f.clear);
+  const first = await f.open(1);
+  assert.ok(first.transfer);
+  assert.match((await f.next(2, first)).error, /expired/);
+  const rest = await f.next(1, first);
+  assert.deepEqual(Buffer.concat([first, rest].map(({part}) => Buffer.from(part, "base64"))), f.bytes);
+  assert.equal(rest.transfer, undefined);
+  assert.match((await f.next(1, first)).error, /expired/, "A finished transfer can't be read again");
+});
+
+test("the number and size of file transfers are limited, and a finished one makes room", async t => {
+  const f = transfers(), opened = Promise.withResolvers();
+  t.after(f.clear);
+  f.hold(opened.promise);
+  // All of them arrive before the first one is read.
+  const asked = Array.from({length: 200}, (_, i) => f.open(i));
+  opened.resolve();
+  const replies = await Promise.all(asked), started = replies.filter(({transfer}) => transfer);
+  assert.deepEqual([started.length, f.reads()], [128, 128]);
+  assert.ok(replies.every(({transfer, error}) => transfer || /busy/.test(error)));
+  assert.match((await f.open(1)).error, /busy/);
+  await f.next(replies.indexOf(started[0]), started[0]);
+  assert.ok((await f.open(1)).transfer);
+  f.clear();
+  assert.match((await f.open(1, 128 * 1024 ** 2 + 1)).error, /busy/);
 });
 
 test("a changed or truncated control response cannot pass browser verification", async () => {

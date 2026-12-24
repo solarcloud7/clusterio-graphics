@@ -1,20 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {exporter} from "../controller/exports.js";
+import {recorder} from "./artwork-fixture.mjs";
 
 const version = "2.1.25", pair = {packId: 2, version};
 const mods = [{name: "base", version}, {name: "space-age", version}];
 
 function setup({clients = [], prepared = [], select = async () => ({revision: "b"}), pointer = async () => ({}), retry} = {}) {
-  const selected = [];
+  const selected = [], {log, logger} = recorder();
   const client = {
     dashboard: async () => ({clients, prepared}), pointer, retry,
     select: async (...args) => { selected.push(args); return select(); },
   };
   let handler, live = client;
-  const api = exporter({controller: {handle: (type, f) => { handler = f; }}, logger: {warn() {}},
+  const api = exporter({controller: {handle: (type, f) => { handler = f; }}, logger,
     connection: () => ({client: live, name: "main"}), describe: () => ({game: version, mods, packId: 2}), supply: async () => false, inputKey: () => "now"});
-  return {api, selected, start: () => handler(pair), restart() { live = {...client}; }};
+  return {api, selected, log, start: () => handler(pair), restart() { live = {...client}; }};
 }
 const shown = f => f.api.open(pair).then(({revision}) => revision, ({message, exportFailed}) => [message, exportFailed]);
 
@@ -35,6 +36,13 @@ test("the latest finished artwork opens while the pair is exported again", async
   const h = setup({select: () => never.promise});
   await h.start();
   assert.deepEqual(await shown(h), ["This export is still running.", true]);
+});
+
+test("a failed export reaches the log with its reason", async t => {
+  const f = setup({select: async () => { throw new Error("No room left."); }});
+  await f.start();
+  await t.waitFor(async () => assert.deepEqual(await shown(f), ["No room left.", true]));
+  assert.ok(f.log.some(([level, text]) => level === "warn" && /export failed.*No room left/.test(text)), JSON.stringify(f.log));
 });
 
 test("game files without Space Age are explained before Factorio starts", async t => {

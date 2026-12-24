@@ -4,11 +4,12 @@ import {ArtworkRequest} from "../index.js";
 // Bound each control message. Retain a verified response only while it is
 // crossing the link. Subsequent chunks never cause another service read.
 const chunk = 384 * 1024;
-const maxBytes = 128 * 1024 ** 2;
+const maxBytes = 128 * 1024 ** 2, maxTransfers = 128;
 
 export function attachArtwork(controller, current, items) {
   const transfers = new Map();
-  let pending = 0;
+  // Pictures that are still being read count as well, or many requests at once would pass both limits.
+  let pending = 0, reading = 0;
 
   function discard(key) {
     const state = transfers.get(key);
@@ -50,13 +51,17 @@ export function attachArtwork(controller, current, items) {
       else {
         let occupied = pending;
         for (const state of transfers.values()) occupied += state.bytes.length;
-        if (occupied + file.size > maxBytes || transfers.size >= 128) {
+        if (occupied + file.size > maxBytes || transfers.size + reading >= maxTransfers) {
           return {error: "Artwork transfers are busy. Try again shortly."};
         }
         pending += file.size;
+        reading++;
         let original;
         try { original = await client.getSourceOriginal(id, file); }
-        finally { pending -= file.size; }
+        finally {
+          pending -= file.size;
+          reading--;
+        }
         if (client !== current()) return replaced();
         result = send(randomUUID(), {owner: src.id, offset: 0, bytes: original.bytes});
         if (original.work) result.work = original.work;

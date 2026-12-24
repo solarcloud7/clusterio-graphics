@@ -1,29 +1,29 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import {EventEmitter, once} from "node:events";
-import {mkdtemp, readdir, realpath, rm, symlink, writeFile} from "node:fs/promises";
+import {mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile} from "node:fs/promises";
 import {createServer} from "node:http";
 import {syncBuiltinESMExports} from "node:module";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
-import {Address, AsyncHook, Link, ModPack, VirtualConnector, registerPluginMessages} from "@clusterio/lib";
+import {Address, AsyncHook, Link, ModPack, VirtualConnector} from "@clusterio/lib";
 import {openService} from "@solarcloud7/factorio-asset-service";
 import setupController from "../controller/index.js";
+import {recorder} from "./artwork-fixture.mjs";
 import {folders, localLibrary} from "../controller/library.js";
 import {AccountCheckRequest, GameFolderRequest, plugin} from "../index.js";
 import {libraryStatusClient} from "../web/status.js";
 
-registerPluginMessages([plugin]);
-
-async function controllerWith(t, {fields: extra, service} = {}) {
+async function controllerWith(t, {fields: extra, service, prepare} = {}) {
   const directory = await mkdtemp(join(tmpdir(), "library-test-"));
+  await prepare?.(directory);
   const [a, b] = VirtualConnector.makePair(new Address(Address.control, 2), new Address(Address.controller, 0));
   const control = new Link(a), link = new Link(b);
   control.validateSent = link.validateSent = true;
   const fields = {"controller.database_directory": directory, "asset_library.run_library": true, ...extra};
   const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "shutdown"].map(key => [key, new AsyncHook()]));
-  const warnings = [], packs = new Map();
+  const {log, warnings, logger} = recorder(), packs = new Map();
   const controller = {hooks, config: {get: key => fields[key]}, modPacks: packs,
     factorioVersions: {get: async () => [{version: "2.1.26", stable: false}, {version: "2.1.25", stable: true}]},
     handle: (type, handler) => link.handle(type, handler)};
@@ -32,7 +32,7 @@ async function controllerWith(t, {fields: extra, service} = {}) {
     await stop();
     await rm(directory, {recursive: true, force: true, maxRetries: 8});
   });
-  await setupController({controller, plugin, logger: {warn: text => warnings.push(text)}}, {service});
+  await setupController({controller, plugin, logger}, {service});
   const status = libraryStatusClient(control);
   const ready = () => t.waitFor(async () => {
     const reply = await status.getStatus();
@@ -43,7 +43,7 @@ async function controllerWith(t, {fields: extra, service} = {}) {
     fields[field] = value;
     await hooks.controllerConfigFieldChanged.invoke(field);
   };
-  return {control, directory, fields, packs, warnings, status, ready, stop, set};
+  return {control, directory, fields, packs, log, warnings, status, ready, stop, set};
 }
 
 test("the plugin runs the library beside the controller without an address or token", async t => {
@@ -73,6 +73,18 @@ test("a library that stops is started again", async t => {
   await writeFile(lock, JSON.stringify({host: "elsewhere", pid: 1, id: "x"}));
   const directory = join(f.directory, "asset-library", "library");
   await assert.rejects(openService({directory, program: "embedded.js"}), /already in use/);
+});
+
+test("a failed start reaches the log and the page with its reason", async t => {
+  const f = await controllerWith(t, {async prepare(directory) {
+    const library = join(directory, "asset-library", "library");
+    await mkdir(library, {recursive: true});
+    await writeFile(join(library, "writer.lock"), JSON.stringify({host: "elsewhere", pid: 1, id: "x"}));
+  }});
+  await t.waitFor(() => assert.match(f.warnings[0] ?? "", /already in use/), {interval: 50, timeout: 15_000});
+  const {ok, code, reason} = await f.status.getStatus();
+  assert.deepEqual([ok, code], [false, "not_configured"]);
+  assert.match(reason, /couldn't start.*already in use/);
 });
 
 test("a linked folder for Factorio versions works", async t => {
