@@ -180,7 +180,19 @@ export interface ClientInstallation {
   verification: "checking" | "verified" | "missing" | "rejected" | "changed";
   verifiedAt: string | null;
   reason: string | null;
+  /** The folder on the service machine. Null for a copy kept in the library's own storage. */
+  location?: string | null;
   selections: readonly string[];
+}
+
+export interface ClientDownloads {
+  /** Why this service can't download a client, or null when it can. */
+  blocked: string | null;
+  current: {
+    version: string; edition: "expansion" | "alpha";
+    phase: "downloading" | "checking" | "unpacking" | "verifying" | "ready" | "failed";
+    received: number; total: number | null; reason: string | null;
+  } | null;
 }
 
 export interface DashboardSelection {
@@ -215,13 +227,20 @@ export interface DashboardSnapshot {
   clients: readonly ClientInstallation[];
   missingClients: readonly {
     version: string; build: number | "unknown"; manifest: string | null; selections: readonly string[]; reason: string;
+    /** The smallest edition that includes the pack's built-in mods. */
+    edition?: "expansion" | "alpha";
   }[];
+  downloads?: ClientDownloads;
   selected: DashboardSelection | null;
 }
 
 export interface AssetService {
   /** Controller or administrator only. Returns saved observations without starting work. */
   dashboard(): Promise<DashboardSnapshot>;
+  /** Controller or administrator only. Starts one background download and returns at once. Follow it in
+   *  `dashboard().downloads`. The service uses the Factorio account for this download and never stores it. */
+  downloadClient(options: {version: string; edition: "expansion" | "alpha"; username: string; token: string}):
+    Promise<ClientDownloads>;
   listSources(): Promise<readonly ArtworkSource[]>;
   listArtwork(id: string, options?: {search?: string; offset?: number; limit?: number}):
     Promise<{id: string; offset: number; total: number; files: readonly OriginalEntry[]}>;

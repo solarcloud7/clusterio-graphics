@@ -90,7 +90,14 @@ const client = object({
   id: text, manifest: maybe(digest), version: text, build, edition: choice("full", "steam", "headless", "unknown"),
   platform: text, arch: text, bundled: Type.Array(component),
   verification: choice("checking", "verified", "missing", "rejected", "changed"),
-  verifiedAt: maybe(text), reason: maybe(text), selections: Type.Array(text),
+  verifiedAt: maybe(text), reason: maybe(text), selections: Type.Array(text), location: Type.Optional(maybe(text)),
+});
+const edition = choice("expansion", "alpha");
+const downloads = object({
+  blocked: maybe(text), account: Type.Boolean(),
+  current: maybe(object({version: text, edition,
+    phase: choice("downloading", "checking", "unpacking", "verifying", "ready", "failed"),
+    received: count, total: maybe(count), reason: maybe(text)})),
 });
 const selected = object({
   selection: text, packId: Type.Integer(), name: text, declaredTarget: text, runtimeVersion: maybe(text),
@@ -115,9 +122,23 @@ export class LibraryStatusRequest {
       code: choice("not_configured", "unreachable", "incompatible", "unavailable"), reason: text}),
     object({schema: Type.Literal(1), ok: Type.Literal(true), observedAt: text, clients: Type.Array(client),
       missingClients: Type.Array(object({version: text, build, manifest: maybe(digest),
-        selections: Type.Array(text), reason: text})), selected: maybe(selected)}),
+        selections: Type.Array(text), reason: text, edition: Type.Optional(edition)})),
+      downloads: Type.Optional(downloads), selected: maybe(selected)}),
   ]));
   static fromJSON(data) { return new LibraryStatusRequest(data); }
+  constructor(data) { Object.assign(this, data); }
+}
+
+// Names only the version. The controller supplies the Factorio account and never sends it to a browser.
+export class ClientDownloadRequest {
+  static type = "request";
+  static plugin = name;
+  static src = "control";
+  static dst = "controller";
+  static permission = "graphics.manage";
+  static jsonSchema = object({version: Type.String({pattern: "^\\d+\\.\\d+\\.\\d+$", maxLength: 32})});
+  static Response = response(object({error: Type.Optional(text)}));
+  static fromJSON(data) { return new ClientDownloadRequest(data); }
   constructor(data) { Object.assign(this, data); }
 }
 
@@ -129,7 +150,7 @@ export const plugin = {
   controllerConfigFields,
   permissions: [{
     name: "graphics.manage", title: "Manage Clusterio Asset Library",
-    description: "Check coverage and request synchronization.", grantByDefault: false,
+    description: "Check coverage, request synchronization and download a missing Factorio client.", grantByDefault: false,
   }, {
     name: LibraryStatusRequest.permission, title: "View Asset Library status",
     description: "See registered clients, selected pack and declared application coverage.", grantByDefault: false,
@@ -137,5 +158,5 @@ export const plugin = {
     name: ArtworkRequest.permission, title: "Browse original artwork",
     description: "View the selected pack's icons and retained PNGs from every imported installation and mod.", grantByDefault: false,
   }],
-  messages: [GraphicsCommand, ArtworkRequest, LibraryStatusRequest],
+  messages: [GraphicsCommand, ArtworkRequest, LibraryStatusRequest, ClientDownloadRequest],
 };

@@ -1,4 +1,4 @@
-import {plural} from "./format.js";
+import {megabytes, plural} from "./format.js";
 
 // Turn one status reply into what the page may claim. Only a confirmed fact
 // passes. Anything unknown, unchecked or contradictory stays untested.
@@ -29,9 +29,9 @@ function packLabel({state, coverage, missingMods}) {
     case "checking": return ["pending", "Checking"];
     case "waiting_for_client": return ["untested", "Waiting for a Factorio client"];
     case "waiting_for_mods": return ["untested", "Waiting for " + plural(missingMods.length, "mod")];
-    case "resolving": return ["pending", "Working out the pack"];
-    case "resolved": return coverage.state === "checking" ? ["pending", "Worked out · checking app artwork"]
-      : ["untested", "Worked out · app artwork not checked"];
+    case "resolving": return ["pending", "Preparing the pack"];
+    case "resolved": return coverage.state === "checking" ? ["pending", "Prepared · checking app artwork"]
+      : ["untested", "Prepared · no app has checked its artwork yet"];
     case "ready": return complete(coverage) ? ["passed", "Ready"] : ["untested", "Reported ready, but app artwork isn't confirmed"];
     case "incomplete": return ["failed", "Incomplete · " + plural(coverage.requiredGaps, "required image") + " missing"];
     case "failed": return ["failed", "Failed"];
@@ -57,12 +57,14 @@ function work({finishedAt, outcome, runMs, reused}, now) {
 function packView(pack, now) {
   const [state, label] = packLabel(pack);
   const lines = [];
-  if (pack.reason) lines.push(pack.reason);
+  // The label or the game files below already say this.
+  if (pack.reason && !["resolved", "waiting_for_client"].includes(pack.state)) lines.push(pack.reason);
   if (pack.missingMods.length) lines.push("Missing: " + pack.missingMods.map(({name, version}) => name + " " + version).join(", "));
   if (pack.previousRevision && !pack.revision) lines.push("An earlier result is still saved, but it isn't this pack's current result.");
-  return {name: pack.name, state, label, lines, work: work(pack.resolution, now),
-    versions: "Made for Factorio " + pack.declaredTarget + " · "
-      + (pack.runtimeVersion ? "uses exactly " + pack.runtimeVersion : "no exact version chosen yet")};
+  const {declaredTarget: target, runtimeVersion: version} = pack;
+  return {id: pack.packId, name: pack.name, state, label, lines, work: work(pack.resolution, now),
+    versions: !version ? "Made for Factorio " + target : version === target ? "Factorio " + version + ", set by the pack"
+      : "Factorio " + version + ", chosen for this " + target + " pack"};
 }
 
 function clientLabel({verification, edition, version, build}) {
@@ -79,18 +81,42 @@ function clientLabel({verification, edition, version, build}) {
   }
 }
 
-function clientViews({clients, missingClients, selected}) {
+// What the page can do about a missing client. An older service reports nothing here.
+function downloadView({version}, downloads) {
+  if (!downloads) return {step: "manual"};
+  const {blocked, account, current} = downloads;
+  const job = current?.version === version && current;
+  switch (job?.phase) {
+    case "downloading": return {step: "busy", label: "Downloading · " + megabytes(job.received)
+      + (job.total ? " of " + megabytes(job.total) : ""), percent: job.total ? Math.floor(job.received / job.total * 100) : null};
+    case "checking": return {step: "busy", label: "Checking the download"};
+    case "unpacking": return {step: "busy", label: "Unpacking"};
+    case "verifying": return {step: "busy", label: "Checking the installed files"};
+  }
+  if (blocked) return {step: "manual", reason: blocked};
+  if (!account) return {step: "account"};
+  if (current && !["ready", "failed"].includes(current.phase)) return {step: "manual", reason: "Factorio " + current.version + " is downloading first."};
+  return job?.phase === "failed" ? {step: "failed", reason: job.reason} : {step: "offer"};
+}
+
+function clientViews({clients, missingClients, selected, downloads}) {
   const usedBy = selections => selections.map(name => name === selected?.selection ? selected.name : name).join(", ");
   const detail = ({edition, platform, arch, build}) => [edition === "unknown" ? "edition unknown" : edition, platform + " " + arch,
     "build " + build].join(" · ");
-  return [...clients.map(client => {
+  const missing = missingClients.map(client => ({client, download: downloadView(client, downloads)}));
+  // A client that is still being installed already has a row showing its download.
+  const installing = new Set(missing.filter(({download}) => download.step === "busy").map(({client}) => client.version));
+  return [...clients.filter(client => client.verification === "verified" || !installing.has(client.version)).map(client => {
     const [state, label] = clientLabel(client);
-    return {key: client.id, version: client.version, state, label, detail: detail(client), reason: client.reason,
+    return {key: client.id, version: client.version, state, label, detail: detail(client), reason: client.reason, location: client.location,
       includes: client.bundled.filter(({name}) => name !== "core" && name !== "base").map(({name}) => builtins[name] ?? name).join(", "),
       usedBy: usedBy(client.selections)};
-  }), ...missingClients.map((client, i) => ({key: "missing-" + i, version: client.version, state: "failed", label: "Missing",
-    detail: client.build === "unknown" ? "" : "build " + client.build, reason: client.reason, includes: "",
-    usedBy: usedBy(client.selections), missing: true}))];
+  }), ...missing.map(({client, download}, i) => {
+    const busy = download.step === "busy";
+    return {key: "missing-" + i, version: client.version, state: busy ? "pending" : "failed", label: busy ? download.label : "Missing",
+      detail: client.build === "unknown" ? "" : "build " + client.build, reason: busy ? null : client.reason, includes: "",
+      usedBy: usedBy(client.selections), missing: true, download};
+  })];
 }
 
 function appView({name, coverage}) {
@@ -115,6 +141,7 @@ export function statusView(status, now = new Date()) {
 
 export function isActive(status) {
   if (status?.schema !== 1 || !status.ok) return false;
-  return status.clients.some(({verification}) => verification === "checking")
+  const phase = status.downloads?.current?.phase;
+  return !!phase && !["ready", "failed"].includes(phase) || status.clients.some(({verification}) => verification === "checking")
     || ["checking", "resolving"].includes(status.selected?.state) || status.selected?.coverage.state === "checking";
 }

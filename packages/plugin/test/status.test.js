@@ -3,7 +3,7 @@ import {test} from "node:test";
 import {Value} from "@sinclair/typebox/value";
 import {ModPack} from "@clusterio/lib";
 import {artworkFixture} from "./artwork-fixture.mjs";
-import {LibraryStatusRequest} from "../index.js";
+import {ClientDownloadRequest, LibraryStatusRequest} from "../index.js";
 import {attachStatus} from "../controller/status.js";
 import {libraryStatusClient} from "../web/status.js";
 import {statusFixtures} from "./status-fixtures.mjs";
@@ -31,7 +31,7 @@ test("status bridge rejects stale replies and keeps transport errors private", a
   let handle;
   const client = {async dashboard() { throw new Error("secret"); }};
   let job = {};
-  attachStatus({handle(type, f) { assert.equal(type, LibraryStatusRequest); handle = f; }}, () => ({client, job}));
+  attachStatus({handle(type, f) { if (type === LibraryStatusRequest) handle = f; }}, () => ({client, job}));
   assert(!JSON.stringify(await handle()).includes("secret"));
   client.dashboard = async () => { job = {}; return statusFixtures.ready; };
   assert.equal((await handle()).code, "unavailable");
@@ -49,6 +49,8 @@ test("status reads a scoped service snapshot through the control link and denies
   const pack = ModPack.fromJSON({id: 12, name: "Space Age 2.1", factorio_version: "2.1"});
   controller.modPacks.set(pack.id, pack);
   fields["controller.default_mod_pack_id"] = pack.id;
+  await hooks.controllerConfigFieldChanged.invoke("controller.default_mod_pack_id");
+  assert.equal((await web.getStatus()).selected.reason, "Choose which Factorio 2.1 release to use.");
   fields["graphics.game_version"] = "2.1.25";
   await hooks.controllerConfigFieldChanged.invoke("controller.default_mod_pack_id");
   await t.waitFor(() => assert.equal(service.pointer("clusterio.default").phase, "acquiring"));
@@ -59,4 +61,32 @@ test("status reads a scoped service snapshot through the control link and denies
   assert.deepEqual(status.selected.applications, []);
   assert.deepEqual(status.missingClients.map(x => x.version), ["2.1.25"]);
   assert(!JSON.stringify(status).includes("other"));
+});
+
+test("a download needs an account and a waiting pack, and its token never reaches the browser", async t => {
+  const sent = [], handlers = new Map();
+  let account, failure, reply = statusFixtures.waiting;
+  const client = {
+    async dashboard() { return structuredClone({...reply, downloads: {blocked: null, current: null}}); },
+    async downloadClient(options) {
+      if (failure) throw failure;
+      sent.push(options);
+    },
+  };
+  attachStatus({handle: (type, f) => handlers.set(type, f)}, () => ({client}), () => account);
+  const start = version => handlers.get(ClientDownloadRequest)(new ClientDownloadRequest({version}));
+  const status = () => handlers.get(LibraryStatusRequest)(new LibraryStatusRequest({}));
+  assert.equal(ClientDownloadRequest.permission, "graphics.manage");
+  for (const version of ["../2.1.25", "2.1", "stable"]) assert(!Value.Check(ClientDownloadRequest.jsonSchema, {version}));
+  assert.equal((await status()).downloads.account, false);
+  assert.match((await start("2.1.25")).error, /username and token/);
+  account = {username: "engineer", token: "private-token"};
+  assert.equal((await status()).downloads.account, true);
+  assert.match((await start("2.0.1")).error, /No selected pack/);
+  assert.deepEqual(await start("2.1.25"), {});
+  assert.deepEqual(sent, [{version: "2.1.25", edition: "expansion", ...account}]);
+  failure = Object.assign(new Error("Another client is downloading"), {status: 400});
+  assert.equal((await start("2.1.25")).error, failure.message);
+  failure = new Error("private-token");
+  for (const value of [await start("2.1.25"), await status()]) assert(!JSON.stringify(value).includes("private-token"));
 });

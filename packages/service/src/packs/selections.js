@@ -30,7 +30,7 @@ function requirements(value) {
 
 // Serialize just the durable pointer updates. Resolution and reading are
 // independent. A slow completion may publish its revision, never a newer pointer.
-export async function selections(store, sources, definitions, assets) {
+export async function selections(store, sources, definitions, assets, downloads) {
   const file = join(store.root, "assignments.json");
   let state = await readRecord(file) ?? {selections: {}, applications: {}};
   let tail = Promise.resolve();
@@ -187,7 +187,7 @@ export async function selections(store, sources, definitions, assets) {
   }
 
   function snapshot(scope) {
-    return dashboard(state, sources.registry, applicationsFor, scope);
+    return dashboard(state, sources.registry, applicationsFor, scope, downloads.status());
   }
   for (const selected of Object.values(state.selections)) {
     if (selected.installation && selected.definitionIdentity) sources.registry.confirm(selected.installation, selected.definitionIdentity);

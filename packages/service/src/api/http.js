@@ -58,6 +58,10 @@ async function route(service, request, role) {
     permit(!!role.selection);
     return service.dashboard(role.selection);
   }
+  if (collection === "clients" && parts.length === 2 && post) {
+    permit(role.selection);
+    return service.downloadClient(await body(request));
+  }
   if (collection === "selections") {
     if (read && parts.length === 2) return service.list();
     if (parts.length === 3) {
@@ -113,8 +117,8 @@ async function route(service, request, role) {
   fail(404, "Unknown service request");
 }
 
-// No network operation registers an installation, chooses a local path or
-// invokes an arbitrary executable. Only a trusted local registration can do so.
+// No network operation chooses a local path or address, or invokes an arbitrary executable. A client
+// download names only a version and edition, and must match the checksum Factorio publishes.
 export async function listen(service, options) {
   const {host = "127.0.0.1", port = 0} = options;
   const authenticate = authorize(options);

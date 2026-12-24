@@ -40,7 +40,7 @@ function mountedBatch(directory, commit, previous) {
 
 const unknown = {edition: "unknown", build: "unknown"};
 function summary(id, game, source) {
-  return {id, manifest: source?.id ?? null, version: game, ...unknown,
+  return {id, manifest: source?.id ?? null, version: game, location: null, ...unknown,
     platform: source?.platform ?? process.platform, arch: source?.arch ?? process.arch,
     bundled: source ? [{name: "core", version: "0.0.0"}, ...source.builtins.map(name => ({name, version: game}))] : [],
     verification: "checking", verifiedAt: null, reason: null, selections: []};
@@ -79,31 +79,48 @@ export function clients(store, {clientRoot, immutableClients = false}, scan, pub
       return [];
     });
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-      const directory = join(root, entry.name);
-      const id = identity(["client", entry.name]);
-      const prior = records.get(id);
-      const row = prior ?? summary(id, "unknown");
-      records.set(id, row);
-      try {
-        check(await realpath(directory) === directory, "Linked client directory");
-        const metadata = join(directory, "data", "base", "info.json");
-        check(await realpath(metadata) === metadata && (await lstat(metadata)).size <= 1024 ** 2, "Invalid client");
-        const game = JSON.parse((await readFile(metadata, "utf8")).replace(/^\uFEFF/, "")).version;
-        check(exact(game), "Invalid version");
-        if (!prior?.manifest) row.version = game;
-        const batch = mountedBatch(directory, publish);
-        const result = await scan({directory, game, expected: prior?.manifest ?? undefined}, batch);
-        const source = await load(result.id);
-        locations.set(result.id, {directory, marks: batch.marks});
-        registered(source, id);
-      } catch (error) {
-        row.verification = row.manifest ? "changed" : "rejected";
-        row.reason = error.message.startsWith("Missing base graphics") ? error.message :
-          row.manifest ? "Client files changed. Restore the verified build." : "Invalid or unreadable Factorio client.";
-      }
+      if (entry.isDirectory() && !entry.name.startsWith(".")) await examine(root, entry.name);
     }
-    await writeRecord(registry, list().filter(row => row.id !== row.manifest));
+    await save();
+  }
+
+  const save = () => writeRecord(registry, list().filter(row => row.id !== row.manifest));
+
+  async function examine(root, name) {
+    const directory = join(root, name);
+    const id = identity(["client", name]);
+    const prior = records.get(id);
+    let row = prior ?? summary(id, "unknown");
+    row.location = directory;
+    records.set(id, row);
+    try {
+      check(await realpath(directory) === directory, "Linked client directory");
+      const metadata = join(directory, "data", "base", "info.json");
+      check(await realpath(metadata) === metadata && (await lstat(metadata)).size <= 1024 ** 2, "Invalid client");
+      const game = JSON.parse((await readFile(metadata, "utf8")).replace(/^\uFEFF/, "")).version;
+      check(exact(game), "Invalid version");
+      if (!prior?.manifest) row.version = game;
+      const batch = mountedBatch(directory, publish);
+      const result = await scan({directory, game, expected: prior?.manifest ?? undefined}, batch);
+      const source = await load(result.id);
+      locations.set(result.id, {directory, marks: batch.marks});
+      row = registered(source, id);
+      row.location = directory;
+    } catch (error) {
+      row.verification = row.manifest ? "changed" : "rejected";
+      row.reason = error.message.startsWith("Missing base graphics") ? error.message :
+        row.manifest ? "Client files changed. Restore the verified build." : "Invalid or unreadable Factorio client.";
+    }
+    return row;
+  }
+
+  // Take in a folder added while the service runs.
+  async function inspect(name) {
+    const row = await examine(resolve(clientRoot), name);
+    // A client seen before keeps its record, so a different build still cannot replace it unnoticed.
+    if (!row.manifest) records.delete(row.id);
+    await save();
+    return row;
   }
 
   function choose(game) {
@@ -161,5 +178,5 @@ export function clients(store, {clientRoot, immutableClients = false}, scan, pub
       if (client.manifest === id) Object.assign(client, {build, edition: edition ?? "unknown"});
     }
   }
-  return {discover, registered, choose, list, find, locate, prepare, confirm};
+  return {discover, inspect, registered, choose, list, find, locate, prepare, confirm};
 }

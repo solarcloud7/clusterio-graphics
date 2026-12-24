@@ -16,7 +16,7 @@ import {settings as expectedSettings, startupKey} from "../../../test/fixtures/s
 import {listen, openService} from "../../service/src/index.js";
 import setupController from "../controller/index.js";
 import {describePack} from "../controller/pack.js";
-import {ArtworkRequest, GraphicsCommand, LibraryStatusRequest, plugin} from "../index.js";
+import {ArtworkRequest, ClientDownloadRequest, GraphicsCommand, LibraryStatusRequest, plugin} from "../index.js";
 
 registerPluginMessages([plugin]);
 const game = "2.1.25";
@@ -116,7 +116,7 @@ async function environment(t, run = simulateFactorio) {
     handle(type, fn) {
       if (type === GraphicsCommand) command = fn;
       else if (type === LibraryStatusRequest) libraryStatus = fn;
-      else assert.equal(type, ArtworkRequest);
+      else assert([ArtworkRequest, ClientDownloadRequest].includes(type));
     },
     sendTo() { assert.fail("Must not contact a Clusterio host"); },
   };

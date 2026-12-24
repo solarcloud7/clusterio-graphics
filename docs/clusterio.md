@@ -11,7 +11,7 @@ The selection's `lastConfirmedAt` records the last selection or reconciliation o
 1. [Register a clean full installation](service.md#first-registration) on the service machine. No Clusterio host needs graphics files or an executable for this integration.
 2. Set the same dedicated `FACTORIO_ASSET_CONTROLLER_TOKEN` in the service and controller environments. Set `FACTORIO_ASSET_SELECTION` on the service if the controller uses a selection other than `clusterio.default`. Keep read and administration credentials separate.
 3. Run `pnpm install --frozen-lockfile` and `pnpm --filter @solarcloud7/clusterio-graphics build`. Install matching workspace builds of the private plugin on the controller and CLI and the updated client in consuming applications. The public package name and plugin ID stay unchanged. Upgrade the plugin, the service and the shared library together. Consumers need library 0.5.0 or newer. An older client only understands the old catalog provider and returns no icons.
-4. Set `graphics.service_url` to the trusted service endpoint. Set `graphics.service_selection` to its assigned name. For a partial mod pack version such as `2.1`, set `graphics.game_version` to the exact registered version such as `2.1.25`. Existing game servers can remain headless.
+4. Set `graphics.service_url` to the trusted service endpoint. Set `graphics.service_selection` to its assigned name. For a partial mod pack version such as `2.1`, set `graphics.game_version` to an exact version such as `2.1.25`, or [choose it on the page](#choose-the-mod-pack-and-factorio-version). Existing game servers can remain headless.
 5. Choose the controller default. The plugin reconciles on startup, relevant changes, and periodic refresh. Clearing the default withdraws the assignment. Clearing the URL stops synchronization. Neither operation deletes original files.
 
 The plugin has no host entry, private host message, rendering worker or catalog transfer queue. Retire `graphics.host_id`, `graphics.data_directory`, `graphics.executable` and `graphics.cache_directory` when upgrading. Keep any existing offline catalogs until their consumers have migrated. Do not enable two build paths for the same selection.
@@ -54,11 +54,32 @@ New image requests fail during an outage. If the generation and revision still m
 
 ## Dashboard access
 
-Grant `graphics.browse` to open `/asset-library`, find the selected pack's items, browse source files and read original artwork. Add `graphics.status` to view the client inventory and the controller selection on that page. Both permissions default to off. Neither grants `graphics.manage`.
+Grant `graphics.browse` to open `/asset-library`, find the selected pack's items, browse source files and read original artwork. Add `graphics.status` to view the client inventory and the controller selection on that page. Both permissions default to off. The inventory shows where each Factorio client is installed. With `graphics.manage`, a missing client can be [downloaded from the page](service.md#download-a-missing-client). Neither grants `graphics.manage`.
 
 A refresh reads saved observations. It never launches Factorio, rechecks coverage or decodes artwork. `resolved` means definitions are available with no checked needs. `ready` requires checks with no required gaps. Applications appear only when they declare needs for this selection. Two applications can each show one check for the same asset while the overall count stays at one.
 
 A partial target must match the configured version. A pack labelled `2.0` cannot select `2.1.25`. An exact target supplies its own version. List the intended built-ins explicitly, including Recycler when enabled.
+
+### Choose the mod pack and Factorio version
+
+The page follows Clusterio's **Default Mod Pack** and can change it, so there is one selection. Game servers without their own mod pack use the same default. They load a new pack the next time they start. The page names those servers before you save.
+
+```mermaid
+flowchart LR
+    P[Asset Library page] -->|saves| D[Clusterio's<br/>Default Mod Pack]
+    D --> L[Asset Library<br/>prepares its artwork]
+    D --> G[Game servers without<br/>their own pack]
+    O[Game servers with<br/>their own pack] -.->|not affected| D
+```
+
+| Pack is made for | Factorio version |
+| --- | --- |
+| An exact version, such as `2.1.25` | That version. Change it on the pack's own page. |
+| A version line, such as `2.1` | Choose any `2.1` release. The page suggests an installed one, or else the newest. |
+
+The page also lists running game servers with their Factorio version and mod pack. Each entry links to Clusterio's page for it.
+
+Changing the selection needs Clusterio's `core.controller.update_config` permission. The picker and the server list also need `core.instance.list`, `core.instance.subscribe`, `core.mod_pack.list` and `core.mod_pack.subscribe`. Offering releases that aren't installed needs `core.external.get_factorio_versions`.
 
 ## Consumer access
 

@@ -48,7 +48,10 @@ export default async function setupController({controller, plugin, logger}, {
   changes.add(items.clear);
   const clearArtwork = attachArtwork(controller, () => stopped ? undefined : session, items);
 
-  attachStatus(controller, () => stopped ? {} : {client: session, job: current, pack: pack()});
+  attachStatus(controller, () => stopped ? {} : {client: session, job: current, pack: pack()}, () => {
+    const username = config.get("controller.factorio_username"), token = config.get("controller.factorio_token");
+    return username && token ? {username, token} : undefined;
+  });
 
   function notify(listeners, value) {
     const failed = error => logger.warn("Asset Library listener failed. " + error.message);
@@ -191,19 +194,22 @@ export default async function setupController({controller, plugin, logger}, {
     const packId = principal();
     const url = config.get("graphics.service_url");
     const name = config.get("graphics.service_selection") ?? "clusterio.default";
-    let spec, detail = "";
+    let spec, detail = "", unpinned = false;
     try {
       spec = describePack(controller.modPacks.get(packId),
         {gameVersion: config.get("graphics.game_version"), modStore: controller.modStore});
       if (!spec) detail = "No controller default";
       if (!url || !token) detail = "Configure the Asset Library URL and controller token";
-    } catch (error) { detail = error.message; }
+    } catch (error) {
+      detail = error.message;
+      unpinned = error.code === "UNPINNED";
+    }
     const key = JSON.stringify([packId, url, name, spec?.inputKey, detail]);
     if (current?.key === key && (current.busy || !force && ["ready", "resolved"].includes(current.state))) return;
     if (current?.key !== key) revoke();
     clearTimeout(timer);
     const held = current?.key === key && current.held;
-    const job = current = {key, packId, name, spec, detail, held, state: detail ? "unavailable" : "checking"};
+    const job = current = {key, packId, name, spec, detail, unpinned, held, state: detail ? "unavailable" : "checking"};
     if (url !== endpoint) {
       clearArtwork();
       void session?.close();

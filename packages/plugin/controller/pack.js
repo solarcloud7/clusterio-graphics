@@ -13,7 +13,7 @@ export function describePack(pack, {gameVersion, modStore} = {}) {
   const partial = /^\d+\.\d+$/.test(target);
   const game = partial ? gameVersion : target;
   if (!Number.isSafeInteger(pack.id) || !version.test(game) || (partial && !game.startsWith(target + "."))) {
-    throw new Error("Set graphics.game_version to an exact build matching " + target);
+    throw Object.assign(new Error("Set graphics.game_version to an exact build matching " + target), {code: "UNPINNED"});
   }
   const builtin = new Set(pack.constructor.getBuiltinModNames(game));
   const mods = [];

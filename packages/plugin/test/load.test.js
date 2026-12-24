@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {resolve} from "node:path";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import * as lib from "@clusterio/lib";
-import {ArtworkRequest, GraphicsCommand, LibraryStatusRequest} from "../index.js";
+import {ArtworkRequest, ClientDownloadRequest, GraphicsCommand, LibraryStatusRequest} from "../index.js";
 
 test("Clusterio discovers controller and ctl entries with opt-in configuration", async () => {
   const infos = await lib.loadPluginInfos(new Map([["graphics", resolve(import.meta.dirname, "..")]]));
@@ -40,7 +40,7 @@ test("Clusterio discovers controller and ctl entries with opt-in configuration",
       await assert.rejects(api.openSnapshot(undefined), /Stale/);
     }
   }
-  assert.deepEqual(infos[0].messages, [GraphicsCommand, ArtworkRequest, LibraryStatusRequest]);
+  assert.deepEqual(infos[0].messages, [GraphicsCommand, ArtworkRequest, LibraryStatusRequest, ClientDownloadRequest]);
   assert.equal(LibraryStatusRequest.permission, "graphics.status");
   assert.equal(infos[0].permissions.find(p => p.name === LibraryStatusRequest.permission).grantByDefault, false);
   assert.equal(ArtworkRequest.permission, "graphics.browse");

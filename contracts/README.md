@@ -7,6 +7,7 @@ All paths below follow `/v1/`. Authenticate with a bearer token. JSON requests u
 | Method | Path | Result |
 |---|---|---|
 | GET | `dashboard` | Controller or administrator only. Recorded client inventory, missing versions, scoped selections, application counts and last resolution. See `DashboardSnapshot` in the public client types. |
+| POST | `clients` | Controller or administrator only. Download a full client with `{version, edition, username, token}`. Returns at once. Progress is in `dashboard`. |
 | GET | `selections` | Current assignment names |
 | GET | `selections/{name}` | Lightweight pointer, generation, phase, revision and definition identity when resolved |
 | GET | `selections/{name}/status` | Fresh coverage report with required and optional gaps |

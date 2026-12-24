@@ -7,11 +7,14 @@
 .al-library:has(> .ant-alert) { padding: 0; border: 0; }
 .al-library p { margin: 0; overflow-wrap: anywhere; }
 .al-library ul { display: grid; gap: 10px; list-style: none; }
-.al-library dl > div { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--al-border); }
+.al-library dl > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--al-border); }
 .al-library dt, .al-quiet { color: var(--al-muted); }
 .al-library strong { margin-right: 8px; }
 .al-page summary { width: fit-content; color: var(--al-accent); cursor: pointer; }
 .al-state { color: var(--state); }
+.al-library dd > .ant-btn { margin-top: 6px; }
+.al-picker { display: grid; gap: 10px; max-width: 560px; margin-top: 10px; }
+.al-picker label { display: grid; gap: 4px; }
 .al-observed { padding: 8px 0; font-size: 12px; }
 
 .al-controls { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(130px, 200px) minmax(200px, 2fr); gap: 12px; margin-bottom: 16px; }

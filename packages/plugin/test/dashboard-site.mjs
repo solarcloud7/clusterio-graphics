@@ -34,11 +34,17 @@ Object.assign(plugin, {container, package: (await container.get("./package.json"
 lib.logger.add(new lib.ConsoleTransport({level: "verbose", format: new lib.WebConsoleFormat()}));
 lib.registerPluginMessages([plugin]);
 lib.registerPluginPermissions([plugin]);
-// The About dialog counts these. The plugin itself uses none of them.
-const none = [new Map(), true];
-const empty = {subscribe: () => () => {}, getSnapshot: () => none};
+// Stands in for Clusterio's live lists. A test can replace the rows at any time.
+function store(Type, rows = []) {
+  const listeners = new Set(), read = rows => [new Map(rows.map(row => [row.id, Type.fromJSON(row)])), true];
+  let snapshot = read(rows);
+  return {getSnapshot: () => snapshot, set(rows) { snapshot = read(rows); for (const listener of listeners) listener(); },
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }};
+}
+const empty = store();
+window.cluster = {instances: store(lib.InstanceDetails, window.clusterRows?.instances), modPacks: store(lib.ModPack, window.clusterRows?.modPacks)};
 const control = {
-  hosts: empty, instances: empty, users: empty, plugins: new Map(), loadedPlugins: new Map(),
+  hosts: empty, ...window.cluster, users: empty, plugins: new Map(), loadedPlugins: new Map(),
   hooks: new WebHooks(lib.logger), accountName: "tester",
   accountRoles: [{id: 1, name: "Viewer", permissions: window.permissions}],
   onAccountUpdate() {}, offAccountUpdate() {},

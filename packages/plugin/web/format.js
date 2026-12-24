@@ -8,5 +8,9 @@ export function bytes(size) {
   return value.toFixed(1) + " " + unit + " (" + exact + ")";
 }
 
+export function megabytes(size) {
+  return size < 1000 ** 3 ? Math.round(size / 1000 ** 2) + " MB" : (size / 1000 ** 3).toFixed(2) + " GB";
+}
+
 export const marks = {passed: "✓", failed: "✕", untested: "–", pending: "…"};
 export const stateNames = {passed: "Passed", failed: "Failed", untested: "Untested", pending: "Checking"};

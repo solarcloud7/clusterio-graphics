@@ -12,7 +12,7 @@ function requestKey({game, mods, settings}) {
 
 // Read only recorded observations. No status(), coverage(), file checks or
 // definition lookups are allowed on the dashboard request path.
-export function dashboard(state, registry, applicationsFor, scope) {
+export function dashboard(state, registry, applicationsFor, scope, downloads) {
   const clients = structuredClone(registry.list());
   const missing = new Map();
   let selected = null, key = null;
@@ -30,7 +30,8 @@ export function dashboard(state, registry, applicationsFor, scope) {
       const id = identity([spec.game, build, manifest]);
       reason = candidates.length ? "Multiple matching clients. Pin an installation." :
         "Missing verified Factorio " + spec.game + (spec.build ? " build " + build : "") + ".";
-      if (!missing.has(id)) missing.set(id, {version: spec.game, build, manifest: manifest ?? null, selections: [], reason});
+      if (!missing.has(id)) missing.set(id, {version: spec.game, build, manifest: manifest ?? null, selections: [], reason,
+        edition: spec.mods.some(mod => mod.name !== "base" && !mod.sha1) ? "expansion" : "alpha"});
       missing.get(id).selections.push(selection);
     }
     if (selection !== (scope ?? "clusterio.default") || value.packId === undefined) continue;
@@ -59,5 +60,5 @@ export function dashboard(state, registry, applicationsFor, scope) {
       applications: saved?.applications ?? pending, resolution: value.resolution ?? resolution()};
   }
   return {schema: 1, ok: true, requestKey: key, observedAt: new Date().toISOString(),
-    clients, missingClients: [...missing.values()], selected: structuredClone(selected)};
+    downloads, clients, missingClients: [...missing.values()], selected: structuredClone(selected)};
 }

@@ -21,7 +21,7 @@ test("a pack passes only when app artwork was checked and nothing required is mi
 test("definitions without checked app artwork are untested, not ready", () => {
   const {state, label} = view(status({selected: pack({state: "resolved",
     coverage: {state: "untested", checked: 0, requiredGaps: 0, optionalGaps: 0}})})).pack;
-  assert.deepEqual([state, label], ["untested", "Worked out · app artwork not checked"]);
+  assert.deepEqual([state, label], ["untested", "Prepared · no app has checked its artwork yet"]);
 });
 
 test("every other pack state explains itself and never passes", () => {
@@ -29,7 +29,7 @@ test("every other pack state explains itself and never passes", () => {
     checking: ["pending", "Checking"],
     waiting_for_client: ["untested", "Waiting for a Factorio client"],
     waiting_for_mods: ["untested", "Waiting for 2 mods"],
-    resolving: ["pending", "Working out the pack"],
+    resolving: ["pending", "Preparing the pack"],
     incomplete: ["failed", "Incomplete · 3 required images missing"],
     failed: ["failed", "Failed"],
     from_the_future: ["untested", "Unknown state: from_the_future"],
@@ -39,7 +39,8 @@ test("every other pack state explains itself and never passes", () => {
       missingMods: [{name: "a", version: "1.0.0"}, {name: "b", version: "2.0.0"}],
       coverage: {state: "incomplete", checked: 9, requiredGaps: 3, optionalGaps: 0}})})).pack;
     assert.deepEqual([result.state, result.label], expected);
-    assert.ok(result.lines.includes("Because."));
+    // The missing client has its own row with this reason.
+    assert.equal(result.lines.includes("Because."), state !== "waiting_for_client");
   }
   const waiting = view(status({selected: pack({state: "waiting_for_mods", missingMods: [{name: "a", version: "1.0.0"}]})})).pack;
   assert.ok(waiting.lines.includes("Missing: a 1.0.0"));
@@ -88,6 +89,15 @@ test("clients name the pack that uses them, and missing ones stay visible", () =
   assert.equal(view(status({clients: [client()], selected: null})).clients.length, 1);
 });
 
+test("a downloaded client is listed once while its installed files are checked", () => {
+  const {downloads, missingClients} = statusFixtures.downloading, [{version}] = missingClients;
+  const rows = phase => view(status({missingClients, downloads: {...downloads, current: {...downloads.current, phase}},
+    clients: [client({id: "new", version, verification: "checking"}), client({id: "other", version: "2.0.76"})]})).clients;
+  assert.deepEqual(rows("verifying").map(row => [row.version, row.label]),
+    [["2.0.76", "Verified"], [version, "Checking the installed files"]]);
+  assert.equal(rows("failed").length, 3);
+});
+
 test("apps show what was checked and separate required from optional gaps", () => {
   const row = coverage => view(status({selected: pack({applications: [app(coverage)]})})).apps[0];
   assert.deepEqual(row(), {name: "Chat Relay", state: "passed", label: "214 images checked, none missing"});
@@ -115,6 +125,7 @@ test("every agreed example shows exactly what it proves", () => {
     verified: [undefined, ["untested"], undefined],
     headless: [undefined, ["failed"], undefined],
     waiting: ["untested", ["failed"], []],
+    downloading: ["untested", ["pending"], []],
     mods: ["untested", ["passed"], []],
     resolving: ["pending", ["passed"], []],
     resolved: ["untested", ["passed"], []],
@@ -127,9 +138,11 @@ test("every agreed example shows exactly what it proves", () => {
   });
 });
 
-test("a chosen version is not reported as already used", () => {
-  const {versions} = view(statusFixtures.waiting).pack;
-  assert.equal(versions, "Made for Factorio 2.1 · uses exactly 2.1.25");
+test("the version line says who chose the release", () => {
+  const versions = (declaredTarget, runtimeVersion) => view(status({selected: pack({declaredTarget, runtimeVersion})})).pack.versions;
+  assert.equal(versions("2.1.25", "2.1.25"), "Factorio 2.1.25, set by the pack");
+  assert.equal(versions("2.1", "2.1.25"), "Factorio 2.1.25, chosen for this 2.1 pack");
+  assert.equal(versions("2.1", null), "Made for Factorio 2.1");
 });
 
 test("each service problem has its own title and an unknown schema is incompatible", () => {

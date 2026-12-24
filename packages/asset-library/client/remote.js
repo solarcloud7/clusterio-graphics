@@ -186,6 +186,8 @@ export function connectService(options) {
     forPack, principal: () => forPack("default"), pointer,
     list: () => io.request("selections"),
     dashboard: () => io.request("dashboard"),
+    downloadClient: ({version, edition, username, token}) =>
+      io.request("clients", "POST", {version, edition, username, token}),
     listSources: () => io.request("sources"),
     async listArtwork(id, {search = "", offset = 0, limit = 100} = {}) {
       if (!sha(id)) throw new Error("Invalid source identity");

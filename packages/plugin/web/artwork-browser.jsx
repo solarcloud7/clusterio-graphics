@@ -206,7 +206,7 @@ function SourceBrowser({client, sources, revision, source, onSource}) {
   </>;
 }
 
-export function ArtworkBrowser({client, statusClient}) {
+export function ArtworkBrowser({client, statusClient, access}) {
   const {token} = theme.useToken();
   const [{sources, revision, loading, error}, refresh] = useSources(client);
   const [chosen, setChosen] = useState();
@@ -244,7 +244,7 @@ export function ArtworkBrowser({client, statusClient}) {
       <PageHeader title="Asset Library" subTitle="Items and original files"
         // Ant Design can leave its hidden loading icon behind, so name the button here.
         extra={<Button onClick={() => { refresh(); setRefreshes(value => value + 1); }} loading={loading} aria-label="Refresh" aria-busy={loading}>Refresh</Button>}/>
-      {statusClient && <LibraryStatus client={statusClient} refreshes={refreshes}/>}
+      {statusClient && <LibraryStatus client={statusClient} refreshes={refreshes} access={access}/>}
       <Tabs activeKey={view} onChange={choose} items={[
         {key: "items", label: "Items", children: <Items client={client} refreshes={refreshes} colors={colors} onFirst={start}/>},
         {key: "files", label: "Files", children: files},

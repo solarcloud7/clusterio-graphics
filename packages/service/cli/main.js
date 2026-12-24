@@ -50,6 +50,7 @@ async function run([action, a, b, c, d], env) {
   const api = remote ? AssetLibrary.connectService({url, token: adminToken ?? readToken}) : await openService({
     directory, clientRoot: env.FACTORIO_ASSET_CLIENT_ROOT,
     immutableClients: env.FACTORIO_ASSET_IMMUTABLE_CLIENTS === "true",
+    clientDownloads: env.FACTORIO_ASSET_CLIENT_DOWNLOADS === "true",
   });
   try {
     switch (action) {
