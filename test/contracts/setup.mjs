@@ -65,18 +65,22 @@ export async function openController(t, {dir, game, mods: [base], sample, http},
   return {connection: await AssetLibrary.connect(context), context, provider, fields, rebuild: () => handlers.get("LibraryCommand")({action: "rebuild", packId: 1})};
 }
 
-// A service snapshot with one belt, one pipe and one tank. All use the same generated sheet.
-export async function openBelts(t) {
+// A service snapshot with one belt, one pipe, one tank and one locomotive. All use the same generated sheet.
+export async function openBelts(t, {start = listen, connect = AssetLibrary.connectService} = {}) {
   const f = await scenario(t), filename = "__base__/belt.png";
   await writeFile(join(f.client, "data/base/belt.png"), image(Array.from({length: 40}, (_, i) => i), 2));
   const pictures = Object.fromEntries(pipePictures.map((name, x) => [name, {filename, size: 1, x: x % 2, y: x >> 1}]));
   const animation = {filename, size: 1, frame_count: 2, direction_count: 20};
   const tank = {type: "storage-tank", pictures: {picture: {sheets: [{filename, size: 1, frames: 2}]}}, fluid_box: {pipe_covers: {filename, size: 1, x: 1},
     pipe_connections: [{direction: 0, position: [-1, -1]}, {direction: 4, position: [1, 1]}]}};
+  const turned = {rotated: {filename, size: 1, direction_count: 4, line_length: 2}};
+  const locomotive = {type: "locomotive", name: "locomotive", joint_distance: 4, wheels: turned,
+    pictures: {rotated: {layers: [turned.rotated, {...turned.rotated, filename: "__base__/none.png", apply_runtime_tint: true}]}}};
   const service = await openService({...f.options, run: (binary, args, {cwd}) => emitDump(cwd, {...prototypes(), pipe: {pipe: {pictures}}, "storage-tank": {"storage-tank": tank},
+    locomotive: {locomotive, huge: {...locomotive, wheels: {rotated: {...turned.rotated, direction_count: 1e5}}}},
     "transport-belt": {"turbo-transport-belt": {speed: 0.125, belt_animation_set: {animation_set: animation}}, bare: {speed: 1}}})});
-  const http = await listen(service, {readToken: "read"});
-  const client = AssetLibrary.connectService({url: http.url, token: "read"});
+  const http = await start(service, {readToken: "read"});
+  const client = connect({url: http.url, token: "read"});
   t.after(async () => { await client.close(); await http.close(); await service.close(); });
   await service.importInstallation(f.registration);
   await service.importMod(f.paint, [f.bytes]);

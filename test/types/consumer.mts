@@ -260,3 +260,14 @@ export function vehicle(prototype: Record<string, unknown>) {
   vehiclePicture(prototype, {wheels: [{slope: 0, height: 0}]});
   return [style.scale, cell.region.left, layers[0].shift[0]];
 }
+
+export async function trains() {
+  const snapshot = await AssetLibrary.connectService({url: "http://localhost", token: "x"}).forPack("default").snapshot();
+  const {rows: [{type, prototype, files, gaps}], gaps: [unread]} = await snapshot.getVehicles();
+  const {layers: [layer]} = vehiclePicture(prototype, {orientation: 0.25});
+  if (type === "cargo-wagon" || gaps[0].reason === "missing-file") return unread.name;
+  // @ts-expect-error A misspelled type is found before it runs.
+  if (type === "cargo-waggon") return;
+  const png: Buffer = await files[layer.filename].image.toPNG();
+  return {png, sha256: files[layer.filename].source.sha256};
+}

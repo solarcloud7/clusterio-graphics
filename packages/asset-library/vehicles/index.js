@@ -10,6 +10,9 @@ import {facing, rotatedCell} from "./sheets.js";
 export {exclusionReasons, vehicleGapReasons} from "./reasons.js";
 export {rampWheels} from "./ramps.js";
 
+// The service hands out its table with this version. Change it when a client needs something else from the table.
+export const vehicleRuleVersion = 1;
+export const vehicleTypes = Object.freeze(["locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon", "infinity-cargo-wagon"]);
 export const vehicleParts = Object.freeze(["wheels", "body", "mask", "cannon-barrel", "cannon-base", "lights"]);
 
 // Factorio's own limit for `direction_count`.
@@ -68,8 +71,9 @@ function slopedCell({direction_count: count}, {half, step}, orientation, slope) 
 function lists() {
   const gaps = [], excluded = [];
   // Both pairs of wheels have the same definition, which is named once.
-  const add = list => (path, reason) => {
-    if (!list.some(entry => entry.path === path && entry.reason === reason)) list.push({path, reason});
+  const add = (list, seen = new Set()) => (path, reason) => {
+    const {size} = seen;
+    if (seen.add(reason + " " + path).size > size) list.push({path, reason});
   };
   return {gaps, excluded, gap: add(gaps), exclude: add(excluded)};
 }
@@ -149,14 +153,22 @@ export function vehiclePicture(prototype, options = {}) {
 // `picture.index` of a layer with the same path says which one it shows.
 export function vehicleCells(prototype) {
   const sheets = [], {gaps, gap} = lists();
-  for (const [key, part] of pictures) for (const field of ["rotated", "sloped"]) {
-    if (!hasArt(prototype?.[key]?.[field])) continue;
-    for (const {sprite, path} of sprites(prototype[key][field], key + "." + field, {gap, exclude() {}})) {
-      const count = sprite.direction_count;
-      const cells = Array.from({length: Number.isSafeInteger(count) && count > 0 ? Math.min(count, mostCells) : 1}, (_, i) => rotatedCell(sprite, i));
-      const problem = cells.find(cell => typeof cell === "string");
-      if (problem) gap(path, problem);
-      else sheets.push({path, part: partOf(part, sprite), role: layerRole(sprite), cells});
+  for (const [key, part] of pictures) {
+    const graphics = prototype?.[key];
+    if (graphics === undefined) continue;
+    if (!record(graphics)) {
+      gap(key, "unsupported-group");
+      continue;
+    }
+    for (const field of ["rotated", "sloped"]) {
+      if (!graphics[field]) continue;
+      for (const {sprite, path} of sprites(graphics[field], key + "." + field, {gap, exclude() {}})) {
+        const count = sprite.direction_count;
+        const cells = Array.from({length: Number.isSafeInteger(count) && count > 0 ? Math.min(count, mostCells) : 1}, (_, i) => rotatedCell(sprite, i));
+        const problem = cells.find(cell => typeof cell === "string");
+        if (problem) gap(path, problem);
+        else sheets.push({path, part: partOf(part, sprite), role: layerRole(sprite), cells});
+      }
     }
   }
   return {sheets, gaps};

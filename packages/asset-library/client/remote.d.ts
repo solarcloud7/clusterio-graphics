@@ -3,6 +3,7 @@ import type {MachineLayer, MachineOptions, MachinePicture} from "../machines/ind
 import type {LayerStyle, PipePicture, Region} from "../pipes/index.js";
 import type {Columns1, Dir16, RailProfile} from "../rails/index.js";
 import type {AssetErrorCode, AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, ServicePart, Signal} from "../index.js";
+import type {VehicleGapReason, VehicleType} from "../vehicles/index.js";
 import type {Readable} from "node:stream";
 
 export interface ServiceOptions {
@@ -166,6 +167,17 @@ export type Belt = BeltTable<BeltLayer & WithSheet>;
 export interface PipeLayer extends LayerStyle, WithSheet { readonly region: Region }
 export interface Pipe { readonly type: string; readonly name: string; readonly pictures: Readonly<Record<PipePicture, readonly PipeLayer[]>> }
 
+export interface Vehicle {
+  readonly type: VehicleType; readonly name: string;
+  /** Pass it to `vehiclePicture`, `rampWheels` and `vehicleCells` from the `vehicles` entry point. */
+  readonly prototype: Readonly<Record<string, unknown>>;
+  /** Each usable file under the `filename` of a layer. A layer without one here can't be drawn, and `gaps` says why. */
+  readonly files: Readonly<Record<string, WithSheet>>;
+  /** Which definitions lack a file, have a picture outside of it, or can't be read. Some depend on the heading and slope,
+   *  and only `vehiclePicture` names those. */
+  readonly gaps: readonly {readonly path: string; readonly reason: VehicleGapReason}[];
+}
+
 export interface MachineQuery { type: string; name: string; options?: MachineOptions }
 export interface Machine extends Omit<MachinePicture, "layers"> {
   readonly type: string; readonly name: string; readonly layers: readonly (MachineLayer & WithSheet)[];
@@ -181,6 +193,8 @@ export interface ServiceSnapshot extends ServiceReader {
   getBelts(): Promise<{rows: readonly Belt[]; gaps: readonly TableGap[]}>;
   /** Every kind of pipe with a named picture for each combination of sides. `pipePicture` names it. */
   getPipes(): Promise<{rows: readonly Pipe[]; gaps: readonly TableGap[]}>;
+  /** Every kind of locomotive and wagon with its original files. `vehiclePicture` chooses the pictures without a request. */
+  getVehicles(): Promise<{rows: readonly Vehicle[]; gaps: readonly TableGap[]}>;
   /** The answers of `machinePicture` in the order of the queries, each layer with its original sheet. */
   getMachines(queries: readonly MachineQuery[]): Promise<readonly Machine[]>;
   /** Explicitly request ground rail data. The first request may run a private measurement. */

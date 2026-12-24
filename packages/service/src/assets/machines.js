@@ -5,7 +5,7 @@ import {checkRegion, sourceFile, validateBatch, validName} from "./selection.js"
 import {own} from "./sprites.js";
 
 // The file and region of a layer, or why the pack doesn't have it.
-function sheet(pack, {filename, region}) {
+export function sheet(pack, {filename, region}) {
   let entry;
   try { entry = sourceFile(pack, filename); } catch { return "missing-file"; }
   try { checkRegion(entry, region); } catch { return "invalid-geometry"; }
