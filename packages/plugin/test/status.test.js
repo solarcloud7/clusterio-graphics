@@ -93,6 +93,8 @@ test("any chosen version can be downloaded with an account, and its token never 
   assert.equal((await start("2.1.25")).error, failure.message);
   failure = new Error("private-token");
   for (const value of [await start("2.1.25"), await status()]) assert(!JSON.stringify(value).includes("private-token"));
+  client.dashboard = async () => { throw Object.assign(new Error("private-token"), {status: 500}); };
+  assert.equal((await status()).reason, "The Asset Library failed. Its log says why.");
 });
 
 test("each version and pack has one export state, and finished artwork is never lost", () => {

@@ -6,6 +6,7 @@ import {Transform} from "node:stream";
 import {pipeline} from "node:stream/promises";
 import {crc32} from "node:zlib";
 import {once} from "../concurrency.js";
+import {Refusal} from "../refusal.js";
 import {count} from "../work.js";
 
 export const digest = data => hash("sha256", data);
@@ -57,7 +58,7 @@ export async function stage(root, stream, {limit, archive = false, png = false, 
   const monitor = new Transform({
     transform(chunk, encoding, done) {
       size += chunk.length;
-      if (size > limit) return done(new Error("File exceeds import limit"));
+      if (size > limit) return done(new Refusal("File exceeds import limit"));
       sha.update(chunk);
       if (sha1) sha1.update(chunk);
       if (png && size <= maxTexture) chunks.push(chunk);

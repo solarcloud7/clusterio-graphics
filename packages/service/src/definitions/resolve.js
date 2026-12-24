@@ -2,6 +2,7 @@ import {join} from "node:path";
 import {categories, resolveVerified} from "@solarcloud7/clusterio-asset-library/offline";
 import {limitConcurrency, once} from "../concurrency.js";
 import {count} from "../work.js";
+import {accept} from "../refusal.js";
 import {check, digest, identity, isDigest, readRecord, writeRecord} from "../storage/store.js";
 import {views} from "./views.js";
 
@@ -69,10 +70,10 @@ export function definitions(store, sources, {run, timeoutMs} = {}) {
   // Already identified bytes require a valid revision. Only interpreting
   // a new prototype query requires reopening a Factorio definition dump.
   async function open(revision, scope = "definitions") {
-    check(isDigest(revision), "Invalid revision");
+    accept(isDigest(revision), "Invalid revision");
     for (const item of recent.values()) if (item.revision === revision) return item;
     const record = await readRecord(file(revision), revision);
-    check(record, "Unknown revision");
+    accept(record, "Unknown revision", 404);
     if (scope === "prepared") return {revision};
     const {installation, mods: ids, enabled, settings} = record.pins;
     const game = await sources.load(installation);

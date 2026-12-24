@@ -5,7 +5,7 @@ import {access, constants, lstat, mkdir, readdir, rename, rm} from "node:fs/prom
 import {join, resolve} from "node:path";
 import {pipeline} from "node:stream/promises";
 import {setTimeout as wait} from "node:timers/promises";
-import {check} from "../storage/store.js";
+import {accept} from "../refusal.js";
 import {exact} from "./paths.js";
 import {storageOf} from "./storage.js";
 
@@ -19,10 +19,10 @@ const staleMs = 60 * 60_000;
 const leftover = /^\.download-\d+\.\d+\.\d+-(expansion|alpha)$/;
 
 // Only these messages reach a person. A network error can contain the address, which carries the token.
-class Refusal extends Error {}
+class Unavailable extends Error {}
 // Only this one says something about the account itself.
-class Denied extends Refusal {}
-const refuse = message => { throw new Refusal(message); };
+class Denied extends Unavailable {}
+const refuse = message => { throw new Unavailable(message); };
 const present = path => lstat(path).then(stat => stat, error => {
   if (error.code !== "ENOENT") throw error;
 });
@@ -82,9 +82,9 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
     + build.build + "?" + new URLSearchParams({username, token});
 
   function request({version, edition, username, token} = {}) {
-    check(build, reason);
-    check(exact(version) && Object.hasOwn(products, edition), "Invalid Factorio version or edition");
-    check([username, token].every(value => typeof value === "string" && value && value.length <= 256),
+    accept(build, reason);
+    accept(exact(version) && Object.hasOwn(products, edition), "Invalid Factorio version or edition");
+    accept([username, token].every(value => typeof value === "string" && value && value.length <= 256),
       "A Factorio username and token are required");
     return {version, edition, username, token};
   }
@@ -109,7 +109,7 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
       });
       return {ok: true, reason: null, refused: false};
     } catch (error) {
-      return {ok: false, reason: error instanceof Refusal ? error.message : "The library couldn't reach factorio.com.",
+      return {ok: false, reason: error instanceof Unavailable ? error.message : "The library couldn't reach factorio.com.",
         refused: error instanceof Denied};
     }
   }
@@ -144,7 +144,7 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
         }, createWriteStream(file, {flags: start ? "a" : "w"}), {signal});
         return;
       } catch (error) {
-        if (error instanceof Refusal || error.code === "ENOSPC" || closing.signal.aborted) throw error;
+        if (error instanceof Unavailable || error.code === "ENOSPC" || closing.signal.aborted) throw error;
         if (++failures >= attempts) refuse("The download kept being interrupted. Try again to continue it.");
         await wait(retryMs, undefined, {signal: closing.signal});
       } finally { clearTimeout(timer); }
@@ -167,7 +167,7 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
     if (edition === "expansion") return edition;
     return ask({version, edition: "expansion", username, token}).then(() => "expansion", error => {
       if (error instanceof Denied) return edition;
-      if (error instanceof Refusal) throw error;
+      if (error instanceof Unavailable) throw error;
       refuse("Factorio.com couldn't be reached.");
     });
   }
@@ -233,16 +233,16 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
   }
 
   function start(options) {
-    check(!reason, reason);
+    accept(!reason, reason);
     const {version, edition, username, token} = request(options);
-    check(!running || current.version === version && [current.edition, "alpha"].includes(edition), "Another client is downloading");
-    check(!registry.list().some(row => row.version === version && row.verification === "verified"),
+    accept(!running || current.version === version && [current.edition, "alpha"].includes(edition), "Another client is downloading");
+    accept(!registry.list().some(row => row.version === version && row.verification === "verified"),
       "This client is already installed");
     if (running) return status();
     const job = current = {version, edition, phase: "downloading", received: 0, total: null, reason: null};
     running = install(job, username, token).catch(error => {
       job.phase = "failed";
-      job.reason = error instanceof Refusal ? error.message : error.code === "ENOSPC" ?
+      job.reason = error instanceof Unavailable ? error.message : error.code === "ENOSPC" ?
         "There isn't enough free disk space." : "The client couldn't be installed. Check the free disk space and try again.";
     }).finally(async () => {
       running = undefined;

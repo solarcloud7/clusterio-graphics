@@ -1,28 +1,29 @@
 import {randomUUID} from "node:crypto";
 import {join} from "node:path";
 import {once} from "../concurrency.js";
-import {check, identity, readRecord, writeRecord} from "../storage/store.js";
+import {Refusal, accept} from "../refusal.js";
+import {identity, readRecord, writeRecord} from "../storage/store.js";
 import {validateQuery} from "../assets/selection.js";
 import {inventory, parseSpec} from "./spec.js";
 import {dashboard, requestKey, resolution} from "./dashboard.js";
 
 export function label(value) {
-  check(typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(value),
+  accept(typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(value),
     "Invalid selection or application name");
   return value;
 }
 
 function requirements(value) {
-  check(value && typeof value === "object" && !Array.isArray(value), "Invalid application requirements");
+  accept(value && typeof value === "object" && !Array.isArray(value), "Invalid application requirements");
   const result = {};
   for (const field of ["required", "optional"]) {
     const queries = value[field] ?? [];
-    check(Array.isArray(queries) && queries.length <= 4096, "Invalid application requirements");
+    accept(Array.isArray(queries) && queries.length <= 4096, "Invalid application requirements");
     for (const query of queries) validateQuery(query, true);
     result[field] = structuredClone(queries);
   }
   if (value.selections !== undefined) {
-    check(Array.isArray(value.selections) && value.selections.length > 0, "Invalid selection list");
+    accept(Array.isArray(value.selections) && value.selections.length > 0, "Invalid selection list");
     result.selections = value.selections.map(label);
   }
   return result;
@@ -86,7 +87,9 @@ export async function selections(store, sources, definitions, assets, downloads)
       const applications = applicationsFor(name);
       const needsDefinitions = Object.values(applications).some(app =>
         app.required.some(q => q.kind !== "original") || app.optional.some(q => q.kind !== "original"));
-      const pack = await definitions.open(value.revision, needsDefinitions ? "definitions" : "originals");
+      // Nobody asked for this revision by name. A lost record is damage here, not an unknown request.
+      const pack = await definitions.open(value.revision, needsDefinitions ? "definitions" : "originals")
+        .catch(error => { throw error.status === 404 ? new Error("The saved result of a selection is missing") : error; });
       const report = await assets.coverage(pack, applications);
       if (snapshot !== state) continue;
       const game = pack.roots.get("core").source;
@@ -108,7 +111,7 @@ export async function selections(store, sources, definitions, assets, downloads)
   // Status restarts on a change. Never answer one assignment's request with another.
   async function confirmed(name, generation) {
     const result = await status(name);
-    if (result.generation !== generation) throw Object.assign(new Error("Selection changed"), {status: 409});
+    if (result.generation !== generation) throw new Refusal("Selection changed", 409);
     return result;
   }
 
@@ -149,11 +152,11 @@ export async function selections(store, sources, definitions, assets, downloads)
 
   async function select(name, input, {packId, expected} = {}) {
     const spec = parseSpec(input);
-    check(packId === undefined || Number.isSafeInteger(packId), "Invalid controller pack ID");
+    accept(packId === undefined || Number.isSafeInteger(packId), "Invalid controller pack ID");
     const fingerprint = identity([spec, packId]);
     const selected = await update("selections", name, current => {
       if (expected !== undefined && (current?.generation ?? null) !== expected) {
-        throw Object.assign(new Error("Selection changed"), {status: 409});
+        throw new Refusal("Selection changed", 409);
       }
       if (current?.fingerprint === fingerprint && !outdated(current)) return current;
       return {generation: randomUUID(), packId, fingerprint, spec, phase: "resolving",
@@ -172,7 +175,8 @@ export async function selections(store, sources, definitions, assets, downloads)
 
   async function retry(name, generation) {
     const current = get(label(name));
-    if (!current || current.generation !== generation) throw Object.assign(new Error("Selection changed"), {status: 409});
+    accept(current, "Unknown selection", 404);
+    if (current.generation !== generation) throw new Refusal("Selection changed", 409);
     confirmations.set(name, new Date().toISOString());
     if (current.revision) return confirmed(name, generation);
     return resolve(name, current);
@@ -181,7 +185,7 @@ export async function selections(store, sources, definitions, assets, downloads)
   async function remove(name, expected) {
     await update("selections", name, current => {
       if (expected !== undefined && current?.generation !== expected) {
-        throw Object.assign(new Error("Selection changed"), {status: 409});
+        throw new Refusal("Selection changed", 409);
       }
       return undefined;
     });

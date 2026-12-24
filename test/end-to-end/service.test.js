@@ -152,7 +152,7 @@ test("after restart a missing definition dump cannot block original or prepared 
   assert.equal(offline.stats().definitions.runs, 0);
   assert.equal(offline.stats().processing.decodes, 0);
   assert.equal(offline.stats().processing.preparedReads, 1);
-  await assert.rejects(pinned.getLayers(signal), /offline/i);
+  await assert.rejects(pinned.getLayers(signal), {status: 500});
   assert.equal(offline.stats().definitions.runs, 1);
 });
 

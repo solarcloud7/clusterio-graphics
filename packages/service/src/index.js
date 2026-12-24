@@ -1,4 +1,5 @@
 export {listen} from "./api/http.js";
+import {Refusal} from "./refusal.js";
 import {claim} from "./storage/lease.js";
 import {downloads} from "./acquisition/download.js";
 import {sources} from "./acquisition/sources.js";
@@ -18,7 +19,7 @@ export async function openService(options) {
     const active = new Set();
     function guard(fn) {
       return (...args) => {
-        if (closing) throw new Error("Asset service closed");
+        if (closing) throw new Refusal("The Asset Library is stopping.", 503);
         const result = fn(...args);
         if (result instanceof Promise) {
           active.add(result);

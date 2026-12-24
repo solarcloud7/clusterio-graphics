@@ -30,6 +30,17 @@ A source ID identifies the complete file manifest. The count includes invalid or
 
 A reader can list assignments, inspect status and read revision assets. An application credential adds declaration management for that name. A controller credential adds inspection, archive supply and assignment updates to its configured selection. Only controller and administrator credentials can browse the artwork of every retained source, including unassigned sources. An administrator can operate all assignments and declarations. Local installation paths, capture execution and cleanup are never network inputs.
 
+| Status | Meaning | What to do |
+|---|---|---|
+| 400, 413, 415 | The service checked the request and refused it. `error` says what is wrong with it. | Change the request |
+| 401, 403 | The credential is unknown, or isn't allowed to do this. | Check the token |
+| 404 | The selection, revision, source, picture or address is unknown. | Ask for something else |
+| 409 | The selection changed in the meantime. | Read the selection again |
+| 500 | The service failed, such as on a damaged file. Its log says why. | Keep what you have and tell the administrator |
+| 503 | The service can't do this right now, such as with a full disk, or it is stopping. | Keep what you have and try again |
+
+An error the service doesn't know is always a fault, never a refused request. The log names the cause without tokens, addresses or folders, and repeats the same fault at most once a minute.
+
 ## Requests and images
 
 Pin the returned `revision` once for a job. Use `generation` to distinguish changes to the assignment, including switching away and back. The service keeps older revisions readable. Use a fresh check immediately before a current-selection action.

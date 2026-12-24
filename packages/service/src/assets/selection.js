@@ -1,4 +1,5 @@
 import {artwork, layoutIcon, limits, texturePath} from "@solarcloud7/clusterio-asset-library/offline";
+import {Refusal, accept} from "../refusal.js";
 import {check} from "../storage/store.js";
 import {groundTypes} from "../definitions/rail-ids.js";
 import {coverageStates, railway, spriteLayers} from "./sprites.js";
@@ -9,7 +10,7 @@ export function sourceFile(pack, path) {
   const [name, relative] = texturePath(path);
   const root = pack.roots.get(name);
   const entry = root?.source.entries.get(root.prefix + relative);
-  check(entry, "Missing original");
+  accept(entry, "Missing original", 404);
   check(entry.png, "Damaged or unsupported PNG");
   return entry;
 }
@@ -21,21 +22,22 @@ export function checkRegion(entry, {left, top, width, height}) {
 }
 
 export function validateQuery(query, family = false) {
-  check(query && ["icon", "sprite", "original"].includes(query.kind), "Invalid asset kind");
-  check(query.capped === undefined || query.kind === "icon" && typeof query.capped === "boolean", "Invalid icon size limit");
+  accept(query && ["icon", "sprite", "original"].includes(query.kind), "Invalid asset kind");
+  accept(query.capped === undefined || query.kind === "icon" && typeof query.capped === "boolean", "Invalid icon size limit");
   if (query.kind === "original") {
-    texturePath(query.path);
+    accept(typeof query.path === "string", "Invalid texture path");
+    try { texturePath(query.path); } catch (error) { throw new Refusal(error.message); }
     return;
   }
   const valid = name => typeof name === "string" && !!name && name.length <= 512;
-  check((query.type === undefined && valid(query.category)) ||
+  accept((query.type === undefined && valid(query.category)) ||
     (query.category === undefined && valid(query.type)), "Specify either type or category");
-  check(valid(query.name) || family && query.name === undefined, "Expected asset name");
-  check(query.state === undefined || query.kind === "sprite" && query.state &&
+  accept(valid(query.name) || family && query.name === undefined, "Expected asset name");
+  accept(query.state === undefined || query.kind === "sprite" && query.state &&
     typeof query.state === "object" && !Array.isArray(query.state), "Invalid sprite state");
   if (query.state && Object.hasOwn(query.state, "columns1")) {
     const {direction, columns1} = query.state;
-    check(groundTypes.includes(query.type) && Object.keys(query.state).length === 2 &&
+    accept(groundTypes.includes(query.type) && Object.keys(query.state).length === 2 &&
       Number.isInteger(direction) && direction >= 0 && direction <= 14 && direction % 2 === 0 &&
       columns1 && typeof columns1 === "object" && !Array.isArray(columns1) &&
       Object.keys(columns1).length === railway.length && railway.every(([part]) =>
@@ -44,11 +46,11 @@ export function validateQuery(query, family = false) {
     return;
   }
   for (const [field, value] of Object.entries(query.state ?? {})) {
-    if (field === "direction") check(valid(value) || Number.isInteger(value) && value >= 0 && value < 16,
+    if (field === "direction") accept(valid(value) || Number.isInteger(value) && value >= 0 && value < 16,
       "Invalid direction");
-    else if (field === "color") check(valid(value), "Invalid signal color");
-    else if (field === "elevation") check(["ground", "elevated"].includes(value), "Invalid elevation");
-    else check(["variation", "alignment", "frame"].includes(field) && Number.isSafeInteger(value) && value >= 0,
+    else if (field === "color") accept(valid(value), "Invalid signal color");
+    else if (field === "elevation") accept(["ground", "elevated"].includes(value), "Invalid elevation");
+    else accept(["variation", "alignment", "frame"].includes(field) && Number.isSafeInteger(value) && value >= 0,
       "Unrecognized or invalid sprite state");
   }
 }
