@@ -36,7 +36,7 @@ function describe(path, staged, executable = false) {
   return entry;
 }
 
-export function sources(store, options = {}) {
+export function sources(store, options = {}, announce = () => {}) {
   const {root} = store;
   const stats = {installations: 0, archives: 0, archiveBytes: 0, verifiedFiles: 0};
   const manifestPath = id => join(root, "manifests", id + ".json");
@@ -45,12 +45,15 @@ export function sources(store, options = {}) {
   const known = new Map();
   const summaries = new Map(), skipped = new Set();
   const {log = console.error} = options;
-  const registry = clients(store, options, importInstallation, publish, load);
+  const registry = clients(store, options, importInstallation, publish, load, announce);
 
   async function publish(value) {
     const id = identity(value);
     // Finding a known client again needs no free disk space.
-    if (!await readRecord(manifestPath(id), id).catch(() => undefined)) await writeRecord(manifestPath(id), value);
+    if (!await readRecord(manifestPath(id), id).catch(() => undefined)) {
+      await writeRecord(manifestPath(id), value);
+      announce("sources");
+    }
     known.delete(id);
     return id;
   }

@@ -1,3 +1,5 @@
+import http from "node:http";
+import https from "node:https";
 import {Readable} from "node:stream";
 import {digest} from "../reader/internal.js";
 import {coded, failure, hasCode, invalid, networkCode, statusCode} from "../errors.js";
@@ -60,6 +62,7 @@ export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 10
 
   async function exchange(path, method = "GET", value, binary = false, metadata) {
     const headers = {authorization: "Bearer " + token};
+    // A connection can die without closing, so no answer may take longer than `timeoutMs`.
     /** @type {RequestInit} */
     const options = {method, headers, redirect: "error", signal: AbortSignal.any([
       shutdown.signal, AbortSignal.timeout(timeoutMs)])};
@@ -106,6 +109,45 @@ export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 10
     }
     const bytes = Buffer.concat(chunks);
     return isImage ? bytes : JSON.parse(bytes.toString());
+  }
+
+  // Read an answer that stays open, line by line. `fetch` can't do this, because it keeps the program running and
+  // ends after `timeoutMs`. This isn't one of the counted `requests`, which are for something the program needs.
+  // Resolves when it is over: "closed" after an answer, "silent" when nothing came for `silenceMs`, "refused" by a
+  // service that doesn't have it or can't give it now, and "unreachable" without any answer.
+  /** @typedef {"closed" | "silent" | "refused" | "unreachable"} StreamEnd */
+  /** @returns {Promise<StreamEnd>} */
+  function stream(path, silenceMs, signal, receive) {
+    return new Promise(resolve => {
+      /** @type {StreamEnd} */
+      let end = "unreachable";
+      const call = (endpoint.protocol === "https:" ? https : http).get(base + path, {agent: false, signal, timeout: silenceMs,
+        headers: {authorization: "Bearer " + token, accept: "text/event-stream"}});
+      call.on("socket", socket => {
+        socket.unref();
+        // For a host name, Node can try several addresses, and each attempt forgets this.
+        socket.once("connect", () => socket.unref());
+      });
+      call.on("timeout", () => {
+        end = "silent";
+        call.destroy();
+      });
+      call.on("response", response => {
+        end = response.statusCode === 200 && response.headers["content-type"]?.split(";")[0] === "text/event-stream" ? "closed" : "refused";
+        if (end === "refused") return call.destroy();
+        let rest = "";
+        response.setEncoding("utf8");
+        response.on("data", text => {
+          const lines = (rest + text).split("\n");
+          rest = /** @type {string} */ (lines.pop());
+          for (const line of lines) receive(line);
+        });
+        // The end of the call below says the same.
+        response.on("error", () => {});
+      });
+      call.on("error", () => {});
+      call.on("close", () => resolve(end));
+    });
   }
 
   /** @param {any} descriptor @param {import("../index.js").AssetErrorCode} [code] */
@@ -207,5 +249,5 @@ export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 10
     cache.clear();
     retained = 0;
   }
-  return {check, next, request, image, getSourceOriginal, close, stats};
+  return {check, next, request, stream, image, getSourceOriginal, close, stats};
 }

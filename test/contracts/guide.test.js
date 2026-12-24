@@ -31,7 +31,7 @@ async function run(code, scope = {}, modules = {}) {
   return exported;
 }
 
-const covered = {"consumers/atlas.md": 2, "consumers/integrating.md": 6, "consumers/service.md": 5, "consumers/blueprints.md": 2, "chat-relay.md": 1};
+const covered = {"consumers/atlas.md": 2, "consumers/integrating.md": 6, "consumers/service.md": 6, "consumers/blueprints.md": 2, "chat-relay.md": 1};
 
 test("no page of the consumer guide has an example without a test", async () => {
   const pages = (await readdir(new URL("consumers/", docs))).map(page => "consumers/" + page);
@@ -148,6 +148,7 @@ test("the examples for a direct connection run against a real service", async t 
   // The examples of this page belong together. The last lines show what they found.
   const code = (await examples("consumers/service.md")).join("\n") + `
     unsubscribe();
+    stop();
     await client.close();
     found.push(report.phase, sources.length, plate.image.width, quality.image.width, response.layers.length, metal.role);`;
   const found = [], quiet = ["log", "warn"].map(method => t.mock.method(console, method, () => {}));

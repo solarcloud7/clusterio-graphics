@@ -11,6 +11,7 @@ const files = [
   "belts/index.d.ts",
   "belts/index.js",
   "client/connection.js",
+  "client/events.js",
   "client/remote.d.ts",
   "client/remote.js",
   "client/transport.js",

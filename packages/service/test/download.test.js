@@ -11,7 +11,7 @@ import {describeMount} from "../src/acquisition/storage.js";
 import {listen, openService} from "../src/index.js";
 import {readRecord, writeRecord} from "../src/storage/store.js";
 import {base, emitDump, game, installation, sha} from "../../../test/fixtures/installation.mjs";
-import {failing} from "./faulty.mjs";
+import {failing, replace} from "./faulty.mjs";
 
 const windows = process.platform === "win32";
 const supported = ["win32-x64", "linux-x64"].includes(process.platform + "-" + process.arch);
@@ -22,7 +22,7 @@ const selection = "clusterio.default";
 const spec = {game, mods: [base, {name: "quality", version: game}]};
 
 // Pack a generated client the way Factorio does, in one top folder, and serve it like factorio.com.
-async function site(t, {respond, sums} = {}) {
+async function site(t, {respond, sums, settleMs = 20} = {}) {
   const f = await installation(t);
   const folder = join(f.dir, "Factorio_" + game);
   await rename(f.client, folder);
@@ -47,7 +47,7 @@ async function site(t, {respond, sums} = {}) {
   t.after(() => { server.closeAllConnections(); server.close(); });
   const clientRoot = join(f.dir, "clients");
   await mkdir(clientRoot);
-  const options = {directory: join(f.dir, "private"), clientRoot, clientDownloads: true, retryMs: 5, settleMs: 20, recheckMs: 0,
+  const options = {directory: join(f.dir, "private"), clientRoot, clientDownloads: true, retryMs: 5, settleMs, recheckMs: 0,
     factorioUrl: "http://127.0.0.1:" + server.address().port, run: (_, __, {cwd}) => emitDump(cwd, {item: {}, recipe: {}})};
   const api = await openService(options);
   t.after(() => api.close());
@@ -260,17 +260,18 @@ test("a client installed by another program is noticed once it is complete", {sk
 });
 
 test("a client that is still being copied is looked at again when it is complete", {skip: !supported}, async t => {
-  const f = await site(t), source = join(f.dir, "Factorio_" + game), target = join(f.clientRoot, game);
+  const f = await site(t, {settleMs: 400}), source = join(f.dir, "Factorio_" + game), target = join(f.clientRoot, game);
   await cp(join(source, "bin"), join(target, "bin"), {recursive: true});
-  // It grows while the library looks, so nothing is read yet.
-  const looking = f.api.select(selection, spec, {packId: 1});
-  for (let i = 0; i < 20; i++) {
-    await writeFile(join(target, "part-" + i), "");
+  // It grows for as long as the library looks, so nothing is read yet.
+  let looking = true, parts = 0;
+  const first = f.api.select(selection, spec, {packId: 1}).finally(() => { looking = false; });
+  while (looking) {
+    await writeFile(join(target, "part-" + parts++), "");
     await wait(5);
   }
-  assert.equal((await looking).phase, "acquiring");
+  assert.equal((await first).phase, "acquiring");
   assert.deepEqual(f.api.dashboard().clients, []);
-  for (let i = 0; i < 20; i++) await rm(join(target, "part-" + i));
+  for (let i = 0; i < parts; i++) await rm(join(target, "part-" + i));
   // Stopped halfway, it is refused, and read again once more files arrive.
   assert.equal((await f.api.select(selection, spec, {packId: 1})).phase, "acquiring");
   assert.equal(f.api.dashboard().clients[0].verification, "rejected");
@@ -398,4 +399,59 @@ test("a running download is reported until it ends, and blocks another one", {sk
   arrived.resolve();
   assert.equal((await f.settled()).phase, "ready");
   assert.throws(() => f.api.downloadClient(wanted), /already installed/);
+});
+
+test("every phase of a download is announced at once, and its progress about once a second", {skip: !supported}, async t => {
+  const f = await site(t, {respond({response, bytes}) {
+    response.writeHead(200, {"content-length": bytes.length});
+    // Many small pieces over more than a second.
+    void (async () => {
+      const size = Math.ceil(bytes.length / 120);
+      for (let at = 0; at < bytes.length; at += size) {
+        response.write(bytes.subarray(at, at + size));
+        await wait(12);
+      }
+      response.end();
+    })();
+    return true;
+  }});
+  const seen = [], pieces = new Set(), started = performance.now();
+  t.after(f.api.onChange(({parts}) => {
+    // The unpacked client is also a new source.
+    if (!parts.includes("dashboard")) return;
+    const {phase, received, total} = f.api.dashboard().downloads.current;
+    seen.push(phase);
+    if (phase === "downloading") pieces.add([received, total].join("/"));
+  }));
+  f.api.downloadClient(wanted);
+  assert.equal((await f.settled()).phase, "ready");
+  await t.waitFor(() => assert.equal(seen.at(-1), "ready"));
+  assert.deepEqual([...new Set(seen)], ["downloading", "checking", "unpacking", "verifying", "ready"]);
+  const seconds = Math.ceil((performance.now() - started) / 1000);
+  // The start, the answer with the size, and then one for each second.
+  assert(pieces.size > 2, [...pieces].join());
+  assert(pieces.size <= 2 + seconds, [...pieces].join());
+});
+
+test("a failed download and other free space are announced", {skip: !supported}, async t => {
+  const f = await site(t, {respond({response}) { response.writeHead(403).end(); return true; }}), real = fsPromises.statfs;
+  let phase;
+  const announced = t.mock.fn(() => { phase = f.api.dashboard().downloads.current.phase; });
+  t.after(f.api.onChange(announced));
+  f.api.downloadClient(wanted);
+  await f.settled();
+  await t.waitFor(() => assert.equal(phase, "failed"));
+  let freeBytes = 5;
+  replace(t, fsPromises, "statfs", async path => ({...await real(path), bavail: freeBytes, bsize: 1}));
+  await f.api.checkAccount(wanted);
+  await wait(20);
+  announced.mock.resetCalls();
+  // Nothing else is different after this test of the account.
+  await f.api.checkAccount(wanted);
+  await wait(20);
+  assert.equal(announced.mock.callCount(), 0);
+  freeBytes = 4;
+  await f.api.checkAccount(wanted);
+  await t.waitFor(() => assert.deepEqual(announced.mock.calls.map(({arguments: [change]}) => change), [{parts: ["dashboard"]}]));
+  assert.equal(f.api.dashboard().downloads.storage.freeBytes, 4);
 });

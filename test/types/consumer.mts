@@ -5,7 +5,7 @@ export function savedRail(profile: RailProfile) {
     direction: 8, x: -47, y: -47});
 }
 
-import {AssetLibrary, pixelDigestV1, type AssetContext, type AssetPack} from "@solarcloud7/clusterio-asset-library";
+import {AssetLibrary, pixelDigestV1, serviceParts, type AssetContext, type AssetPack, type ServicePart} from "@solarcloud7/clusterio-asset-library";
 
 async function preview(pack: AssetPack) {
   const snapshot = await pack.snapshot();
@@ -71,6 +71,12 @@ export async function service(url: string, token: string) {
       const {bytes, work} = await client.getSourceOriginal(source.id, files[0]);
       console.log(bytes.length, work?.definitionRuns);
     }
+    const stop = client.onChange(({parts, selections}) => {
+      const first: ServicePart | undefined = parts.find(part => part === serviceParts[0]);
+      if (first && selections?.includes("default")) stop();
+      // @ts-expect-error A misspelled part is found before it runs.
+      if (parts.includes("dashbord")) stop();
+    });
     await client.declare("map", {required: [{kind: "sprite", type: "rail-signal"}]});
     await client.declare("relay", {required: [{kind: "icon", category: "item", capped: true}]});
     // @ts-expect-error Only icons have a size limit.

@@ -6,6 +6,7 @@ import {check, maxArchive} from "../storage/store.js";
 import {controllerDefault, inScope} from "../packs/dashboard.js";
 import {label} from "../packs/selections.js";
 import {measure} from "../work.js";
+import {eventStreams} from "./events.js";
 
 function fail(status, message) {
   throw new Refusal(message, status);
@@ -52,6 +53,9 @@ async function body(request) {
   return value;
 }
 
+// The answer that stays open. Every other one is complete.
+const stream = Symbol("stream");
+
 async function route(service, request, role) {
   let url, parts;
   try {
@@ -66,6 +70,7 @@ async function route(service, request, role) {
   function permit(condition) {
     if (!role.admin && !condition) fail(403, "Not authorized for this operation");
   }
+  if (collection === "events" && parts.length === 2 && read) return stream;
   if (collection === "dashboard" && parts.length === 2 && read) {
     permit(!!role.selection);
     return service.dashboard(role.selection);
@@ -139,7 +144,7 @@ async function route(service, request, role) {
 // No network operation chooses a local path or address, or invokes an arbitrary executable. A client
 // download names only a version and edition, and must match the checksum Factorio publishes.
 export async function listen(service, options) {
-  const {host = "127.0.0.1", port = 0, log = console.error} = options;
+  const {host = "127.0.0.1", port = 0, log = console.error, keepAliveMs} = options;
   const logged = new Map();
   // A page asks for many pictures at once, so the same fault is written once a minute.
   function report(request, status, error) {
@@ -150,7 +155,7 @@ export async function listen(service, options) {
     logged.set(text, now);
     log("Request failed. " + text);
   }
-  const authenticate = authorize(options);
+  const authenticate = authorize(options), streams = eventStreams(service, keepAliveMs);
   const stats = {requests: 0, downloads: 0, imageBytes: 0};
   const server = createServer(async (request, response) => {
     stats.requests++;
@@ -159,6 +164,7 @@ export async function listen(service, options) {
     try {
       const role = authenticate(request.headers.authorization);
       const {result, counts} = await measure(() => route(service, request, role));
+      if (result === stream) return void streams.start(response, role);
       response.setHeader("x-asset-work", JSON.stringify(counts));
       const image = Buffer.isBuffer(result);
       const bytes = image ? result : Buffer.from(JSON.stringify(result));
@@ -183,6 +189,9 @@ export async function listen(service, options) {
   return {
     url: "http://" + (address.family === "IPv6" ? "[" + address.address + "]" : address.address) + ":" + address.port,
     stats,
-    close: () => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())),
+    close: () => new Promise((resolve, reject) => {
+      server.close(error => error ? reject(error) : resolve());
+      streams.close();
+    }),
   };
 }

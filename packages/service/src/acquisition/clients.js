@@ -2,6 +2,7 @@ import {createHash} from "node:crypto";
 import {lstat, readFile, readdir, realpath} from "node:fs/promises";
 import {basename, join, resolve} from "node:path";
 import {setTimeout as wait} from "node:timers/promises";
+import {isDeepStrictEqual} from "node:util";
 import {accept, describe, passing} from "../refusal.js";
 import {check, digest, identity, maxTexture, readRecord, skip, stamp, writeRecord} from "../storage/store.js";
 import {exact, program} from "./paths.js";
@@ -61,7 +62,7 @@ function summary(id, game, source) {
 }
 
 export function clients(store, {clientRoot, immutableClients = false, settleMs = 2_000, recheckMs = 10_000,
-  log = console.error}, scan, publish, load) {
+  log = console.error}, scan, publish, load, announce = () => {}) {
   const records = new Map(), locations = new Map(), pending = new Map();
   // Folders that are read again right now, when each one was last looked at, and what the last failed attempt found.
   const rereading = new Map(), looked = new Map(), failures = new Map();
@@ -71,10 +72,23 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
   const list = () => [...records.values()];
   const find = id => list().find(row => row.manifest === id && row.verification === "verified");
 
+  // Tell the listeners if a client is different since the last time. Call it after every change of a row.
+  let told = [];
+  function tell() {
+    const rows = structuredClone(list()), before = told;
+    if (isDeepStrictEqual(rows, before)) return;
+    told = rows;
+    announce("dashboard");
+    // A selection is outdated or repairable depending on which clients can be used.
+    const usable = rows => rows.map(({id, manifest, version, verification}) => ({id, manifest, version, verification}));
+    if (!isDeepStrictEqual(usable(rows), usable(before))) announce("selections");
+  }
+
   function registered(source, id = source.id) {
     const row = summary(id, source.game, source);
     Object.assign(row, {verification: "verified", verifiedAt: new Date().toISOString()});
     records.set(id, row);
+    tell();
     return row;
   }
 
@@ -125,6 +139,7 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
     let row = prior ?? summary(id, "unknown");
     row.location = directory;
     records.set(id, row);
+    tell();
     try {
       check(await realpath(directory) === directory, "Linked client directory");
       const metadata = join(directory, "data", "base", "info.json");
@@ -150,6 +165,7 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
           row.manifest ? "Client files changed. Restore the verified build." : "Invalid or unreadable Factorio client.";
       } else unread(row, name, error);
     }
+    tell();
     return row;
   }
 
@@ -166,6 +182,7 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
     complaints.set(id, {code: error.code, path});
     log("Factorio client " + basename(row.location) + " couldn't be read. " + describe(error));
     if (!passing(error)) row.reason = unreadReason(error);
+    tell();
   }
   // One picture only settles its own trouble, and a complete read settles everything.
   function works(id, path) {
@@ -173,6 +190,7 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
     if (!row || !known || path && known.path !== path) return;
     complaints.delete(id);
     row.reason = null;
+    tell();
   }
 
   // Identify what a folder contains by the size and times of every file, without reading them. An installer moves
@@ -246,6 +264,7 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
   async function install(name) {
     const row = await examine(resolve(clientRoot), name, {fresh: true});
     if (!row.manifest) records.delete(row.id);
+    tell();
     await save();
     return row;
   }
@@ -272,6 +291,7 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
       row.verification = "changed";
       row.reason = "Client files changed or disappeared. Restore the verified build.";
     }
+    tell();
   }
 
   async function locate(id, entry) {
@@ -304,6 +324,7 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
         if (!immutableClients) {
           location(source.id).marks = batch.marks;
           find(source.id).verifiedAt = new Date().toISOString();
+          tell();
         }
         failures.delete(name);
         works(source.id);
@@ -324,6 +345,7 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
     for (const client of list()) {
       if (client.manifest === id) Object.assign(client, {build, edition: edition ?? "unknown"});
     }
+    tell();
   }
   // Another verified client of this version took the place of the one a selection used. One that is still being checked
   // can come back, for example after a passing error at the start.

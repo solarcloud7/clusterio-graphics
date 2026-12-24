@@ -1,5 +1,6 @@
 import {randomUUID} from "node:crypto";
 import {join} from "node:path";
+import {isDeepStrictEqual} from "node:util";
 import {once} from "../concurrency.js";
 import {Refusal, accept, answer, describe, passing} from "../refusal.js";
 import {identity, readRecord, writeRecord} from "../storage/store.js";
@@ -29,13 +30,22 @@ function requirements(value) {
   return result;
 }
 
+// What `status` and `pointer` tell of a selection. The rest is only on the dashboard.
+const visible = ({observation, resolution, previousRevision, ...rest} = {}) => rest;
+
 // Serialize just the durable pointer updates. Resolution and reading are
 // independent. A slow completion may publish its revision, never a newer pointer.
-export async function selections(store, sources, definitions, assets, downloads, {log = console.error} = {}) {
+export async function selections(store, sources, definitions, assets, downloads,
+  {log = console.error, announce = () => {}, listening = () => false} = {}) {
   const file = join(store.root, "assignments.json");
   let state = {selections: {}, applications: {}, prepared: {}, ...await readRecord(file)};
   let tail = Promise.resolve();
-  const jobs = new Map(), confirmations = new Map();
+  const jobs = new Map();
+  // When a selection was last confirmed. This isn't announced, or the regular retry of one application would make
+  // every other one read again.
+  const confirmations = new Map();
+  // What the last status of a selection said, and which ones somebody follows.
+  const answers = new Map(), followed = new Set();
   const get = name => Object.hasOwn(state.selections, name) && state.selections[name];
 
   function update(kind, name, change) {
@@ -43,11 +53,14 @@ export async function selections(store, sources, definitions, assets, downloads,
     const task = tail.then(async () => {
       const current = Object.hasOwn(state[kind], name) ? state[kind][name] : undefined;
       const value = change(current);
-      if (value === current) return value;
+      // Repeating what is known, such as each retry of a selection that waits for a mod, is no change.
+      if (isDeepStrictEqual(value, current)) return current;
       const next = {...state, [kind]: {...state[kind], [name]: value}};
       if (value === undefined) delete next[kind][name];
       await writeRecord(file, next);
       state = next;
+      announce("dashboard");
+      if (kind === "selections" && !isDeepStrictEqual(visible(value), visible(current))) changed(name);
       return value;
     });
     tail = task.catch(() => {});
@@ -79,7 +92,49 @@ export async function selections(store, sources, definitions, assets, downloads,
       iconLimits: true, lastConfirmedAt, requirementsKey: identity(applicationsFor(name)), ...(outdated(selected) && {outdated: true})});
   }
 
+  // Files and pictures change without a record of it, so a status can say something new. Whoever asks first finds out
+  // for everybody.
   async function status(name) {
+    let answer;
+    try {
+      const {lastConfirmedAt, ...value} = answer = await report(name);
+      compare(name, identity(value));
+      return answer;
+    } catch (error) {
+      compare(name, describe(error));
+      throw error;
+    }
+  }
+
+  function compare(name, answer) {
+    if (!get(name)?.revision) return;
+    const known = answers.get(name);
+    answers.set(name, answer);
+    if (known !== undefined && known !== answer) announce("selections", name);
+  }
+
+  // Everybody reads it again now, so its next status is nothing new.
+  function changed(name) {
+    answers.delete(name);
+    announce("selections", name);
+  }
+
+  function follow(name) {
+    if (get(name)) followed.add(name);
+    return status(name);
+  }
+
+  // Only what somebody asked for since the first listener came. A check of every exported selection would load the
+  // definitions of each one again.
+  async function look() {
+    for (const name of [...followed]) {
+      if (!listening()) return followed.clear();
+      if (get(name)?.revision) await status(name).catch(() => { /* It is announced, and whoever reads it gets and logs the error. */ });
+      else if (!get(name)) followed.delete(name);
+    }
+  }
+
+  async function report(name) {
     for (;;) {
       const snapshot = state;
       const value = pointer(name);
@@ -201,7 +256,9 @@ export async function selections(store, sources, definitions, assets, downloads,
     const prior = new Map(keys.map(key => [key, identity(applicationsFor(key))]));
     await update("applications", name, () => result);
     for (const key of keys) {
-      if (!get(key)?.revision || prior.get(key) === identity(applicationsFor(key))) continue;
+      if (prior.get(key) === identity(applicationsFor(key))) continue;
+      changed(key);
+      if (!get(key)?.revision) continue;
       // The declaration is saved. One selection that can't be read doesn't stop the others.
       await status(key).catch(error => log("The artwork of selection " + key + " couldn't be checked. " + describe(error)));
     }
@@ -214,5 +271,5 @@ export async function selections(store, sources, definitions, assets, downloads,
   for (const selected of Object.values(state.selections)) {
     if (selected.installation && selected.definitionIdentity) sources.registry.confirm(selected.installation, selected.definitionIdentity);
   }
-  return {select, retry, remove, pointer, declare, status, dashboard: snapshot, list: () => Object.keys(state.selections).sort()};
+  return {select, retry, remove, pointer, declare, status: follow, look, dashboard: snapshot, list: () => Object.keys(state.selections).sort()};
 }

@@ -1,5 +1,6 @@
 export {listen} from "./api/http.js";
 import {Refusal} from "./refusal.js";
+import {changes} from "./changes.js";
 import {claim} from "./storage/lease.js";
 import {clearStaging} from "./storage/store.js";
 import {downloads} from "./acquisition/download.js";
@@ -44,15 +45,23 @@ export async function openService(options) {
 
 async function initialize(store, options) {
   await clearStaging(store, options.log ?? console.error);
-  const original = sources(store, options);
+  const {announce, onChange, listening, close: silence} = changes();
+  const original = sources(store, options, announce);
   await original.registry.discover();
   const resolver = definitions(store, original, options);
   const measure = railMeasurements(store, resolver, options);
   const images = processor(store, options);
   const library = assets(store, images);
-  const clients = await downloads(options, original.registry);
-  const assignments = await selections(store, original, resolver, library, clients, options);
+  const clients = await downloads(options, original.registry, announce);
+  const {look, ...assignments} = await selections(store, original, resolver, library, clients, {...options, announce, listening});
+  // Files can be deleted, damaged or repaired without this library, and a picture can fail to render. Nothing announces
+  // that: a system doesn't report it reliably for network drives and folders of a container. So one look for all
+  // listeners replaces the checks that each of them would make, and nobody looks while nobody listens.
+  let looking;
+  const timer = setInterval(() => { looking ??= look().finally(() => { looking = undefined; }); }, options.watchMs ?? 30_000);
+  timer.unref();
   const api = Object.freeze({
+    onChange,
     downloadClient: clients.start,
     checkAccount: clients.checkAccount,
     importInstallation: original.importInstallation,
@@ -86,5 +95,9 @@ async function initialize(store, options) {
         processing: images.stats});
     },
   });
-  return {api, stop: clients.close};
+  return {api, async stop() {
+    clearInterval(timer);
+    silence();
+    await Promise.all([clients.close(), looking]);
+  }};
 }

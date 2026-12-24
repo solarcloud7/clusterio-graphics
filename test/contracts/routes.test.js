@@ -4,6 +4,7 @@ import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import test from "node:test";
 import Ajv from "ajv";
+import {serviceParts} from "@solarcloud7/clusterio-asset-library";
 import {listen, openService} from "../../packages/service/src/index.js";
 import {modPin} from "../../packages/service/src/acquisition/paths.js";
 import {Refusal} from "../../packages/service/src/refusal.js";
@@ -12,6 +13,7 @@ import {item, scenario, settings, signal, strip} from "../fixtures/lifecycle.mjs
 const read = path => readFile(new URL("../../" + path, import.meta.url), "utf8");
 const schema = JSON.parse(await read("contracts/asset-service.v1.json"));
 const ajv = new Ajv({strictRequired: false, allowUnionTypes: true}).addSchema(schema, "api");
+assert.deepEqual(schema.definitions.change.properties.parts.items.enum, serviceParts);
 const allows = (name, value) => ajv.getSchema("api#/definitions/" + name)(value);
 
 // Only these computers have a full client to download, so only they check an account.
@@ -35,7 +37,7 @@ test("every route of the service is in the contract and answers as it says", asy
   t.after(() => http.close());
   const account = {version: "2.1.25", edition: "alpha", username: "engineer", token: "test"};
   const {files: [file]} = await service.listArtwork(id), samples = {
-    "GET dashboard": [""], "GET sources": [""], "GET stats": [""], "GET selections": [""], "POST clients": ["", account], "POST account": ["", account],
+    "GET dashboard": [""], "GET sources": [""], "GET stats": [""], "GET events": [""], "GET selections": [""], "POST clients": ["", account], "POST account": ["", account],
     "GET selections/{name}": ["default"], "GET selections/{name}/status": ["default/status"],
     "POST selections/{name}": ["other", {spec, packId: 1, expected: null}], "POST selections/{name}/retry": ["default/retry", {generation}],
     "DELETE selections/{name}": ["other"], "POST inspect": ["", {...spec, mods: [...spec.mods, {...paint, name: "missing", sha1: "a".repeat(40)}]}],
@@ -71,11 +73,19 @@ test("every route of the service is in the contract and answers as it says", asy
       continue;
     }
     assert.equal(reply.status, 200, name);
+    // This answer stays open, so only its first message is read here.
+    if (name === "GET events") {
+      const reader = reply.body.getReader(), {value} = await reader.read();
+      assert(allows(answer, JSON.parse(/^data: (.+)\n\n$/.exec(Buffer.from(value))[1])));
+      await reader.cancel();
+      continue;
+    }
     assert(allows("work", JSON.parse(reply.headers.get("x-asset-work"))));
     if (!answer) assert.equal(reply.headers.get("content-type"), "image/png");
     else assert(allows(answer, await reply.json()), name + ": " + ajv.errorsText(ajv.getSchema("api#/definitions/" + answer).errors));
   }
-  const routed = [...(await read("packages/service/src/api/http.js")).matchAll(/\bservice\.(\w+)\(/g)].map(([, name]) => name);
+  const sources = await read("packages/service/src/api/http.js") + await read("packages/service/src/api/events.js");
+  const routed = [...sources.matchAll(/\bservice\.(\w+)\(/g)].map(([, name]) => name);
   assert.deepEqual([...called].sort(), [...new Set(routed)].sort(), "A route is missing in the contract");
 });
 

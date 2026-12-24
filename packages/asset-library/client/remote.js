@@ -6,6 +6,7 @@ import {digest, limits} from "../reader/internal.js";
 import {iconQuery, signalQuery} from "../reader/selection.js";
 import {uniqueIcons} from "../images/core.js";
 import {failure, invalid} from "../errors.js";
+import {follow} from "./events.js";
 import {segment, sha, transport} from "./transport.js";
 
 // The most that the service answers in one request.
@@ -181,11 +182,11 @@ async function attempt(call, failed) {
   try { await call(); } catch (error) { failed(error); }
 }
 
-// An unchanged revision can lose or regain a required file. Share a coverage
-// check across the session's subscribers instead of polling just the pointer.
+// Read the status of a selection whenever it could have changed, once for all its listeners. An unchanged revision can
+// also lose or regain a required file.
 function monitor(status, pollMs, health, report) {
   const listeners = new Set();
-  let last, busy = false;
+  let last, busy = false, again = false, timer;
   // A busy listener gets the latest state when it is done. It never delays the others or the next check.
   async function deliver(item, value) {
     item.next = value;
@@ -198,15 +199,26 @@ function monitor(status, pollMs, health, report) {
     }
     item.busy = false;
   }
-  async function poll() {
-    if (busy || !listeners.size) return;
+  async function check() {
+    // The answer that is on its way can be older than this change.
+    again = true;
+    if (busy) return;
     busy = true;
-    try {
-      const value = await status();
-      if (listeners.size) announce(value);
-    } catch (error) {
-      if (listeners.size) health.failed(error);
-    } finally { busy = false; }
+    while (again && listeners.size) {
+      again = false;
+      clearTimeout(timer);
+      try {
+        const value = await status();
+        if (listeners.size) announce(value);
+      } catch (error) {
+        if (!listeners.size) break;
+        health.failed(error);
+        // Wait before another attempt. No event says that a failed answer would work now.
+        timer = setTimeout(check, pollMs);
+        timer.unref();
+      }
+    }
+    busy = false;
   }
   function announce(value) {
     health.answered();
@@ -216,15 +228,13 @@ function monitor(status, pollMs, health, report) {
     last = key;
     if (changed) for (const item of [...listeners]) void deliver(item, value);
   }
-  const timer = setInterval(poll, pollMs);
-  timer.unref();
-  return {listeners, poll, close() { clearInterval(timer); listeners.clear(); }};
+  return {listeners, check, close() { clearTimeout(timer); listeners.clear(); }};
 }
 
 /** @type {Set<import("../index.js").AssetErrorCode>} */
 const outage = new Set(["UNREACHABLE", "TIMEOUT", "SERVICE_UNAVAILABLE"]);
 
-// Every subscribed selection notices the same outage at each check. Announce it once, and once when all answer again.
+// Every subscribed selection notices the same outage by itself. Announce it once, and once when all answer again.
 function failures(report, onRestored) {
   // Nobody checks a selection after its last listener left. What it reported stays open until the next answer.
   const failing = new Map(), left = new Set();
@@ -240,9 +250,11 @@ function failures(report, onRestored) {
       left.clear();
       if (open && !failing.size) onRestored();
     },
+    // Says whether another selection has to answer now, because only an answer ends the failure.
     forget() {
       if (failing.has(name)) left.add(failing.get(name));
       failing.delete(name);
+      return left.size > 0;
     },
   });
 }
@@ -258,7 +270,7 @@ export function connectService(options) {
   if (!Number.isSafeInteger(pollMs) || pollMs <= 0) {
     throw failure("INVALID_ARGUMENT", "Invalid poll interval. pollMs needs a whole number above 0.");
   };
-  const io = transport(options);
+  const io = transport(options), events = follow(io, pollMs);
   const report = error => void attempt(() => onError(error),
     failure => process.emitWarning(format("Asset Library: onError failed. %s", failure)));
   const subscriptions = new Map(), healthOf = failures(report, () => void attempt(onRestored, report));
@@ -289,16 +301,22 @@ export function connectService(options) {
     function onChange(listener) {
       io.check();
       const health = healthOf(name);
-      if (!subscriptions.has(name)) subscriptions.set(name, monitor(status, pollMs, health, report));
-      const group = subscriptions.get(name);
+      const existing = subscriptions.get(name), group = existing ?? monitor(status, pollMs, health, report);
       const item = {listener};
       group.listeners.add(item);
-      if (group.listeners.size === 1) void group.poll();
+      if (!existing) {
+        subscriptions.set(name, group);
+        void group.check();
+        group.leave = events.add(({parts, selections}) => {
+          if (parts.includes("selections") && (selections?.includes(name) ?? true)) void group.check();
+        });
+      }
       return () => {
         if (!group.listeners.delete(item) || group.listeners.size) return;
+        group.leave();
         group.close();
         subscriptions.delete(name);
-        health.forget();
+        if (health.forget()) for (const other of subscriptions.values()) void other.check();
       };
     }
     return Object.freeze({status, snapshot, onChange,
@@ -309,6 +327,10 @@ export function connectService(options) {
 
   return Object.freeze({
     forPack, principal: () => forPack("default"), pointer,
+    onChange(listener) {
+      io.check();
+      return events.add(change => void attempt(() => listener(structuredClone(change)), report));
+    },
     // A revision never changes, so it stays readable after its selection moved on.
     // It has no selection, so there is nothing to compare for freshness or a rail profile.
     openRevision(revision, options) {
@@ -346,6 +368,7 @@ export function connectService(options) {
       new URLSearchParams({name, version}), "PUT", stream, true),
     stats: () => ({...io.stats}),
     async close() {
+      events.close();
       for (const group of subscriptions.values()) group.close();
       subscriptions.clear();
       io.close();

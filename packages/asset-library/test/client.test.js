@@ -319,19 +319,27 @@ test("snapshots of one publication share its request after another publication's
   for (const png of pngs) assert.deepEqual(png, image([2]));
 });
 
-// Answer the status of each selection, and count the checks so that a test can wait for the next ones.
-function watched(t, options) {
+// The state of a selection whose requests get no answer.
+const down = Symbol("down");
+
+// Serve the status of each selection, and count the checks so that a test can wait for the next ones. Like a service
+// from before there were events, it doesn't know their address, so the client has to ask.
+async function watched(t, options) {
   const states = {}, checks = {}, errors = [], restored = t.mock.fn();
-  t.mock.method(globalThis, "fetch", async url => {
-    const name = url.split("/").at(-2), state = states[name];
+  const server = createServer((request, response) => {
+    const answer = (status, value) => response.writeHead(status, {"content-type": "application/json"}).end(JSON.stringify(value));
+    if (request.url === "/v1/events") return answer(404, {error: "Unknown service request"});
+    const name = request.url.split("/").at(-2), state = states[name];
     checks[name] = (checks[name] ?? 0) + 1;
-    if (state instanceof Error) throw state;
-    if (state === null) return Response.json(null);
-    return typeof state === "number" ? Response.json({error: "Synthetic " + state}, {status: state}) : Response.json({name, phase: state});
+    if (state === down) return request.socket.destroy();
+    if (state === null) return answer(200, null);
+    return typeof state === "number" ? answer(state, {error: "Synthetic " + state}) : answer(200, {name, phase: state});
   });
-  const client = AssetLibrary.connectService({url: "http://127.0.0.1", token: "test", pollMs: 2,
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const client = AssetLibrary.connectService({url: "http://127.0.0.1:" + server.address().port, token: "test", pollMs: 2,
     onError: error => errors.push(error), onRestored: restored, ...options});
-  t.after(() => client.close());
+  t.after(async () => { await client.close(); server.close(); server.closeAllConnections(); });
   // The answer to a check that already started can still be the old one.
   const checked = async (...names) => {
     const goals = names.map(name => (checks[name] ?? 0) + 2);
@@ -341,7 +349,7 @@ function watched(t, options) {
 }
 
 test("a slow listener neither stops the others nor misses the latest state", async t => {
-  const {client, states, checked} = watched(t);
+  const {client, states, checked} = await watched(t);
   states.a = "acquiring";
   const slow = [], quick = [], gate = Promise.withResolvers();
   const pack = client.forPack("a");
@@ -359,14 +367,14 @@ test("a slow listener neither stops the others nor misses the latest state", asy
 });
 
 test("an outage is announced once for all subscriptions, and so is its end", async t => {
-  const {client, states, errors, restored, checked} = watched(t);
+  const {client, states, errors, restored, checked} = await watched(t);
   Object.assign(states, {a: "ready", b: "ready"});
   const changes = t.mock.fn();
   client.forPack("a").onChange(changes);
   const leave = client.forPack("b").onChange(changes);
   await checked("a", "b");
   for (const round of [1, 2]) {
-    states.a = states.b = new TypeError("fetch failed");
+    states.a = states.b = down;
     await checked("a", "b");
     // A service that is starting again belongs to the same outage.
     states.a = 503;
@@ -392,8 +400,8 @@ test("an outage is announced once for all subscriptions, and so is its end", asy
 });
 
 test("the end of an outage is announced although a failing selection is no longer followed", async t => {
-  const {client, states, errors, restored, checked} = watched(t);
-  const down = new TypeError("fetch failed"), ignore = () => {};
+  const {client, states, errors, restored, checked} = await watched(t);
+  const ignore = () => {};
   Object.assign(states, {a: down, b: down});
   const leave = ["a", "b"].map(name => client.forPack(name).onChange(ignore));
   await checked("a", "b");
@@ -416,7 +424,7 @@ test("the end of an outage is announced although a failing selection is no longe
 });
 
 test("a check that can't be made or understood reaches onError and the next one still runs", async t => {
-  const {client, states, errors, restored, checked} = watched(t);
+  const {client, states, errors, restored, checked} = await watched(t);
   states.a = null;
   const changes = t.mock.fn();
   client.forPack("a").onChange(changes);
@@ -434,7 +442,7 @@ test("a check that can't be made or understood reaches onError and the next one 
 test("a program whose own callbacks throw keeps running and keeps getting changes", async t => {
   const warned = t.mock.method(process, "emitWarning", () => {});
   for (const fail of [() => { throw Error("Synthetic callback"); }, async () => { throw Error("Synthetic callback"); }]) {
-    const {client, states, checked} = watched(t, {onError: fail, onRestored: fail});
+    const {client, states, checked} = await watched(t, {onError: fail, onRestored: fail});
     warned.mock.resetCalls();
     states.a = "acquiring";
     const seen = [];
