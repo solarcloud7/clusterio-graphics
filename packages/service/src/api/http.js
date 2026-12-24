@@ -2,6 +2,7 @@ import {timingSafeEqual} from "node:crypto";
 import {createServer} from "node:http";
 import {once} from "node:events";
 import {check, maxArchive} from "../storage/store.js";
+import {inScope} from "../packs/dashboard.js";
 import {label} from "../packs/selections.js";
 import {measure} from "../work.js";
 
@@ -30,6 +31,9 @@ function authorize({readToken, adminToken, controllerToken, controllerSelection 
     fail(401, "Authentication required");
   };
 }
+
+// Besides its default selection, a controller keeps one for each version and pack it exports.
+const owns = ({selection}, name) => !!selection && inScope(selection, name);
 
 async function body(request) {
   if (request.headers["content-type"] !== "application/json") fail(415, "Expected JSON");
@@ -62,11 +66,15 @@ async function route(service, request, role) {
     permit(role.selection);
     return service.downloadClient(await body(request));
   }
+  if (collection === "account" && parts.length === 2 && post) {
+    permit(role.selection);
+    return service.checkAccount(await body(request));
+  }
   if (collection === "selections") {
     if (read && parts.length === 2) return service.list();
     if (parts.length === 3) {
       if (read) return service.pointer(name);
-      permit(role.selection === name);
+      permit(owns(role, name));
       if (method === "DELETE") return service.remove(name, url.searchParams.get("expected") ?? undefined);
       if (post) {
         const {spec, packId, expected} = await body(request);
@@ -75,7 +83,7 @@ async function route(service, request, role) {
     }
     if (parts.length === 4 && read && action === "status") return service.status(name);
     if (parts.length === 4 && post && action === "retry") {
-      permit(role.selection === name);
+      permit(owns(role, name));
       return service.retry(name, (await body(request)).generation);
     }
   } else if (collection === "applications" && parts.length === 3) {

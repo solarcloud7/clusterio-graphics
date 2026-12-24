@@ -3,7 +3,8 @@ import {Alert, Button, Empty, Input, Select, Spin, Tabs, theme} from "antd";
 import {PageHeader, PageLayout} from "@clusterio/web_ui";
 import {ArtworkViewer} from "./artwork-viewer.jsx";
 import {Items} from "./items.jsx";
-import {LibraryStatus} from "./library-status.jsx";
+import {Overview, useStatus} from "./overview.jsx";
+import {useUpdates} from "./updates.js";
 import {count, plural} from "./format.js";
 import css from "./artwork-browser.css?inline";
 
@@ -14,18 +15,21 @@ const group = source => source.kind + "/" + source.name;
 function useSources(client) {
   const [state, setState] = useState({loading: true, revision: 0});
   const latest = useRef(0);
-  const refresh = useCallback(() => {
-    const request = ++latest.current;
-    setState(previous => ({...previous, loading: true}));
-    client.listSources().then(
-      sources => request === latest.current && setState(({revision}) => ({sources, revision: revision + 1})),
-      error => request === latest.current && setState(previous => ({...previous, loading: false, error: error.message})));
+  // Only a different list replaces the one on the page, so an open folder stays as it is.
+  const refresh = useCallback(async () => {
+    const request = ++latest.current, isLatest = () => request === latest.current;
+    try {
+      const sources = await client.listSources();
+      if (isLatest()) setState(previous => !previous.loading && !previous.error && JSON.stringify(previous.sources) === JSON.stringify(sources)
+        ? previous : {sources, revision: previous.revision + 1});
+    } catch (error) { if (isLatest()) setState(previous => ({...previous, loading: false, error: error.message})); }
   }, [client]);
   useEffect(() => {
-    refresh();
+    void refresh();
     return () => { latest.current++; };
   }, [refresh]);
-  return [state, refresh];
+  useUpdates(refresh);
+  return state;
 }
 
 // Folder browsing indexes every path in the background, one metadata page at
@@ -208,10 +212,19 @@ function SourceBrowser({client, sources, revision, source, onSource}) {
 
 export function ArtworkBrowser({client, statusClient, access}) {
   const {token} = theme.useToken();
-  const [{sources, revision, loading, error}, refresh] = useSources(client);
+  const {sources, revision, loading, error} = useSources(client);
   const [chosen, setChosen] = useState();
-  const [refreshes, setRefreshes] = useState(0);
   const [view, setView] = useState("items");
+  const [status, ask] = useStatus(statusClient);
+  const browser = useRef(null);
+  // The default pack, until somebody opens another export.
+  const [chosenPair, setPair] = useState();
+  const main = status.status?.selected, ownPair = main?.runtimeVersion ? {version: main.runtimeVersion, packId: main.packId} : undefined;
+  const pair = chosenPair && !(chosenPair.version === ownPair?.version && chosenPair.packId === ownPair.packId) ? chosenPair : undefined;
+  const pairKey = pair ? pair.version + "/" + pair.packId : "";
+  const items = useMemo(() => pair ? {...client, listItems: query => client.listItems({...query, pair})} : client, [client, pairKey]);
+  // Until something exists to browse, setup has the page to itself.
+  const browsable = !statusClient || pair || status.status?.selected?.revision || sources?.length > 0;
   // Start with the files when there is no pack to show. Afterwards only the viewer switches.
   const settled = useRef(false);
   const start = useCallback(state => {
@@ -231,24 +244,23 @@ export function ArtworkBrowser({client, statusClient, access}) {
   };
   const files = <>
     {error && <Alert type="error" showIcon message="Couldn't load sources" description={<>
-      Reason: {error}{sources && <><br/>The files below are from the last successful refresh.</>}</>}/>}
+      Reason: {error}{sources && <><br/>The files below were loaded earlier.</>}</>}/>}
     {!sources && loading && <Spin/>}
     {sources?.length === 0 && <Empty description={<>No artwork has been imported yet.<br/>
-      Import a mod or installation into the Asset Library service, then refresh.</>}/>}
+      It appears here once the library has the game files and a mod pack.</>}/>}
     {source && <SourceBrowser key={source.id} client={client} sources={sources} revision={revision}
       source={source} onSource={setChosen}/>}
   </>;
   return <PageLayout nav={[{name: "Asset Library"}]}>
     <style>{css}</style>
     <div className="al-page" style={colors}>
-      <PageHeader title="Asset Library" subTitle="Items and original files"
-        // Ant Design can leave its hidden loading icon behind, so name the button here.
-        extra={<Button onClick={() => { refresh(); setRefreshes(value => value + 1); }} loading={loading} aria-label="Refresh" aria-busy={loading}>Refresh</Button>}/>
-      {statusClient && <LibraryStatus client={statusClient} refreshes={refreshes} access={access}/>}
-      <Tabs activeKey={view} onChange={choose} items={[
-        {key: "items", label: "Items", children: <Items client={client} refreshes={refreshes} colors={colors} onFirst={start}/>},
+      <PageHeader title="Asset Library"/>
+      {statusClient && <Overview state={status} client={statusClient} access={access} onChanged={ask}
+        onView={next => { setPair({version: next.version, packId: next.packId}); choose("items"); requestAnimationFrame(() => browser.current?.scrollIntoView({block: "start"})); }}/>}
+      {browsable && <div ref={browser} className={statusClient ? "al-browser al-panel" : "al-browser"}><Tabs activeKey={view} onChange={choose} items={[
+        {key: "items", label: "Items", children: <Items key={pairKey} client={items} colors={colors} onFirst={start}/>},
         {key: "files", label: "Files", children: files},
-      ]}/>
+      ]}/></div>}
     </div>
   </PageLayout>;
 }

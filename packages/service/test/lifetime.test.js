@@ -136,7 +136,7 @@ test("a retry never answers for a generation selected while it was waiting", asy
   release.resolve();
   const source = {}, game = {id: "game", builtins: ["base"]};
   const manager = await selections({root: dir}, {
-    installation: async () => game, archive: async () => undefined, repairs: () => [], registry: {confirm() {}},
+    installation: async () => game, archive: async () => undefined, repairs: () => [], registry: {confirm() {}, async look() {}},
   }, {
     resolve: async () => ({revision: "b".repeat(64), definitionIdentity: {}}),
     async open() { opening.resolve(); await release.promise; return {roots: new Map([["core", {source}]])}; },

@@ -2,6 +2,8 @@
 
 [Architecture](architecture/README.md) · [API](../contracts/README.md) · [Controller setup](clusterio.md)
 
+The Clusterio plugin [runs this library by itself](clusterio.md#setup). Use this guide to run it separately, for example without Clusterio or for several clusters.
+
 One private service manages verified sources, Factorio runs and the processing cache for all connected applications. An administrator can supply a single read-only client installation for each build. A standalone import and a controller selection use the same resolver. The workspace supplies a Node 24 application. No service, client installation or game data is bundled in the public npm package.
 
 ## First registration
@@ -33,7 +35,7 @@ flowchart LR
 
 The account comes from the controller settings `controller.factorio_username` and `controller.factorio_token`. It must own the edition being downloaded. A pack that enables built-in mods needs Space Age. The controller sends the account to the service for that download only. The service never stores it, logs it or returns it. Use HTTPS or a private network between them.
 
-An interrupted download continues from where it stopped. A folder that already exists is never changed. Downloads work on Linux x64 and Windows x64. On Linux the service also needs `xz`, which slim Node images leave out. The page says so when it is missing.
+An interrupted download continues from where it stopped. A folder that already exists is never changed. A finished version appears under its final name only after it is complete on disk. A full client that another program puts in the folder is noticed while a pack waits for it. Downloads work on Linux x64 and Windows x64. On Linux the service also needs `xz`, which slim Node images leave out. The page says so when it is missing.
 
 ### Stored copy
 

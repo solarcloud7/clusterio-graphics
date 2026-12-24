@@ -7,6 +7,7 @@ import {pipeline} from "node:stream/promises";
 import {setTimeout as wait} from "node:timers/promises";
 import {check} from "../storage/store.js";
 import {exact} from "./paths.js";
+import {storageOf} from "./storage.js";
 
 const builds = {
   "linux-x64": {build: "linux64", file: "linux", type: "tar.xz"},
@@ -17,6 +18,8 @@ const attempts = 5;
 
 // Only these messages reach a person. A network error can contain the address, which carries the token.
 class Refusal extends Error {}
+// Only this one says something about the account itself.
+class Denied extends Refusal {}
 const refuse = message => { throw new Refusal(message); };
 const present = path => lstat(path).then(stat => stat, error => {
   if (error.code !== "ENOENT") throw error;
@@ -34,6 +37,21 @@ const tar = () => process.platform === "win32" ? join(process.env.SystemRoot, "S
 const unpack = (archive, directory, signal) =>
   execute(tar(), ["-xf", archive, "-C", directory, "--strip-components=1"], signal);
 
+// Write the files to disk before the folder counts as installed. A power loss could otherwise leave
+// a complete-looking client with empty files. Systems without this command carry on.
+const flush = directory => process.platform === "win32" ? undefined : execute("sync", ["-f", directory]).catch(() => {});
+
+// Turn an answer that carries no client into a reason the administrator can act on.
+function reject(status, page) {
+  if (page && status < 400 || status === 401 || status === 403) {
+    throw new Denied("Invalid username or token.");
+  }
+  if (status === 429) refuse("Factorio.com is limiting requests right now. Try again in a few minutes.");
+  if (status < 500) refuse("Factorio.com doesn't offer this version.");
+  throw new Error("Unavailable");
+}
+const isPage = headers => !!headers.get("content-type")?.startsWith("text/html");
+
 async function sha256(file, signal) {
   const hash = createHash("sha256");
   await pipeline(createReadStream(file), hash, {signal});
@@ -49,14 +67,50 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
   let current, running;
 
   async function blocked() {
-    if (!clientDownloads || !root) return "Downloads are switched off for this library.";
-    if (!build) return "Factorio has no full client for this kind of server.";
+    if (!clientDownloads || !root) return ["off", "Downloads are switched off for this library."];
+    if (!build) return ["platform", "Factorio has no full client for this kind of server."];
     try { await access(root, constants.W_OK); }
-    catch { return "The library can't write to its client folder."; }
-    if (build.type !== "tar.xz") return null;
-    return execute("xz", ["--version"]).then(() => null, () => "The library's server needs xz to unpack Factorio.");
+    catch { return ["read_only", "The library can't write to its client folder."]; }
+    if (build.type !== "tar.xz") return [null, null];
+    return execute("xz", ["--version"]).then(() => [null, null], () => ["no_xz", "The library's server needs xz to unpack Factorio."]);
   }
-  const reason = await blocked();
+  const [problem, reason] = await blocked();
+  let storage = root ? await storageOf(root) : null;
+  const address = ({version, edition, username, token}) => factorioUrl + "/get-download/" + version + "/" + edition + "/"
+    + build.build + "?" + new URLSearchParams({username, token});
+
+  function request({version, edition, username, token} = {}) {
+    check(build, reason);
+    check(exact(version) && Object.hasOwn(products, edition), "Invalid Factorio version or edition");
+    check([username, token].every(value => typeof value === "string" && value && value.length <= 256),
+      "A Factorio username and token are required");
+    return {version, edition, username, token};
+  }
+
+  // Ask for the client and stop at the first answer. Nothing is downloaded or stored.
+  async function ask(options) {
+    const signal = AbortSignal.any([closing.signal, AbortSignal.timeout(stallMs)]);
+    const {status, headers, body} = await fetch(address(options), {signal, headers: {range: "bytes=0-0"}});
+    await body?.cancel();
+    if (status !== 200 && status !== 206 || isPage(headers)) reject(status, isPage(headers));
+  }
+
+  // An account without Space Age is still a working account. Only a denied one is reported as refused.
+  // Every other failure says nothing about it.
+  async function checkAccount(options) {
+    const wanted = request(options);
+    if (root) storage = await storageOf(root);
+    try {
+      await ask(wanted).catch(error => {
+        if (!(error instanceof Denied) || wanted.edition === "alpha") throw error;
+        return ask({...wanted, edition: "alpha"});
+      });
+      return {ok: true, reason: null, refused: false};
+    } catch (error) {
+      return {ok: false, reason: error instanceof Refusal ? error.message : "The library couldn't reach factorio.com.",
+        refused: error instanceof Denied};
+    }
+  }
 
   async function receive(url, file, job) {
     for (let failures = 0;;) {
@@ -69,15 +123,10 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
         const response = await fetch(url, {signal, headers: offset ? {range: "bytes=" + offset + "-"} : {}});
         const {status, headers, body} = response;
         if (status === 416 && offset) return void await body?.cancel();
-        const page = headers.get("content-type")?.startsWith("text/html");
+        const page = isPage(headers);
         if (status !== 200 && status !== 206 || page) {
           await body?.cancel();
-          if (page && status < 400 || status === 401 || status === 403) {
-            refuse("Factorio.com didn't accept the account. Check its username and token, and that it owns this edition.");
-          }
-          if (status === 429) refuse("Factorio.com is limiting downloads right now. Try again in a few minutes.");
-          if (status < 500) refuse("Factorio.com doesn't offer this version.");
-          throw new Error("Unavailable");
+          reject(status, page);
         }
         const start = status === 206 ? offset : 0;
         const size = Number(headers.get("content-length"));
@@ -118,8 +167,12 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
     const expected = await checksum(name);
     await mkdir(work, {recursive: true});
     const archive = join(work, name), files = join(work, "files");
-    await receive(factorioUrl + "/get-download/" + version + "/" + edition + "/" + build.build + "?" +
-      new URLSearchParams({username, token}), archive, job);
+    await receive(address({version, edition, username, token}), archive, job).catch(async error => {
+      if (error instanceof Denied && edition === "expansion" && (await checkAccount({version, edition: "alpha", username, token})).ok) {
+        refuse("This account doesn't own Space Age, which this mod pack needs.");
+      }
+      throw error;
+    });
     job.phase = "checking";
     if (await sha256(archive, closing.signal) !== expected) {
       await rm(archive);
@@ -129,6 +182,7 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
     await rm(files, {recursive: true, force: true});
     await mkdir(files);
     await unpack(archive, files, closing.signal);
+    await flush(files);
     if (await present(target)) refuse("A folder for " + version + " already exists. It was left unchanged.");
     await rename(files, target);
     job.phase = "verifying";
@@ -141,11 +195,9 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
     job.phase = "ready";
   }
 
-  function start({version, edition, username, token} = {}) {
+  function start(options) {
     check(!reason, reason);
-    check(exact(version) && Object.hasOwn(products, edition), "Invalid Factorio version or edition");
-    check([username, token].every(value => typeof value === "string" && value && value.length <= 256),
-      "A Factorio username and token are required");
+    const {version, edition, username, token} = request(options);
     check(!running || current.version === version && current.edition === edition, "Another client is downloading");
     check(!registry.list().some(row => row.version === version && row.verification === "verified"),
       "This client is already installed");
@@ -155,12 +207,15 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
       job.phase = "failed";
       job.reason = error instanceof Refusal ? error.message : error.code === "ENOSPC" ?
         "There isn't enough free disk space." : "The client couldn't be installed. Check the free disk space and try again.";
-    }).finally(() => { running = undefined; });
+    }).finally(async () => {
+      running = undefined;
+      storage = await storageOf(root);
+    });
     return status();
   }
 
-  const status = () => ({blocked: reason, current: current ? {...current} : null});
-  return {start, status, async close() {
+  const status = () => ({blocked: reason, problem, storage, current: current ? {...current} : null});
+  return {start, checkAccount, status, async close() {
     closing.abort();
     await running;
   }};

@@ -188,6 +188,12 @@ export interface ClientInstallation {
 export interface ClientDownloads {
   /** Why this service can't download a client, or null when it can. */
   blocked: string | null;
+  /** The same as a code: switched off, no client for this platform, no write access, or `xz` missing. */
+  problem?: "off" | "platform" | "read_only" | "no_xz" | null;
+  /** Where clients are saved. A `container` folder or an `unnamed` volume is lost with the container. */
+  storage?: {
+    path: string; kind: "volume" | "folder" | "unnamed" | "container"; name: string | null; freeBytes: number | null;
+  } | null;
   current: {
     version: string; edition: "expansion" | "alpha";
     phase: "downloading" | "checking" | "unpacking" | "verifying" | "ready" | "failed";
@@ -231,6 +237,11 @@ export interface DashboardSnapshot {
     edition?: "expansion" | "alpha";
   }[];
   downloads?: ClientDownloads;
+  /** Every version and pack this controller selected or exported, with its current progress. */
+  exports?: {packId: number; version: string; state: string; reason: string | null; missingMods: {name: string; version: string}[]}[];
+  /** Every Factorio version and pack this controller has prepared, with its latest result. The key tells
+   *  whether the pack's mods or startup settings have changed since. */
+  prepared?: readonly {packId: number; version: string; requestKey: string; preparedAt: string}[];
   selected: DashboardSelection | null;
 }
 
@@ -241,6 +252,10 @@ export interface AssetService {
    *  `dashboard().downloads`. The service uses the Factorio account for this download and never stores it. */
   downloadClient(options: {version: string; edition: "expansion" | "alpha"; username: string; token: string}):
     Promise<ClientDownloads>;
+  /** Controller or administrator only. Asks factorio.com whether the account may download this client.
+   *  Nothing is downloaded or stored. */
+  checkAccount(options: {version: string; edition: "expansion" | "alpha"; username: string; token: string}):
+    Promise<{ok: boolean; reason: string | null; refused: boolean}>;
   listSources(): Promise<readonly ArtworkSource[]>;
   listArtwork(id: string, options?: {search?: string; offset?: number; limit?: number}):
     Promise<{id: string; offset: number; total: number; files: readonly OriginalEntry[]}>;

@@ -4,7 +4,7 @@ import {once} from "../concurrency.js";
 import {check, identity, readRecord, writeRecord} from "../storage/store.js";
 import {validateQuery} from "../assets/selection.js";
 import {inventory, parseSpec} from "./spec.js";
-import {dashboard, resolution} from "./dashboard.js";
+import {dashboard, requestKey, resolution} from "./dashboard.js";
 
 export function label(value) {
   check(typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(value),
@@ -32,7 +32,7 @@ function requirements(value) {
 // independent. A slow completion may publish its revision, never a newer pointer.
 export async function selections(store, sources, definitions, assets, downloads) {
   const file = join(store.root, "assignments.json");
-  let state = await readRecord(file) ?? {selections: {}, applications: {}};
+  let state = {selections: {}, applications: {}, prepared: {}, ...await readRecord(file)};
   let tail = Promise.resolve();
   const jobs = new Map(), confirmations = new Map();
   const get = name => Object.hasOwn(state.selections, name) && state.selections[name];
@@ -51,6 +51,14 @@ export async function selections(store, sources, definitions, assets, downloads)
     });
     tail = task.catch(() => {});
     return task;
+  }
+
+  // Artwork belongs to one Factorio version with one mod pack. Remember the latest result of each pair.
+  function remember(selection, {packId, spec}, revision) {
+    if (packId === undefined || !revision) return undefined;
+    const row = {selection, packId, version: spec.game, requestKey: requestKey(spec), revision};
+    return update("prepared", identity([selection, packId, spec.game]), old => old?.requestKey === row.requestKey && old.revision === revision
+      ? old : {...row, preparedAt: new Date().toISOString()});
   }
 
   function applicationsFor(name) {
@@ -111,6 +119,7 @@ export async function selections(store, sources, definitions, assets, downloads)
       let retained;
       const attempt = {};
       try {
+        await sources.registry.look(spec.game);
         retained = await inventory(sources, spec);
         if (retained.missing.length) {
           await publish({phase: "acquiring", missing: retained.missing, error: undefined});
@@ -122,6 +131,7 @@ export async function selections(store, sources, definitions, assets, downloads)
             sources.registry.confirm(retained.game.id, result.definitionIdentity);
             await publish({phase: "available", revision: result.revision, resolution: resolution(attempt),
               definitionIdentity: {...result.definitionIdentity, mods: spec.mods}});
+            await remember(name, selected, result.revision);
           }
         }
       } catch (error) {
@@ -149,6 +159,7 @@ export async function selections(store, sources, definitions, assets, downloads)
     });
     if (get(name) === selected) confirmations.set(name, new Date().toISOString());
     if (selected.revision) {
+      await remember(name, selected, selected.revision);
       await update("selections", name, current => current === selected ?
         {...current, resolution: resolution({outcome: "reused"})} : current);
       return confirmed(name, selected.generation);

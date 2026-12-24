@@ -1,15 +1,15 @@
 import {Type} from "@sinclair/typebox";
 import {controllerConfigFields} from "./web/config.js";
 
-const name = "graphics";
+const name = "asset_library";
 const response = schema => ({jsonSchema: schema, fromJSON: value => value});
 
-export class GraphicsCommand {
+export class LibraryCommand {
   static type = "request";
   static plugin = name;
   static src = "control";
   static dst = "controller";
-  static permission = "graphics.manage";
+  static permission = "asset_library.manage";
   static jsonSchema = Type.Object({
     action: Type.Union([Type.Literal("status"), Type.Literal("rebuild")]),
     packId: Type.Integer(),
@@ -18,7 +18,7 @@ export class GraphicsCommand {
     packId: Type.Integer(), state: Type.String(), revision: Type.String(),
     available: Type.Boolean(), coverage: Type.String(), detail: Type.String(),
   }));
-  static fromJSON({action, packId}) { return new GraphicsCommand(action, packId); }
+  static fromJSON({action, packId}) { return new LibraryCommand(action, packId); }
   constructor(action, packId) { Object.assign(this, {action, packId}); }
 }
 
@@ -39,6 +39,9 @@ export const pictureBatch = 8;
 const category = choice(...itemCategories);
 const identifier = Type.String({minLength: 1, maxLength: 512});
 const snapshot = Type.String({minLength: 1, maxLength: 36});
+const release = Type.String({pattern: "^\\d+\\.\\d+\\.\\d+$", maxLength: 32});
+// Artwork belongs to one Factorio version with one mod pack.
+const pair = {packId: Type.Integer({minimum: 0}), version: release};
 const pixels = Type.Integer({minimum: 1, maximum: 128});
 
 export class ArtworkRequest {
@@ -46,7 +49,7 @@ export class ArtworkRequest {
   static plugin = name;
   static src = "control";
   static dst = "controller";
-  static permission = "graphics.browse";
+  static permission = "asset_library.browse";
   static jsonSchema = Type.Union([
     object({action: Type.Literal("sources")}),
     object({action: Type.Literal("list"), id: digest, search: Type.String({maxLength: 256}),
@@ -55,7 +58,7 @@ export class ArtworkRequest {
       file: object({...entry, width: dimension, height: dimension})}),
     object({action: Type.Literal("next"), transfer: Type.String({maxLength: 36}), offset: count}),
     object({action: Type.Literal("items"), search: Type.String({maxLength: 256}), category: Type.Optional(category),
-      offset: count, limit: Type.Integer({minimum: 1, maximum: 200}), snapshot: Type.Optional(snapshot)}),
+      offset: count, limit: Type.Integer({minimum: 1, maximum: 200}), snapshot: Type.Optional(snapshot), pair: Type.Optional(object(pair))}),
     object({action: Type.Literal("pictures"), snapshot,
       items: Type.Array(object({type: identifier, name: identifier}), {minItems: 1, maxItems: pictureBatch})}),
   ]);
@@ -94,7 +97,12 @@ const client = object({
 });
 const edition = choice("expansion", "alpha");
 const downloads = object({
-  blocked: maybe(text), account: Type.Boolean(),
+  blocked: maybe(text), account: Type.Boolean(), username: Type.Optional(maybe(text)),
+  accountTestedAt: Type.Optional(maybe(text)), accountError: Type.Optional(maybe(text)), accountRefused: Type.Optional(Type.Boolean()), accountChecking: Type.Optional(Type.Boolean()),
+  movable: Type.Optional(Type.Boolean()),
+  problem: Type.Optional(maybe(choice("off", "platform", "read_only", "no_xz"))),
+  storage: Type.Optional(maybe(object({path: text, kind: choice("volume", "folder", "unnamed", "container"),
+    name: maybe(text), freeBytes: maybe(count)}))),
   current: maybe(object({version: text, edition,
     phase: choice("downloading", "checking", "unpacking", "verifying", "ready", "failed"),
     received: count, total: maybe(count), reason: maybe(text)})),
@@ -115,7 +123,7 @@ export class LibraryStatusRequest {
   static plugin = name;
   static src = "control";
   static dst = "controller";
-  static permission = "graphics.status";
+  static permission = "asset_library.status";
   static jsonSchema = object({});
   static Response = response(Type.Union([
     object({schema: Type.Literal(1), ok: Type.Literal(false),
@@ -123,22 +131,64 @@ export class LibraryStatusRequest {
     object({schema: Type.Literal(1), ok: Type.Literal(true), observedAt: text, clients: Type.Array(client),
       missingClients: Type.Array(object({version: text, build, manifest: maybe(digest),
         selections: Type.Array(text), reason: text, edition: Type.Optional(edition)})),
+      exports: Type.Optional(Type.Array(object({packId: Type.Integer(), version: text,
+        state: choice("ready", "changed", "working", "waiting", "failed"), exportedAt: maybe(text), reason: maybe(text)}))),
+      choices: Type.Optional(Type.Array(object({instanceId: Type.Integer(), ...pair}))),
       downloads: Type.Optional(downloads), selected: maybe(selected)}),
   ]));
   static fromJSON(data) { return new LibraryStatusRequest(data); }
   constructor(data) { Object.assign(this, data); }
 }
 
-// Names only the version. The controller supplies the Factorio account and never sends it to a browser.
+// Names only the version and the pack it is for, which decides the edition. The controller supplies the Factorio account and never sends it to a browser.
 export class ClientDownloadRequest {
   static type = "request";
   static plugin = name;
   static src = "control";
   static dst = "controller";
-  static permission = "graphics.manage";
-  static jsonSchema = object({version: Type.String({pattern: "^\\d+\\.\\d+\\.\\d+$", maxLength: 32})});
+  static permission = "asset_library.manage";
+  static jsonSchema = object({version: release, packId: Type.Optional(pair.packId)});
   static Response = response(object({error: Type.Optional(text)}));
   static fromJSON(data) { return new ClientDownloadRequest(data); }
+  constructor(data) { Object.assign(this, data); }
+}
+
+export class ExportRequest {
+  static type = "request";
+  static plugin = name;
+  static src = "control";
+  static dst = "controller";
+  static permission = "asset_library.manage";
+  static jsonSchema = object(pair);
+  static Response = response(object({error: Type.Optional(text)}));
+  static fromJSON(data) { return new ExportRequest(data); }
+  constructor(data) { Object.assign(this, data); }
+}
+
+// Ask whether the library could keep Factorio versions in a folder. Clusterio stores the setting afterwards.
+export class GameFolderRequest {
+  static type = "request";
+  static plugin = name;
+  static src = "control";
+  static dst = "controller";
+  static permission = "asset_library.manage";
+  static jsonSchema = object({path: Type.String({minLength: 1, maxLength: 1024})});
+  static Response = response(object({error: Type.Optional(text)}));
+  static fromJSON(data) { return new GameFolderRequest(data); }
+  constructor(data) { Object.assign(this, data); }
+}
+
+// Ask factorio.com whether an account works, before or after it is saved. Clusterio stores it, never this plugin.
+export class AccountCheckRequest {
+  static type = "request";
+  static plugin = name;
+  static src = "control";
+  static dst = "controller";
+  static permission = "asset_library.manage";
+  static jsonSchema = object({account: Type.Optional(object({
+    username: Type.String({minLength: 1, maxLength: 256}), token: Type.String({minLength: 1, maxLength: 256})}))});
+  static Response = response(object({error: Type.Optional(text)}));
+  static fromJSON(data) { return new AccountCheckRequest(data); }
   constructor(data) { Object.assign(this, data); }
 }
 
@@ -149,8 +199,8 @@ export const plugin = {
   controllerEntrypoint: "controller/index.js", ctlEntrypoint: "ctl.js",
   controllerConfigFields,
   permissions: [{
-    name: "graphics.manage", title: "Manage Clusterio Asset Library",
-    description: "Check coverage, request synchronization and download a missing Factorio client.", grantByDefault: false,
+    name: "asset_library.manage", title: "Manage Clusterio Asset Library",
+    description: "Check coverage, export artwork, test the Factorio account and download Factorio.", grantByDefault: false,
   }, {
     name: LibraryStatusRequest.permission, title: "View Asset Library status",
     description: "See registered clients, selected pack and declared application coverage.", grantByDefault: false,
@@ -158,5 +208,5 @@ export const plugin = {
     name: ArtworkRequest.permission, title: "Browse original artwork",
     description: "View the selected pack's icons and retained PNGs from every imported installation and mod.", grantByDefault: false,
   }],
-  messages: [GraphicsCommand, ArtworkRequest, LibraryStatusRequest, ClientDownloadRequest],
+  messages: [LibraryCommand, ArtworkRequest, LibraryStatusRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, AccountCheckRequest],
 };

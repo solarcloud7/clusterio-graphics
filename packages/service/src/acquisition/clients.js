@@ -47,7 +47,7 @@ function summary(id, game, source) {
 }
 
 export function clients(store, {clientRoot, immutableClients = false}, scan, publish, load) {
-  const records = new Map(), locations = new Map(), pending = new Map();
+  const records = new Map(), locations = new Map(), pending = new Map(), seen = new Map();
   const registry = join(store.root, "clients.json");
   const file = game => join(store.root, "installations", game + ".json");
   const list = () => [...records.values()];
@@ -114,6 +114,29 @@ export function clients(store, {clientRoot, immutableClients = false}, scan, pub
     return row;
   }
 
+  // An installer moves the program in last, so a folder without it is still being filled.
+  async function program(directory) {
+    if (await lstat(join(directory, ".unpacking")).catch(() => undefined)) return undefined;
+    const file = join(directory, "bin", "x64", process.platform === "win32" ? "factorio.exe" : "factorio");
+    return lstat(file, {bigint: true}).then(stamp, () => undefined);
+  }
+
+  // When this version isn't here, look for clients that another program installed since the last look. Each one is read once.
+  async function look(version) {
+    if (!clientRoot || list().some(row => row.version === version && row.verification === "verified")) return;
+    const root = resolve(clientRoot);
+    for (const entry of await readdir(root, {withFileTypes: true}).catch(() => [])) {
+      const {name} = entry;
+      if (!entry.isDirectory() || name.startsWith(".") || records.get(identity(["client", name]))?.verification === "verified") continue;
+      const mark = await program(join(root, name));
+      if (!mark || seen.get(name) === mark) continue;
+      seen.set(name, mark);
+      // Keep a refused one listed, so its reason stays visible.
+      await examine(root, name);
+      await save();
+    }
+  }
+
   // Take in a folder added while the service runs.
   async function inspect(name) {
     const row = await examine(resolve(clientRoot), name);
@@ -178,5 +201,5 @@ export function clients(store, {clientRoot, immutableClients = false}, scan, pub
       if (client.manifest === id) Object.assign(client, {build, edition: edition ?? "unknown"});
     }
   }
-  return {discover, inspect, registered, choose, list, find, locate, prepare, confirm};
+  return {discover, look, inspect, registered, choose, list, find, locate, prepare, confirm};
 }

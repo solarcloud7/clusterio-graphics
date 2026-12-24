@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import {resolve} from "node:path";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import * as lib from "@clusterio/lib";
-import {ArtworkRequest, ClientDownloadRequest, GraphicsCommand, LibraryStatusRequest} from "../index.js";
+import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, LibraryCommand, LibraryStatusRequest} from "../index.js";
 
 test("Clusterio discovers controller and ctl entries with opt-in configuration", async () => {
-  const infos = await lib.loadPluginInfos(new Map([["graphics", resolve(import.meta.dirname, "..")]]));
+  const infos = await lib.loadPluginInfos(new Map([["asset_library", resolve(import.meta.dirname, "..")]]));
   assert.equal(infos.length, 1);
-  assert.equal(infos[0].name, "graphics");
+  assert.equal(infos[0].name, "asset_library");
   assert.equal(infos[0].title, "Clusterio Asset Library");
   lib.addPluginConfigFields(infos);
   lib.registerPluginMessages(infos);
@@ -17,9 +17,12 @@ test("Clusterio discovers controller and ctl entries with opt-in configuration",
   assert.equal(infos[0].hostEntrypoint, undefined);
   assert.equal(infos[0].webEntrypoint, "./web");
   assert.ok(infos[0].routes.includes("/asset-library"));
-  assert.equal(controllerConfig.get("graphics.service_url"), null);
-  assert.equal(controllerConfig.get("graphics.game_version"), null);
-  assert.equal(controllerConfig.get("graphics.service_selection"), "clusterio.default");
+  assert.equal(controllerConfig.get("asset_library.service_url"), null);
+  assert.equal(controllerConfig.get("asset_library.game_version"), null);
+  assert.equal(controllerConfig.get("asset_library.run_library"), true);
+  assert.deepEqual(controllerConfig.get("asset_library.instance_artwork"), {});
+  controllerConfig.set("asset_library.run_library", false);
+  assert.equal(controllerConfig.get("asset_library.service_selection"), "clusterio.default");
   const handlers = new Map(), hooks = {};
   for (const name of ["modPacksUpdated", "shutdown", "controllerConfigFieldChanged", "addCommands"]) {
     hooks[name] = {attach(key, fn) { handlers.set(name, fn); }};
@@ -40,20 +43,20 @@ test("Clusterio discovers controller and ctl entries with opt-in configuration",
       await assert.rejects(api.openSnapshot(undefined), /Stale/);
     }
   }
-  assert.deepEqual(infos[0].messages, [GraphicsCommand, ArtworkRequest, LibraryStatusRequest, ClientDownloadRequest]);
-  assert.equal(LibraryStatusRequest.permission, "graphics.status");
+  assert.deepEqual(infos[0].messages, [LibraryCommand, ArtworkRequest, LibraryStatusRequest, ClientDownloadRequest, ExportRequest, GameFolderRequest, AccountCheckRequest]);
+  assert.equal(LibraryStatusRequest.permission, "asset_library.status");
   assert.equal(infos[0].permissions.find(p => p.name === LibraryStatusRequest.permission).grantByDefault, false);
-  assert.equal(ArtworkRequest.permission, "graphics.browse");
+  assert.equal(ArtworkRequest.permission, "asset_library.browse");
   assert.equal(infos[0].permissions.find(p => p.name === ArtworkRequest.permission).grantByDefault, false);
-  assert.equal(GraphicsCommand.permission, "graphics.manage");
+  assert.equal(LibraryCommand.permission, "asset_library.manage");
   const root = new lib.CommandTree({name: "root", description: "test"});
   await handlers.get("addCommands")(root);
-  const tree = root.subCommands.get("graphics");
+  const tree = root.subCommands.get("asset-library");
   assert.deepEqual([...tree.subCommands.keys()], ["status", "rebuild"]);
   const [a, b] = lib.VirtualConnector.makePair(new lib.Address(lib.Address.control, 2),
     new lib.Address(lib.Address.controller, 0));
   const control = new lib.Link(a), controller = new lib.Link(b);
-  controller.handle(GraphicsCommand, handlers.get(GraphicsCommand));
+  controller.handle(LibraryCommand, handlers.get(LibraryCommand));
   let report;
   control.output = {result(value) { report = value; }};
   await tree.subCommands.get("rebuild").run({pack: 123}, control);

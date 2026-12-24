@@ -5,28 +5,30 @@ const version = /^\d+\.\d+\.\d+$/;
 const checksum = /^[a-f0-9]{40}$/;
 const byName = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 
+// Factorio sells Space Age and its parts as one edition. Base-only packs work with the smaller download.
+export const editionOf = pack => [...pack?.mods.values() ?? []].some(({name, enabled, sha1}) => enabled && !sha1
+  && ["space-age", "quality", "elevated-rails", "recycler"].includes(name)) ? "expansion" : "alpha";
+
 // Only effective startup inputs participate. Clusterio's export files, locale,
 // runtime settings, pack title and disabled mods are immaterial to the build.
 export function describePack(pack, {gameVersion, modStore} = {}) {
   if (!pack || pack.isDeleted) return undefined;
-  const target = pack.factorioVersion;
-  const partial = /^\d+\.\d+$/.test(target);
-  const game = partial ? gameVersion : target;
-  if (!Number.isSafeInteger(pack.id) || !version.test(game) || (partial && !game.startsWith(target + "."))) {
-    throw Object.assign(new Error("Set graphics.game_version to an exact build matching " + target), {code: "UNPINNED"});
+  // The chosen version decides. The one written on the pack only counts when nobody chose.
+  const game = gameVersion || pack.factorioVersion;
+  if (!Number.isSafeInteger(pack.id) || !version.test(game)) {
+    throw Object.assign(new Error("Choose an exact Factorio version for this pack"), {code: "UNPINNED"});
   }
-  const builtin = new Set(pack.constructor.getBuiltinModNames(game));
+  const names = value => pack.constructor.getBuiltinModNames(value);
+  const builtin = new Set(names(game)), elsewhere = new Set(names(pack.factorioVersion));
   const mods = [];
   for (const mod of pack.mods.values()) {
     if (!mod.enabled) continue;
     const {name} = mod;
     if (!/^[\w .-]+$/.test(name) || !version.test(mod.version)) throw new Error("Invalid mod pin");
-    if (builtin.has(name)) {
-      if (mod.version !== game && !(partial && mod.version === target + ".0")) {
-        throw new Error("Inconsistent built-in version for " + name);
-      }
-      mods.push({name, version: game});
-    } else {
+    if (builtin.has(name)) mods.push({name, version: game});
+    // Another Factorio version has this one built in. Here it doesn't exist.
+    else if (elsewhere.has(name) && !mod.sha1) continue;
+    else {
       const archive = modStore?.getMod(name, mod.version);
       const sha1 = mod.sha1 ?? archive?.sha1;
       if (!checksum.test(sha1) || (archive && sha1 !== archive.sha1)) {
@@ -35,7 +37,12 @@ export function describePack(pack, {gameVersion, modStore} = {}) {
       mods.push({name, version: mod.version, sha1});
     }
   }
-  if (!mods.some(mod => mod.name === "base")) throw new Error("Pack has no enabled base mod");
+  // Factorio 2.1 moved the recycler out of Quality, so packs from before don't list it.
+  const has = name => mods.some(mod => mod.name === name);
+  if (builtin.has("recycler") && !pack.mods.has("recycler") && (has("quality") || has("space-age"))) {
+    mods.push({name: "recycler", version: game});
+  }
+  if (!has("base")) throw new Error("Pack has no enabled base mod");
   mods.sort((a, b) => byName(a.name, b.name));
   // Reuse the host application’s ModPack class and serializer, without importing a second Clusterio runtime.
   const startup = new pack.constructor();

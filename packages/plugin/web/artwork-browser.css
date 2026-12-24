@@ -3,19 +3,58 @@
 .al-page h3, .al-page h4, .al-page dl, .al-page dd, .al-page ul { margin: 0; padding: 0; }
 .al-page button:focus-visible, .al-stage:focus-visible { outline: 2px solid var(--al-accent); outline-offset: -2px; }
 
-.al-library { margin-bottom: 20px; padding: 4px 16px; border: 1px solid var(--al-border); border-radius: 8px; }
-.al-library:has(> .ant-alert) { padding: 0; border: 0; }
-.al-library p { margin: 0; overflow-wrap: anywhere; }
-.al-library ul { display: grid; gap: 10px; list-style: none; }
-.al-library dl > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--al-border); }
-.al-library dt, .al-quiet { color: var(--al-muted); }
-.al-library strong { margin-right: 8px; }
-.al-page summary { width: fit-content; color: var(--al-accent); cursor: pointer; }
+.al-page p { margin: 0; overflow-wrap: anywhere; }
 .al-state { color: var(--state); }
-.al-library dd > .ant-btn { margin-top: 6px; }
-.al-picker { display: grid; gap: 10px; max-width: 560px; margin-top: 10px; }
-.al-picker label { display: grid; gap: 4px; }
-.al-observed { padding: 8px 0; font-size: 12px; }
+.al-page summary { width: fit-content; color: var(--al-blue); cursor: pointer; }
+
+/* The panels and tables match Chat Relay's page. */
+.al-page { --al-line: #33363c; --al-blue: #79b7ff; --al-green: #58d69a; --al-yellow: #ffc45b; }
+.al-overview { display: grid; gap: 16px; margin-bottom: 16px; }
+.al-connections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.al-panel { min-width: 0; padding: 18px 20px; border: 1px solid var(--al-line); border-radius: 10px; background: #1b1c1f; }
+.al-panel h3 { display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 600; }
+.al-panel h3 .anticon { color: var(--al-blue); font-size: 17px; }
+.al-page .al-panel > * + * { margin-top: 12px; }
+.al-page .al-panel > p.al-caption { margin-top: 2px; }
+.al-panel ul { list-style: none; }
+.al-panel details > * + * { margin-top: 8px; }
+.al-panel pre { margin: 8px 0 0; padding: 10px 12px; overflow: auto; border: 1px solid var(--al-line); border-radius: 6px; }
+.al-browser { padding-top: 6px; scroll-margin-top: 72px; }
+.al-caption { color: #adb2bd; font-size: 12px; font-weight: 400; line-height: 1.5; }
+.al-caption .ant-btn { height: auto; padding: 0; color: var(--al-blue); font-size: inherit; }
+.al-good { color: var(--al-green); }
+.al-warning { color: var(--al-yellow); }
+.al-failed { color: #ff7875; }
+.al-dot { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: currentColor; vertical-align: middle; }
+.al-form { display: grid; gap: 10px; }
+.al-form label { display: grid; gap: 4px; }
+.al-control { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+.al-panel.al-table { padding: 0; overflow-x: auto; }
+.al-page .al-table > * + * { margin-top: 0; }
+.al-heading { padding: 14px 20px; }
+.al-table table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.al-table th, .al-table td { padding: 12px 6px; border-top: 1px solid var(--al-line); font-weight: 500; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.al-table tr > :first-child { padding-left: 20px; }
+.al-table tr > :last-child { padding-right: 20px; }
+.al-table thead th { padding-block: 9px; background: #232529; color: #c5c9d1; font-size: 13px; }
+.al-table thead th:first-child { width: 22%; }
+.al-table thead th:last-child { width: 22%; }
+.al-user { display: flex; align-items: center; gap: 8px; }
+.al-user .anticon { font-size: 18px; }
+.al-default { background: #192434; }
+.al-default th { color: var(--al-blue); }
+.al-table .ant-select { width: 100%; min-width: 0; }
+.al-control .al-version { flex: 0 1 140px; }
+.al-table .al-pack { max-width: 260px; }
+.al-control .ant-btn-icon-only { flex: none; }
+/* Always there, so nothing moves when the download button becomes a check. */
+.al-slot { display: flex; flex: none; justify-content: center; width: 32px; }
+.al-slot > .anticon { font-size: 20px; }
+.al-installed { color: var(--al-green); }
+.al-control + .al-caption, .al-progress { margin-top: 4px; }
+.al-progress { max-width: 180px; }
+.al-progress .ant-progress { margin: 0; }
 
 .al-controls { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(130px, 200px) minmax(200px, 2fr); gap: 12px; margin-bottom: 16px; }
 .al-controls label { display: grid; gap: 4px; min-width: 0; }
@@ -98,4 +137,9 @@
   .al-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
   .al-checks dl { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .al-facts > div, .al-library dl > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+
+@container (max-width: 760px) {
+  .al-connections { grid-template-columns: minmax(0, 1fr); }
+  .al-table table { min-width: 720px; }
 }

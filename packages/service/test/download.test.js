@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {once} from "node:events";
-import {mkdir, readFile, readdir, rename, rm, writeFile} from "node:fs/promises";
+import {cp, mkdir, readFile, readdir, rename, rm, writeFile} from "node:fs/promises";
 import {createServer} from "node:http";
 import {join} from "node:path";
 import test from "node:test";
+import {describeMount} from "../src/acquisition/storage.js";
 import {listen, openService} from "../src/index.js";
 import {base, emitDump, game, installation, sha} from "../../../test/fixtures/installation.mjs";
 
@@ -64,7 +65,11 @@ test("a missing client is downloaded, verified and used by the waiting pack", {s
   const waiting = await f.api.select(selection, spec, {packId: 1});
   assert.equal(waiting.phase, "acquiring");
   const before = f.api.dashboard();
-  assert.deepEqual(before.downloads, {blocked: null, current: null});
+  const {storage, ...idle} = before.downloads;
+  assert.deepEqual(idle, {blocked: null, problem: null, current: null});
+  assert.equal(storage.path, f.clientRoot);
+  assert(storage.freeBytes > 0);
+  assert.deepEqual(before.prepared, []);
   assert.equal(before.missingClients[0].edition, "expansion");
   assert.equal(f.api.downloadClient(wanted).current.phase, "downloading");
   assert.equal((await f.settled()).reason, null);
@@ -79,6 +84,8 @@ test("a missing client is downloaded, verified and used by the waiting pack", {s
   // The same request a controller repeats while its pack waits.
   assert.equal((await f.api.select(selection, spec, {packId: 1})).phase, "resolved");
   assert.throws(() => f.api.downloadClient(wanted), /already installed/);
+  const [prepared, ...others] = f.api.dashboard().prepared;
+  assert.deepEqual([prepared.packId, prepared.version, prepared.requestKey, others], [1, game, f.api.dashboard().requestKey, []]);
   for (const directory of [f.options.directory, f.clientRoot]) {
     for (const text of await contents(directory)) assert(!text.includes(account.token));
   }
@@ -116,10 +123,10 @@ test("a refused account, an unknown version and a wrong checksum install nothing
     return true;
   };
   for (const [options, reason] of [
-    [{respond: reply(200, "text/html; charset=utf-8")}, /didn't accept the account/],
-    [{respond: reply(403)}, /didn't accept the account/],
+    [{respond: reply(200, "text/html; charset=utf-8")}, /Invalid username or token/],
+    [{respond: reply(403)}, /Invalid username or token/],
     [{respond: reply(404)}, /doesn't offer this version/],
-    [{respond: reply(429)}, /limiting downloads/],
+    [{respond: reply(429)}, /limiting requests/],
     [{respond: reply(503)}, /kept being interrupted/],
     [{sums: "0".repeat(64)}, /published checksum/],
   ]) {
@@ -132,6 +139,85 @@ test("a refused account, an unknown version and a wrong checksum install nothing
     assert(!(await readdir(f.clientRoot)).includes(game));
     assert(!JSON.stringify(f.api.dashboard()).includes(account.token));
   }
+});
+
+test("an account is tested without downloading or storing anything", {skip: !supported}, async t => {
+  let answer = 206;
+  const f = await site(t, {respond({response}) {
+    response.writeHead(answer, {"content-type": answer === 200 ? "text/html" : "application/octet-stream"});
+    response.end("x");
+    return true;
+  }});
+  assert.deepEqual(await f.api.checkAccount(wanted), {ok: true, reason: null, refused: false});
+  assert.deepEqual([f.requests.length, f.requests[0].range, f.requests[0].query], [1, "bytes=0-0", account]);
+  for (const [status, reason] of [[200, /Invalid username or token/], [403, /Invalid username or token/], [404, /doesn't offer/], [429, /limiting/], [503, /couldn't reach/]]) {
+    answer = status;
+    const result = await f.api.checkAccount(wanted);
+    assert.deepEqual([result.ok, result.refused], [false, [200, 403].includes(status)], "Only a denied account is refused");
+    assert.match(result.reason, reason);
+    assert(!JSON.stringify(result).includes(account.token));
+  }
+  await assert.rejects(f.api.checkAccount({...wanted, token: ""}), /required/);
+  assert.equal(f.api.dashboard().downloads.current, null);
+  assert.deepEqual(await readdir(f.clientRoot), []);
+  const http = await listen(f.api, {readToken: "reader", controllerToken: "controller"});
+  t.after(() => http.close());
+  const denied = await fetch(http.url + "/v1/account", {method: "POST", body: JSON.stringify(wanted),
+    headers: {authorization: "Bearer reader", "content-type": "application/json"}});
+  assert.equal(denied.status, 403);
+});
+
+test("an account without Space Age works, and only a Space Age download says so", {skip: !supported}, async t => {
+  const f = await site(t, {respond({request, response}) {
+    const denied = request.url.includes("/expansion/");
+    response.writeHead(denied ? 403 : 206);
+    response.end("x");
+    return true;
+  }});
+  assert.deepEqual(await f.api.checkAccount(wanted), {ok: true, reason: null, refused: false});
+  f.api.downloadClient(wanted);
+  const {phase, reason} = await f.settled();
+  assert.deepEqual([phase, reason], ["failed", "This account doesn't own Space Age, which this mod pack needs."]);
+});
+
+test("a controller manages its default and the exports named after it, and nothing else", async t => {
+  const f = await site(t), http = await listen(f.api, {readToken: "reader", controllerToken: "controller"});
+  t.after(() => http.close());
+  const send = async (name, token = "controller") => (await fetch(http.url + "/v1/selections/" + encodeURIComponent(name), {method: "POST",
+    body: JSON.stringify({spec, packId: 1}), headers: {authorization: "Bearer " + token, "content-type": "application/json"}})).status;
+  const own = ["clusterio.default", "clusterio.default:" + game + ":1"];
+  assert.deepEqual(await Promise.all([...own, "clusterio.defaults", "clusterio", "atlas:1"].map(name => send(name))), [200, 200, 403, 403, 403]);
+  assert.equal(await send(own[1], "reader"), 403);
+  await f.api.select("clusterio.defaults", spec, {packId: 2});
+  const seen = f.api.dashboard("clusterio.default").exports.map(({packId, version}) => version + "/" + packId);
+  assert.deepEqual(seen, [game + "/1", game + "/1"], "Another selection stays private");
+});
+
+test("a client installed by another program is noticed once it is complete", {skip: !supported}, async t => {
+  const f = await site(t);
+  const target = join(f.clientRoot, game), program = join("bin", "x64", windows ? "factorio.exe" : "factorio");
+  await cp(join(f.dir, "Factorio_" + game), target, {recursive: true});
+  await rename(join(target, program), join(f.dir, "program"));
+  assert.equal((await f.api.select(selection, spec, {packId: 1})).phase, "acquiring");
+  assert.deepEqual(f.api.dashboard().clients, []);
+  await rename(join(f.dir, "program"), join(target, program));
+  assert.equal((await f.api.select(selection, spec, {packId: 1})).phase, "resolved");
+  assert.equal(f.api.dashboard().clients[0].location, target);
+  assert.deepEqual(f.requests, []);
+});
+
+test("a volume, a folder and a container's own files are told apart", () => {
+  const root = "/", row = (root, point, type = "ext4") => `1 2 8:1 ${root} ${point} rw - ${type} /dev/sda1 rw`;
+  const container = row(root, "/", "overlay"), id = "a".repeat(64);
+  for (const [mounts, kind, name] of [
+    [[container], "container", null],
+    [[container, row("/var/lib/docker/volumes/factorio-client/_data", "/clients")], "volume", "factorio-client"],
+    [[container, row("/var/lib/docker/volumes/" + id + "/_data", "/clients")], "unnamed", null],
+    [[container, row("/srv/factorio", "/clients")], "folder", null],
+    [[container, row("/var/lib/docker/volumes/other/_data", "/client")], "container", null],
+    [[row(root, "/")], "folder", null],
+    [[], "folder", null],
+  ]) assert.deepEqual(describeMount(mounts.join("\n"), "/clients"), {kind, name});
 });
 
 test("a failed download can be tried again", {skip: !supported}, async t => {

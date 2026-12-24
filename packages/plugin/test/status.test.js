@@ -4,12 +4,12 @@ import {Value} from "@sinclair/typebox/value";
 import {ModPack} from "@clusterio/lib";
 import {artworkFixture} from "./artwork-fixture.mjs";
 import {ClientDownloadRequest, LibraryStatusRequest} from "../index.js";
-import {attachStatus} from "../controller/status.js";
+import {attachStatus, exportStates} from "../controller/status.js";
 import {libraryStatusClient} from "../web/status.js";
 import {statusFixtures} from "./status-fixtures.mjs";
 
 test("status fixtures and browser request match the closed control contract", async () => {
-  assert.equal(LibraryStatusRequest.permission, "graphics.status");
+  assert.equal(LibraryStatusRequest.permission, "asset_library.status");
   assert(!Value.Check(LibraryStatusRequest.jsonSchema, {action: "rebuild"}));
   const schema = LibraryStatusRequest.Response.jsonSchema;
   for (const [key, value] of Object.entries(statusFixtures)) {
@@ -51,7 +51,7 @@ test("status reads a scoped service snapshot through the control link and denies
   fields["controller.default_mod_pack_id"] = pack.id;
   await hooks.controllerConfigFieldChanged.invoke("controller.default_mod_pack_id");
   assert.equal((await web.getStatus()).selected.reason, "Choose which Factorio 2.1 release to use.");
-  fields["graphics.game_version"] = "2.1.25";
+  fields["asset_library.game_version"] = "2.1.25";
   await hooks.controllerConfigFieldChanged.invoke("controller.default_mod_pack_id");
   await t.waitFor(() => assert.equal(service.pointer("clusterio.default").phase, "acquiring"));
   const status = await web.getStatus();
@@ -63,7 +63,8 @@ test("status reads a scoped service snapshot through the control link and denies
   assert(!JSON.stringify(status).includes("other"));
 });
 
-test("a download needs an account and a waiting pack, and its token never reaches the browser", async t => {
+test("any chosen version can be downloaded with an account, and its token never reaches the browser", async t => {
+  const pack = (...names) => ({mods: new Map(names.map(name => [name, {name, enabled: true}]))});
   const sent = [], handlers = new Map();
   let account, failure, reply = statusFixtures.waiting;
   const client = {
@@ -73,20 +74,44 @@ test("a download needs an account and a waiting pack, and its token never reache
       sent.push(options);
     },
   };
-  attachStatus({handle: (type, f) => handlers.set(type, f)}, () => ({client}), () => account);
-  const start = version => handlers.get(ClientDownloadRequest)(new ClientDownloadRequest({version}));
+  const modPacks = new Map([[5, pack("base")], [6, pack("base", "quality")]]);
+  attachStatus({modPacks, handle: (type, f) => handlers.set(type, f)}, () => ({client}), () => account);
+  const start = (version, packId) => handlers.get(ClientDownloadRequest)(new ClientDownloadRequest({version, ...(packId && {packId})}));
   const status = () => handlers.get(LibraryStatusRequest)(new LibraryStatusRequest({}));
-  assert.equal(ClientDownloadRequest.permission, "graphics.manage");
+  assert.equal(ClientDownloadRequest.permission, "asset_library.manage");
   for (const version of ["../2.1.25", "2.1", "stable"]) assert(!Value.Check(ClientDownloadRequest.jsonSchema, {version}));
   assert.equal((await status()).downloads.account, false);
   assert.match((await start("2.1.25")).error, /username and token/);
   account = {username: "engineer", token: "private-token"};
   assert.equal((await status()).downloads.account, true);
-  assert.match((await start("2.0.1")).error, /No selected pack/);
+  // A pack without Space Age's mods needs only the smaller download.
+  for (const packId of [5, 6]) assert.deepEqual(await start("2.0.76", packId), {});
+  assert.deepEqual(sent.splice(0).map(({version, edition}) => version + " " + edition), ["2.0.76 alpha", "2.0.76 expansion"]);
   assert.deepEqual(await start("2.1.25"), {});
   assert.deepEqual(sent, [{version: "2.1.25", edition: "expansion", ...account}]);
   failure = Object.assign(new Error("Another client is downloading"), {status: 400});
   assert.equal((await start("2.1.25")).error, failure.message);
   failure = new Error("private-token");
   for (const value of [await start("2.1.25"), await status()]) assert(!JSON.stringify(value).includes("private-token"));
+});
+
+test("each version and pack has one export state, and finished artwork is never lost", () => {
+  const at = "2026-12-22T19:44:14.440Z", later = "2026-12-23T10:00:00.000Z";
+  const states = (exports, prepared, {key = "now", job, main} = {}) => [...exportStates({exports, prepared}, () => key,
+    () => job, () => !!main).values()].map(({state, exportedAt, reason}) => [state, exportedAt, reason]);
+  const pair = {packId: 1, version: "2.1.25"}, made = {...pair, requestKey: "now", preparedAt: at};
+  const seen = (state, reason = null) => ({...pair, state, reason, missingMods: []});
+  assert.deepEqual(states([], [made]), [["ready", at, null]]);
+  assert.deepEqual(states([], [{...made, requestKey: "old"}]), [["changed", at, null]]);
+  // The default and an instance can both have made it. The one that is up to date wins, then the newer one.
+  for (const order of [rows => rows, rows => rows.toReversed()]) {
+    assert.deepEqual(states([], order([made, {...made, requestKey: "old", preparedAt: later}])), [["ready", at, null]]);
+    assert.deepEqual(states([], order([made, {...made, preparedAt: later}])), [["ready", later, null]]);
+  }
+  const old = [{...made, requestKey: "old"}];
+  assert.deepEqual(states([seen("resolving")], old, {job: {task: Promise.resolve()}}), [["working", at, null]]);
+  assert.deepEqual(states([seen("resolving")], [], {main: true}), [["working", null, null]]);
+  assert.deepEqual(states([seen("resolving")], old), [["failed", at, "The export was interrupted. Start it again."]]);
+  assert.deepEqual(states([seen("failed", "Why.")], old), [["failed", at, "Why."]]);
+  assert.deepEqual(states([seen("waiting_for_client", "Missing.")], []), [["waiting", null, "Missing."]]);
 });

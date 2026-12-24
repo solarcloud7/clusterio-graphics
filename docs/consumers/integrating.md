@@ -49,7 +49,7 @@ export async function watchCluster(context, refresh) {
 
 Create a connection once at plugin startup and share it across requests. Use IDs from the controller’s authorized packs and instances. The connection retains a small record for each ID it reads until shutdown so it can distinguish removal from restoration. Use `principal()` for cluster-wide access. A scoped `forInstance(id)` resolves the configured assignment and inherits the default when unset. A running game may still require a restart. Both `forInstance(id)` and `forPack(id)` return no icons for an explicit non-default selection. Check `snapshot.definitionIdentity` for the resolved game, enabled mod versions and input checksums.
 
-- The library discovers the optional `graphics` provider through the plugin registry. Without a provider or publication, icon lookups return `undefined` and inventories are empty.
+- The library discovers the optional `asset_library` provider through the plugin registry. Without a provider or publication, icon lookups return `undefined` and inventories are empty.
 - `onChange` signals a refresh when the effective selection changes, including loss and restoration. Unsubscribe when a view closes. Connection shutdown detaches hooks.
 - `snapshot.identity` identifies the current selection. Treat it as opaque and scoped to the open pack. A stale read or `assertCurrent()` throws. Discard late work and start again with a new snapshot. An image already selected keeps its own pixels.
 - Missing artwork returns `undefined`. Corrupt files or a failed integrity check can reject the operation. Keep an ordinary label available while waiting for valid art.

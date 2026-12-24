@@ -11,7 +11,7 @@ import {selections} from "./packs/selections.js";
 import {inventory, parseSpec} from "./packs/spec.js";
 
 export async function openService(options) {
-  const {store, release} = await claim(options.directory);
+  const {store, release} = await claim(options.directory, options.program);
   try {
     const {api, stop} = await initialize(store, options);
     let closing;
@@ -48,6 +48,7 @@ async function initialize(store, options) {
   const assignments = await selections(store, original, resolver, library, clients);
   const api = Object.freeze({
     downloadClient: clients.start,
+    checkAccount: clients.checkAccount,
     importInstallation: original.importInstallation,
     importMod: original.importMod,
     listSources: original.listSources,

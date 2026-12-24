@@ -35,11 +35,11 @@ test("the dashboard bridge fetches original chunks once through a control link w
   await assert.rejects(client.getSourceOriginal(id, file), {
     message: "The retained original is missing. Ask an administrator to reimport this source.",
   });
-  fields["graphics.service_url"] = null;
-  await hooks.controllerConfigFieldChanged.invoke("graphics.service_url");
+  fields["asset_library.service_url"] = null;
+  await hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
   await assert.rejects(client.listSources(), /Configure/);
-  fields["graphics.service_url"] = http.url;
-  await hooks.controllerConfigFieldChanged.invoke("graphics.service_url");
+  fields["asset_library.service_url"] = http.url;
+  await hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
   const expired = await control.send(new ArtworkRequest({action: "next", transfer, offset: 384 * 1024}));
   assert.match(expired.error, /expired/);
 });
@@ -47,13 +47,13 @@ test("the dashboard bridge fetches original chunks once through a control link w
 test("the dashboard distinguishes a service outage from missing artwork and recovers", async t => {
   const {control, http, fields, hooks} = await artworkFixture(t);
   const client = artworkClient(control);
-  fields["graphics.service_url"] = "http://127.0.0.1:9";
-  await hooks.controllerConfigFieldChanged.invoke("graphics.service_url");
+  fields["asset_library.service_url"] = "http://127.0.0.1:9";
+  await hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
   await assert.rejects(client.listSources(), {
     message: "The controller could not reach the Asset Library. Check the service and its configured URL.",
   });
-  fields["graphics.service_url"] = http.url;
-  await hooks.controllerConfigFieldChanged.invoke("graphics.service_url");
+  fields["asset_library.service_url"] = http.url;
+  await hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
   assert.deepEqual(await client.listSources(), []);
 });
 
