@@ -1,3 +1,4 @@
+import {setImmediate as pause} from "node:timers/promises";
 import {layerRole} from "@solarcloud7/clusterio-asset-library/offline";
 import {check} from "../storage/store.js";
 import {sourceFile} from "./selection.js";
@@ -16,13 +17,15 @@ export function layersOf(pack, picture, options = {}) {
 }
 
 // One prototype that can't be read is named in `gaps`, and the others stay usable.
-export function tables(pack, ruleVersion, matches, read) {
+export async function tables(pack, ruleVersion, matches, read) {
   const result = {revision: pack.revision, ruleVersion, rows: [], gaps: []};
   for (const [type, group] of Object.entries(pack.prototypes)) {
     for (const [name, prototype] of Object.entries(group)) {
       if (!prototype || !matches(type, prototype)) continue;
       try { result.rows.push({type, name, ...read(pack, prototype, type)}); }
       catch (error) { result.gaps.push({type, name, reason: error.message}); }
+      // Other requests get their turn between two prototypes.
+      await pause();
     }
   }
   return result;

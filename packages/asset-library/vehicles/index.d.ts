@@ -1,6 +1,11 @@
 import type {ExclusionReason, GapReason, RenderLayer} from "../machines/index.js";
 import type {LayerRole, LayerStyle, Region} from "../pipes/index.js";
 
+export const vehicleRuleVersion: 1;
+/** The types of prototypes that `vehiclePicture` reads. */
+export const vehicleTypes: readonly ["locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon", "infinity-cargo-wagon"];
+export type VehicleType = (typeof vehicleTypes)[number];
+
 /** What a layer is. `mask` is the part of the body that gets the color of the train. */
 export const vehicleParts: readonly ["wheels", "body", "mask", "cannon-barrel", "cannon-base", "lights"];
 export type VehiclePart = (typeof vehicleParts)[number];

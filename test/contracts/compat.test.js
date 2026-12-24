@@ -11,7 +11,8 @@ import {item, scenario, signal, strip} from "../fixtures/lifecycle.mjs";
 import {compile, exported} from "./compile.mjs";
 import {controllerPlugin, entries, offlineTool, renderer} from "./released/consumer-0.8.0.mjs";
 import {listen as listenOld} from "./released/service-0.9.0.js";
-import {open, openController} from "./setup.mjs";
+import {connectService as connectOld} from "./released/client-0.9.0.js";
+import {open, openBelts, openController} from "./setup.mjs";
 
 // What other people's programs rely on. If a test here fails, change the library and not the test.
 
@@ -80,6 +81,15 @@ for (const [version, start] of [["now", listen], ["0.9.0", listenOld]]) test("a 
   });
 });
 
+test("a client of 0.9.0 and a service of 0.9.0 keep their belts and pipes, and vehicles need a newer service", async t => {
+  for (const options of [{connect: connectOld}, {start: listenOld}]) {
+    const snapshot = await openBelts(t, options);
+    assert.deepEqual((await snapshot.getBelts()).rows.map(belt => belt.name), ["turbo-transport-belt"]);
+    assert.deepEqual((await snapshot.getPipes()).rows.map(pipe => pipe.name), ["pipe"]);
+    if (options.start) await assert.rejects(snapshot.getVehicles(), {code: "INCOMPATIBLE_SERVICE", message: /does not support vehicles/});
+  }
+});
+
 test("an offline tool written for 0.8.0 builds and reads a catalog", async t => {
   const f = await scenario(t);
   const {path, prototypes, categories} = await fixtureSources(f.dir);
@@ -119,7 +129,7 @@ test("programs and test doubles compiled with the types of 0.8.0 still compile",
   const root = "@solarcloud7/clusterio-asset-library", lines = [], names = [];
   // Added since, and never optional. A double of a service snapshot or of a service client needs them too.
   lines.push(`declare module "./released/types/client/remote.js" { interface ServiceSnapshot
-    extends Pick<import("${root}").ServiceSnapshot, "getBelts" | "getPipes" | "getMachines"> {} interface AssetService
+    extends Pick<import("${root}").ServiceSnapshot, "getBelts" | "getPipes" | "getVehicles" | "getMachines"> {} interface AssetService
     extends Pick<import("${root}").AssetService, "onChange"> {} }`.replaceAll("\n", ""));
   // An optional member could vanish without breaking either assignment, so compare the names as well.
   lines.push("type Fits<Given extends Wanted, Wanted> = Given;", "type Lost<Then, Now> = Exclude<keyof Then, keyof Now>;");
