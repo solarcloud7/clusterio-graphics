@@ -147,16 +147,20 @@ is. The library knows which pictures it has there and where its wheels and its
 cannon go.
 
 ```js
+import {renderLayers} from "@solarcloud7/clusterio-asset-library/machines";
 import {rampWheels, vehiclePicture} from "@solarcloud7/clusterio-asset-library/vehicles";
 
-// `draw` is `LuaEntity.draw_data` of the vehicle. `drawLayer` is yours, as for machines, and so is `color`.
-export function drawVehicle(prototype, {position, orientation, slope, height}, elevated, color, drawLayer) {
-  const wheels = slope ? rampWheels(prototype, {orientation, slope, height}) : undefined;
-  const {layers, gaps} = vehiclePicture(prototype, {orientation, slope, wheels, elevated});
-  for (const {path, reason} of gaps) console.warn("Missing in the picture:", path, reason);
-  for (const layer of layers) {
-    drawLayer(layer, position.x * 64 + layer.x, position.y * 64 + layer.y, layer.runtimeTint ? color : undefined);
-  }
+// `drawData` of a vehicle is its `LuaEntity.draw_data`. `drawLayer` is yours, as for machines.
+export function drawTrain(vehicles, drawLayer) {
+  const parts = vehicles.flatMap(({prototype, drawData: {position, orientation, slope, height}, elevated, color}) => {
+    const wheels = slope ? rampWheels(prototype, {orientation, slope, height}) : undefined;
+    const {layers, gaps} = vehiclePicture(prototype, {orientation, slope, wheels, elevated});
+    for (const {path, reason} of gaps) console.warn("Missing in the picture:", path, reason);
+    return layers.map(layer => ({layer, position, color: layer.runtimeTint ? color : undefined}));
+  });
+  // The wheels of all vehicles are below all bodies. Within a render layer, the order stays as it is.
+  parts.sort((a, b) => renderLayers.indexOf(a.layer.renderLayer) - renderLayers.indexOf(b.layer.renderLayer));
+  for (const {layer, position, color} of parts) drawLayer(layer, position.x * 64 + layer.x, position.y * 64 + layer.y, color);
 }
 ```
 
@@ -180,29 +184,37 @@ gets the color of the train, `cannon-barrel`, `cannon-base` or `lights`.
 | `elevated` | `true` for the raised level. It changes only `renderLayer` |
 | `pixelsPerTile`, `roles` | As for machines |
 
-`rampWheels` calculates `wheels` for the game's rail ramp. For another track,
-give your own. A height alone never changes a picture.
-
 A thousand locomotives use the same pictures. `vehicleCells(prototype)` lists each of
 them once, so you can prepare them all. The layer shows
 `cells[layer.picture.index]` of the sheet with the same `path`.
 
-Draw the wheels of the whole train before its bodies. They have an earlier
-`renderLayer`, because the wheels of one wagon reach below the next one.
+The library only knows ramps in the four main directions. The game's pictures for
+ramps show no others, so round an `orientation` that is off by a calculation error,
+such as 0.2501, before you use it. Otherwise the picture has no layers for the parts on a slope, and `gaps` names
+each of them with `unsupported-heading`.
 
-Not everything is known:
+`rampWheels` calculates `wheels` for the game's rail ramp. It returns `undefined` for a
+height and slope that no vehicle can have there. For another track, give your own
+`wheels`. A height alone never changes a picture.
 
-- Factorio doesn't say in which layers it draws a train. `renderLayer` and
-  `secondaryDrawOrder` come from pictures of the game.
-- Between two of the four main directions, the wheels and the cannon follow a
-  calculated curve. It was checked in one picture of the game, for the wheels.
-- On a ramp, a train can only point in the four main directions.
-- Shadows on a ramp or on the raised level are gaps.
-- The cannon is at rest and points forward, and the doors of a wagon are closed.
+The definitions of the game don't say everything. This was measured in pictures and
+data of Factorio 2.1.25:
 
-`rotatedCell(sprite, direction, frame)` finds one picture in any sheet with
-directions, also in several files or stripes. Cars, tanks and turrets have such
-sheets too. `vehiclePicture` doesn't draw those.
+- A rail ramp is 14 tiles long and 3 tiles high, along a cosine. Of 105 wheels on
+  ramps, 99 had the same picture as in the game and 6 the one next to it.
+- Wheels are 0.25 tiles higher when a train points east or west. When it points north or
+  south, they are closer together by a factor of 0.866. All vehicles that were measured
+  have a `joint_distance` of 4, so other distances are assumed to behave the same.
+- Between two pictures of a level body, the game cuts off instead of rounding. That
+  comes from one wagon on a diagonal track.
+- A cannon rests, points forward and has its barrel pulled back, as
+  `cannon_parking_frame_count` says. The doors of a wagon are closed.
+- `renderLayer` and `secondaryDrawOrder`. It isn't known which of two coupled wagons
+  is in front.
+
+These are gaps, because nobody has compared them with the game yet: the wheels and the
+cannon between the four main directions, such as on a curve, and shadows on a ramp or on
+the raised level. On a curve you still get the body.
 
 In a browser without a bundler, serve `vehicles/`, `machines/`, `images/layers.js` and
 `pipes/index.js` from the same folders as in this package.

@@ -1,31 +1,34 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import {renderLayers} from "@solarcloud7/clusterio-asset-library/machines";
 import {rampWheels, vehiclePicture} from "@solarcloud7/clusterio-asset-library/vehicles";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const guide = /## Locomotives and wagons offline([^]*?)\n## /.exec(read("../README.md"))[1];
 
-test("the example in the README draws a wagon on level track and on a ramp, and names what is missing", t => {
-  const [line, ...rest] = /```js\n([^]*?)```/.exec(guide)[1].split("\n");
-  assert.equal(line, 'import {rampWheels, vehiclePicture} from "@solarcloud7/clusterio-asset-library/vehicles";');
-  const drawVehicle = new Function("rampWheels", "vehiclePicture", rest.join("\n").replace("export function", "return function"))(rampWheels, vehiclePicture);
+test("the example in the README draws the wheels of a whole train first, and names what is missing", t => {
+  const [first, second, ...rest] = /```js\n([^]*?)```/.exec(guide)[1].split("\n");
+  assert.deepEqual([first, second], ['import {renderLayers} from "@solarcloud7/clusterio-asset-library/machines";',
+    'import {rampWheels, vehiclePicture} from "@solarcloud7/clusterio-asset-library/vehicles";']);
+  const drawTrain = new Function("renderLayers", "rampWheels", "vehiclePicture", rest.join("\n").replace("export function", "return function"))(renderLayers, rampWheels, vehiclePicture);
   const warn = t.mock.method(console, "warn", () => {});
   const sheet = (id, direction_count, more) => ({filename: id + ".png", size: 32, line_length: 8, direction_count, ...more});
-  const prototype = {joint_distance: 4, wheels: {rotated: sheet("wheel", 8), sloped: sheet("ramp-wheel", 160)},
-    pictures: {rotated: {layers: [sheet("body", 8), sheet("mask", 8, {apply_runtime_tint: true})]}}, plow: sheet("plow", 8)};
-  let drawn = [];
-  const draw = ({filename, picture: {index}, renderLayer}, x, y, color) => drawn.push([filename, index, renderLayer, x, y, color]);
-  const red = [1, 0, 0, 1];
-  drawVehicle(prototype, {position: {x: 10, y: 5}, orientation: 0.25, slope: 0, height: 3}, true, red, draw);
-  assert.deepEqual(drawn, [["wheel.png", 6, "elevated-lower-object", 736, 272, undefined], ["wheel.png", 2, "elevated-lower-object", 480, 272, undefined],
-    ["body.png", 2, "elevated-object", 608, 288, undefined], ["mask.png", 2, "elevated-object", 608, 288, red]]);
+  const wagon = (id, more) => ({joint_distance: 4, wheels: {rotated: sheet(id + "-wheel", 8), sloped: sheet(id + "-ramp-wheel", 160)},
+    pictures: {rotated: {layers: [sheet(id, 8), sheet(id + "-mask", 8, {apply_runtime_tint: true})]}}, ...more});
+  const drawn = [], draw = ({filename, picture: {index}}, x, y, color) => drawn.push([filename, index, x, y, color]);
+  const red = [1, 0, 0, 1], level = {orientation: 0.25, slope: 0, height: 0};
+  drawTrain([{prototype: wagon("a"), drawData: {...level, position: {x: 10, y: 5}}, color: red},
+    {prototype: wagon("b", {plow: sheet("plow", 8)}), drawData: {...level, position: {x: 3, y: 5}}, color: red}], draw);
+  assert.deepEqual(drawn, [["a-wheel.png", 6, 736, 272, undefined], ["a-wheel.png", 2, 480, 272, undefined],
+    ["b-wheel.png", 6, 288, 272, undefined], ["b-wheel.png", 2, 32, 272, undefined],
+    ["a.png", 2, 608, 288, undefined], ["a-mask.png", 2, 608, 288, red], ["b.png", 2, 160, 288, undefined], ["b-mask.png", 2, 160, 288, red]]);
   assert.deepEqual(warn.mock.calls.map(({arguments: [, ...what]}) => what), [["plow", "unsupported-artwork"]]);
-  drawn = [];
-  drawVehicle(prototype, {position: {x: 0, y: 0}, orientation: 0.25, slope: 0.29, height: 1.5}, false, red, draw);
-  assert.deepEqual(drawn.map(([filename]) => filename), ["ramp-wheel.png", "ramp-wheel.png"]);
-  assert.ok(drawn[0][4] < drawn[1][4], "the front is higher");
-  assert.deepEqual(warn.mock.calls.at(-2).arguments.slice(1), ["pictures.sloped", "missing-slope-art"]);
+  drawn.length = 0;
+  drawTrain([{prototype: wagon("a"), drawData: {position: {x: 0, y: 0}, orientation: 0.25, slope: 0.29, height: 1.5}, color: red}], draw);
+  assert.deepEqual(drawn.map(([filename]) => filename), ["a-ramp-wheel.png", "a-ramp-wheel.png"]);
+  assert.ok(drawn[0][3] < drawn[1][3], "the front is higher");
+  assert.deepEqual(warn.mock.calls.at(-1).arguments.slice(1), ["pictures.sloped", "missing-slope-art"]);
 });
 
 test("the README describes every option and part of a vehicle picture", () => {
