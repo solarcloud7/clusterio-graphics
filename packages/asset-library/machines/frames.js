@@ -15,6 +15,11 @@ function stripeCell(stripes, index, {width, height}) {
   }
 }
 
+// A picture that Factorio doesn't animate. It ignores what a mod left there from an animation.
+export function still({frame_count, frame_sequence, run_mode, repeat_count, ...sprite}) {
+  return {sprite, frame: 0};
+}
+
 // A sequence lists one-based cells of the sheet. `run_mode` plays it, and `repeat_count` plays the result again.
 // The cycle then starts over, so a layer with a short cycle keeps up with a longer one.
 function cycle({frame_count: count = 1, frame_sequence: sequence, run_mode: mode = "forward", repeat_count: repeats = 1}, step) {

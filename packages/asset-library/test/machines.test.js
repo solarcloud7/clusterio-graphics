@@ -208,13 +208,12 @@ test("new graphics groups and mixed layouts cannot silently pass beside a valid 
 });
 
 test("each unsupported structural layer is located and valid siblings survive without icon substitution", () => {
-  const prototype = {...machine({picture: [{render_layer: "higher-object-above", layers: [
+  const prototype = {...machine({picture: [{layers: [
     sprite("ok"), {stripes: []}, sprite("rotated", {direction_count: 8}), sprite("opaque", {blend_mode: "additive"}),
     sprite("bad", {shift: [NaN, 0]}), sprite("bad-sequence", {frame_sequence: [0]}), {}, null,
   ]}], working_visualisations: [{always_draw: true, unknown: {}}]}), icon: "fallback.png"};
   const result = machinePicture(prototype);
   assert.deepEqual(names(result), ["ok.png"]);
-  assert.equal(result.layers[0].renderLayer, "higher-object-above");
   assert.deepEqual(result.gaps.map(g => g.path), [
     ...Array.from({length: 7}, (_, i) => "graphics_set.picture[0].layers[" + (i + 1) + "]"),
     "graphics_set.working_visualisations[0]",

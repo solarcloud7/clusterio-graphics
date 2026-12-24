@@ -1,3 +1,5 @@
+import {still} from "./frames.js";
+
 function directionalPictures({prototype, side, sides, record, visit, gap, exclude}) {
   const {pictures} = prototype;
   if (!record(pictures)) return gap("pictures", "missing-graphics");
@@ -14,7 +16,7 @@ function directionalPictures({prototype, side, sides, record, visit, gap, exclud
   const body = boiler ? "structure" : "animation";
   visit(pose[body], path + "." + body, {sourceCentre: true});
   if (boiler && Object.hasOwn(pose, "patch")) {
-    visit(pose.patch, path + ".patch", {renderLayer: "higher-object-under", sourceCentre: true});
+    visit(pose.patch, path + ".patch", {renderLayer: "higher-object-under", sourceCentre: true, pick: still});
   }
   for (const [key, reason] of boiler ? [["fire", "activity"], ["fire_glow", "activity"]] : [["frozen_patch", "frozen"]]) {
     if (Object.hasOwn(pose, key)) exclude(path + "." + key, reason);
@@ -43,7 +45,7 @@ export function direct(selection) {
       return directionalPictures(selection);
     case "reactor":
       // The common picture selector draws the reactor itself after its lower body.
-      if (Object.hasOwn(prototype, "lower_layer_picture")) visit(prototype.lower_layer_picture, "lower_layer_picture");
+      if (Object.hasOwn(prototype, "lower_layer_picture")) visit(prototype.lower_layer_picture, "lower_layer_picture", {pick: still});
       if (Object.hasOwn(prototype, "heat_lower_layer_picture")) exclude("heat_lower_layer_picture", "activity");
       if (Object.hasOwn(prototype, "working_light_picture")) exclude("working_light_picture", "activity");
       for (const key of ["connection_patches_connected", "connection_patches_disconnected",

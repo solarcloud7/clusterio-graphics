@@ -8,10 +8,10 @@ export type ExclusionReason = (typeof exclusionReasons)[number];
 
 /** Why a part that is or could be in the picture can't be selected. */
 export const gapReasons: readonly ["ambiguous-empty-style", "empty-layers", "invalid-animation", "invalid-crane",
-  "invalid-direction", "invalid-door", "invalid-frame", "invalid-geometry", "invalid-order", "invalid-origin",
+  "invalid-direction", "invalid-door", "invalid-flag", "invalid-frame", "invalid-geometry", "invalid-options", "invalid-order", "invalid-origin",
   "invalid-resolution", "invalid-roles", "invalid-sequence", "invalid-state", "invalid-stripes", "invalid-tint",
   "invalid-transform", "invalid-visuals", "invalid-waypoint", "missing-body", "missing-direction", "missing-file",
-  "missing-graphics", "unsupported-artwork", "unsupported-crane-geometry", "unsupported-effect", "unsupported-files",
+  "missing-graphics", "unknown-option", "unsupported-artwork", "unsupported-crane-geometry", "unsupported-effect", "unsupported-files",
   "unsupported-group", "unsupported-layer", "unsupported-layout", "unsupported-render-layer", "unsupported-repeat", "unsupported-visual"];
 export type GapReason = (typeof gapReasons)[number];
 

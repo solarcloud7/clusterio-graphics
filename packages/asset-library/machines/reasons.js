@@ -8,8 +8,8 @@ export const exclusionReasons = Object.freeze([...layerRoles, "activity", "conne
 
 // Parts that belong to the picture, or could, and that can't be selected. An application should tell somebody.
 export const gapReasons = Object.freeze(["ambiguous-empty-style", "empty-layers", "invalid-animation", "invalid-crane",
-  "invalid-direction", "invalid-door", "invalid-frame", "invalid-geometry", "invalid-order", "invalid-origin",
+  "invalid-direction", "invalid-door", "invalid-flag", "invalid-frame", "invalid-geometry", "invalid-options", "invalid-order", "invalid-origin",
   "invalid-resolution", "invalid-roles", "invalid-sequence", "invalid-state", "invalid-stripes", "invalid-tint",
   "invalid-transform", "invalid-visuals", "invalid-waypoint", "missing-body", "missing-direction", "missing-file",
-  "missing-graphics", "unsupported-artwork", "unsupported-crane-geometry", "unsupported-effect", "unsupported-files",
+  "missing-graphics", "unknown-option", "unsupported-artwork", "unsupported-crane-geometry", "unsupported-effect", "unsupported-files",
   "unsupported-group", "unsupported-layer", "unsupported-layout", "unsupported-render-layer", "unsupported-repeat", "unsupported-visual"]);

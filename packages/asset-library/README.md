@@ -89,8 +89,8 @@ Every texture of the prototype ends up in exactly one place:
   layers beside them stay usable. The picture is complete when `gaps` is empty.
 
 Each entry has the `path` in the prototype and a `reason`. `exclusionReasons`
-and `gapReasons` list all reasons. An invalid option, or a graphics set that
-doesn't exist, returns no layers, and `gaps` only says why.
+and `gapReasons` list all reasons. An invalid or misspelled option, or a graphics set
+that doesn't exist, returns no layers, and `gaps` only says why.
 
 | Option | Meaning |
 | --- | --- |
@@ -99,7 +99,7 @@ doesn't exist, returns no layers, and `gaps` only says why.
 | `frame` | Steps since the start of the animation, from 0. Each layer starts over after its own `frames` steps |
 | `active` | `true` shows the running instead of the idle animation. Effects such as smoke and fire stay excluded |
 | `state`, `waypoint` | A visual state by its name, and a stop of a drill's head. The default is the first one |
-| `wet`, `flipped` | `true` selects the graphics set that the prototype has for it |
+| `wet`, `flipped` | `true` selects another graphics set of the prototype: `wet_mining_graphics_set`, `graphics_set_flipped` or `wet_mining_graphics_set_flipped`. Check that it exists first, because most machines have no flipped set and mirroring the picture would be wrong |
 | `enabledVisuals` | Names of optional parts to show, such as the pipes of a foundry |
 
 Layers come from back to front. To draw other things in between, compare their

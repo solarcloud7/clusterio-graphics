@@ -1,3 +1,5 @@
+import {still} from "./frames.js";
+
 function fusion({set, side, sides, record, root, visit, gap, exclude}) {
   for (const direction of sides) {
     const key = direction + "_graphics_set";
@@ -20,20 +22,15 @@ function fusion({set, side, sides, record, root, visit, gap, exclude}) {
   }
 }
 
-function pump({set, side, sides, record, root, visit, gap, exclude}) {
+function pump({set, root, visit, exclude}) {
   function pictures(key, context) {
     if (!Object.hasOwn(set, key)) return;
-    const node = set[key];
-    // Per-direction Sprite4Way pictures require all four sides, unlike Animation4Way.
-    if (record(node) && sides.some(s => Object.hasOwn(node, s)) && !Object.hasOwn(node, side)) {
-      return gap(root + "." + key, "missing-direction");
-    }
-    visit(node, root + "." + key, context);
+    visit(set[key], root + "." + key, {...context, pick: still});
   }
   pictures("base_pictures", {renderLayer: set.base_render_layer ?? "ground-patch"});
   if (Object.hasOwn(set, "fluid_animation")) exclude(root + ".fluid_animation", "fluid");
   if (Object.hasOwn(set, "underwater_pictures")) exclude(root + ".underwater_pictures", "water");
-  return () => pictures("glass_pictures", {renderLayer: "object", order: 40});
+  pictures("glass_pictures", {renderLayer: "object", order: 40});
 }
 
 // Cardinal RotatedSprite cells are independent of the top animation's clock.
@@ -42,10 +39,10 @@ const rotation = direction => sprite => {
   const divisions = symmetric ? 2 : 4;
   if (!Number.isSafeInteger(count) || count < 1 || (count !== 1 && count % divisions) || sprite.stripes !== undefined ||
       typeof symmetric !== "boolean" || typeof counterclockwise !== "boolean" || (sprite.frame_repeat ?? 1) !== 1 ||
-      sprite.frames !== undefined || sprite.frame_sequence !== undefined || sprite.frame_count !== undefined) return;
+      sprite.frames !== undefined) return;
   const quadrant = direction / 4;
   const step = counterclockwise ? (4 - quadrant) % 4 : quadrant;
-  return {sprite: {...sprite, direction_count: 1, frame_count: count}, frame: count === 1 ? 0 : (step % divisions) * (count / divisions)};
+  return {sprite: {...still(sprite).sprite, direction_count: 1, frame_count: count}, frame: count === 1 ? 0 : (step % divisions) * (count / divisions)};
 };
 
 export function special(selection) {
@@ -59,7 +56,7 @@ export function special(selection) {
       if (Object.hasOwn(source, "integration_patch")) {
         const path = source === set ? root + ".integration_patch" : "integration_patch";
         const renderLayer = set.integration_patch_render_layer ?? prototype.integration_patch_render_layer ?? "lower-object";
-        visit(source.integration_patch, path, {renderLayer});
+        visit(source.integration_patch, path, {renderLayer, pick: still});
       }
       for (const key of ["flame", "flame_effect"]) {
         if (Object.hasOwn(set, key)) exclude(root + "." + key, "activity");

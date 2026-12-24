@@ -1,7 +1,9 @@
+import {still} from "./frames.js";
+
 // Empty sockets are variation zero. They have no module tier or animation clock.
 function firstVariation(sprite) {
   const {variation_count: count = 1} = sprite;
-  return Number.isSafeInteger(count) && count > 0 && {sprite: {...sprite, variation_count: 1}, frame: 0};
+  return Number.isSafeInteger(count) && count > 0 && still({...sprite, variation_count: 1});
 }
 
 function emptyPicture(node, path, context, {visit, exclude, record}) {

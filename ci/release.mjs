@@ -26,6 +26,7 @@ const files = [
   "machines/index.d.ts",
   "machines/index.js",
   "machines/leftovers.js",
+  "machines/options.js",
   "machines/order.js",
   "machines/reasons.js",
   "machines/special.js",

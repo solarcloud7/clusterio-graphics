@@ -1,0 +1,56 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
+
+const sprite = options => ({filename: "a.png", size: 8, ...options});
+const visual = options => ({type: "mining-drill", graphics_set: {working_visualisations: [{always_draw: true, animation: sprite(), ...options}]}});
+
+test("a documented \"none\" is a value like any other", () => {
+  const {layers: [layer], gaps} = machinePicture(visual({effect: "none", apply_recipe_tint: "none", apply_tint: "status"}));
+  assert.deepEqual(gaps, []);
+  assert.deepEqual([layer.recipeTint, layer.applyTint], [undefined, "status"]);
+  assert.equal(machinePicture(visual({apply_tint: "none"})).layers[0].applyTint, undefined);
+  // A color of the recipe wins over the other one.
+  const [both] = machinePicture(visual({apply_recipe_tint: "tertiary", apply_tint: "status"})).layers;
+  assert.deepEqual([both.recipeTint, both.applyTint], ["tertiary", undefined]);
+  assert.equal(machinePicture(visual({effect: "uranium-glow"})).gaps[0].reason, "unsupported-visual");
+});
+
+test("a render layer inside a sprite isn't read, because Factorio has it only beside the sprite", () => {
+  const [layer] = machinePicture(visual({render_layer: "wires", animation: sprite({render_layer: "cursor"})})).layers;
+  assert.equal(layer.renderLayer, "wires");
+  assert.equal(machinePicture(visual({animation: {layers: [sprite({render_layer: "cursor"})]}})).layers[0].renderLayer, "object");
+});
+
+test("a still picture doesn't move because of values that only animations have", () => {
+  const still = sprite({frame_count: 4, line_length: 2, frame_sequence: [4, 3, 2, 1], run_mode: "backward", repeat_count: 0, animation_speed: 0});
+  const prototypes = {
+    "reactor picture": {type: "reactor", picture: still}, "reactor base": {type: "reactor", lower_layer_picture: {layers: [still]}},
+    "boiler patch": {type: "boiler", pictures: {north: {structure: sprite(), patch: still}}},
+    "fusion reactor": {type: "fusion-reactor", graphics_set: {structure: {north: still}}},
+    "pump base": {type: "offshore-pump", graphics_set: {base_pictures: still}}, "pump glass": {type: "offshore-pump", graphics_set: {glass_pictures: still}},
+    "thruster rim": {type: "thruster", integration_patch: still},
+    ...Object.fromEntries(["shadow_sprite", "hole_sprite", "door_back_sprite", "door_front_sprite", "base_day_sprite", "base_front_sprite"]
+      .map(key => [key, {type: "rocket-silo", [key]: still}])),
+  };
+  for (const [name, prototype] of Object.entries(prototypes)) {
+    const {layers, gaps} = machinePicture(prototype, {frame: 3, roles: ["body", "shadow"]});
+    assert.deepEqual(gaps, [], name);
+    const layer = layers.at(-1);
+    assert.deepEqual([layer.rect.x, layer.rect.y, layer.frames, layer.animationSpeed], [0, 0, 1, 1], name);
+  }
+});
+
+test("options that mean nothing are refused with their name", () => {
+  const prototype = visual({});
+  for (const options of [null, 4, []]) {
+    assert.deepEqual(machinePicture(prototype, options), {layers: [], bounds: null, gaps: [{path: "options", reason: "invalid-options"}], excluded: []});
+  }
+  for (const [options, reason] of [[{wet: "no"}, "invalid-flag"], [{flipped: 1}, "invalid-flag"], [{active: null}, "invalid-flag"],
+    [{fliped: true}, "unknown-option"], [{direction: null}, "invalid-direction"], [{frame: null}, "invalid-frame"], [{state: null}, "invalid-state"],
+    [{waypoint: null}, "invalid-waypoint"], [{roles: null}, "invalid-roles"], [{enabledVisuals: null}, "invalid-visuals"]]) {
+    assert.deepEqual(machinePicture(prototype, options).gaps, [{path: Object.keys(options)[0], reason}]);
+    assert.deepEqual(machinePicture(prototype, options).layers, []);
+  }
+  assert.equal(machinePicture(prototype, {wet: false, active: undefined, state: undefined}).layers.length, 1);
+});

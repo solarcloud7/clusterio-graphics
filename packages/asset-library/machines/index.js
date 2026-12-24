@@ -3,11 +3,11 @@ import {extras} from "./extras.js";
 import {direct} from "./direct.js";
 import {special} from "./special.js";
 import {assemblies} from "./assemblies.js";
-import {crop, natural, positive} from "./frames.js";
+import {crop, positive, still} from "./frames.js";
 import {hasArt, leftovers} from "./leftovers.js";
+import {optionGaps} from "./options.js";
 import {drawingOrder, renderLayers} from "./order.js";
 import {color, layerRole} from "../images/layers.js";
-import {layerRoles} from "../pipes/index.js";
 
 export {renderLayers} from "./order.js";
 export {exclusionReasons, gapReasons} from "./reasons.js";
@@ -18,6 +18,7 @@ const record = value => value !== null && typeof value === "object" && !Array.is
 const pair = v => Array.isArray(v) ? v : [v?.x, v?.y];
 const zero = [0, 0];
 const vector = v => v.length === 2 && Number.isFinite(v[0]) && Number.isFinite(v[1]);
+const named = value => value === "none" ? undefined : value;
 const present = (obj, key) => Object.hasOwn(obj, key);
 const parts = ["structure", "picture", "base_visualisation"];
 const fields = new Set([...parts, "animation", "idle_animation", "working_visualisations",
@@ -49,24 +50,18 @@ function bounds(layers) {
 }
 
 export function machinePicture(prototype, options = {}) {
-  const {direction = 0, frame = 0, resolution = 2, waypoint = 0, roles = ["body", "glow"]} = options;
-  const layers = [], gaps = [], excluded = [];
+  const layers = [], gaps = optionGaps(options), excluded = [];
   const result = () => ({layers: drawingOrder(layers), bounds: bounds(layers), gaps, excluded});
+  if (gaps.length) return result();
+  const {direction = 0, frame = 0, resolution = 2, waypoint = 0, roles = ["body", "glow"]} = options;
   const gap = (path, reason) => gaps.push({path, reason});
   const exclude = (path, reason) => excluded.push({path, reason});
   const root = (options.wet ? "wet_mining_graphics_set" : "graphics_set") + (options.flipped ? "_flipped" : "");
   const graphics = prototype?.[root];
-  if (![0, 4, 8, 12].includes(direction)) gap("direction", "invalid-direction");
-  if (!natural(frame)) gap("frame", "invalid-frame");
-  if (!natural(waypoint)) gap("waypoint", "invalid-waypoint");
-  if (options.enabledVisuals !== undefined && (!Array.isArray(options.enabledVisuals) ||
-      options.enabledVisuals.some(v => typeof v !== "string" || !v))) gap("enabledVisuals", "invalid-visuals");
-  if (!Array.isArray(roles) || !roles.every(role => layerRoles.includes(role))) gap("roles", "invalid-roles");
-  if (!Number.isFinite(resolution) || resolution <= 0) gap("resolution", "invalid-resolution");
   if (!record(prototype) || (!record(graphics) && (root !== "graphics_set" || graphics !== undefined))) {
     gap(root, "missing-graphics");
+    return result();
   }
-  if (gaps.length) return result();
   const side = sides[direction / 4];
   const set = graphics ?? {};
   const base = {offset: zero, renderLayer: set.render_layer ?? "object", order: 0};
@@ -126,7 +121,6 @@ export function machinePicture(prototype, options = {}) {
       return;
     }
     if (!record(node)) return gap(path, "unsupported-layer");
-    if (node.render_layer !== undefined) context = {...context, renderLayer: node.render_layer};
     const directional = compass.some(k => present(node, k));
     if (present(node, "layers") && !directional) {
       // Factorio reads nothing else beside `layers`, and the first layer sets the pace for all of them.
@@ -137,20 +131,22 @@ export function machinePicture(prototype, options = {}) {
     }
     const wrappers = ["layers", "animation", "picture", "pictures"].filter(k => present(node, k));
     const leaf = ["filename", "filenames", "stripes"].some(k => present(node, k));
-    if (wrappers.length + Number(leaf) + Number(directional) !== 1 || node.sheet || node.sheets || (context.pick && !leaf)) {
+    if (wrappers.length + Number(leaf) + Number(directional) !== 1 || node.sheet || node.sheets ||
+        (context.pick && (context.pick === still ? wrappers.length : !leaf))) {
       return gap(path, "unsupported-layer");
     }
     if (directional) {
-      // Animation4Way has a north default, unlike a visual's independent *_animation fields.
-      const key = present(node, side) ? side : "north";
+      // Animation4Way defaults to north. Sprite4Way needs every side, and a visual's *_animation fields are independent.
+      const key = present(node, side) || context.pick === still ? side : "north";
       for (const other of compass) if (other !== key && present(node, other)) exclude(path + "." + other, "direction");
       if (!present(node, key)) return gap(path, "missing-direction");
       return visit(node[key], path + "." + key, context);
     }
     if (leaf) {
-      // `pick` reduces a sheet of rotations or variations to an ordinary sprite and a frame.
-      const picked = context.pick ? context.pick(node) : {sprite: node, frame: context.frame};
-      return picked ? place(picked.sprite, path, {...context, frame: picked.frame}) : gap(path, "unsupported-layout");
+      if (!context.pick) return place(node, path, context);
+      // `pick` chooses the cell of something that isn't an animation, so nothing in it sets a pace.
+      const picked = context.pick(node);
+      return picked ? place(picked.sprite, path, {...context, ...picked, clock: {}}) : gap(path, "unsupported-layout");
     }
     const key = wrappers[0];
     return visit(node[key], path + "." + key, context);
@@ -165,7 +161,7 @@ export function machinePicture(prototype, options = {}) {
       if (typeof v.name !== "string" || !v.name) return gap(path, "unsupported-visual");
       if (!options.enabledVisuals?.includes(v.name)) return exclude(path, "named-visual");
     }
-    if (v.align_to_waypoint || v.effect) return gap(path, "unsupported-visual");
+    if (v.align_to_waypoint || (v.effect ?? "none") !== "none") return gap(path, "unsupported-visual");
     if (v.draw_in_states !== undefined && states) {
       if (!Array.isArray(v.draw_in_states)) return gap(path, "invalid-state");
       if (v.draw_in_states.includes(state) !== (v.draw_when_state_filter_matches ?? true)) return exclude(path, "state");
@@ -190,13 +186,14 @@ export function machinePicture(prototype, options = {}) {
       delta = pair(set.shift_animation_waypoints?.[side]?.[waypoint]);
       if (!vector(delta)) return gap(path, "invalid-waypoint");
     }
+    const recipeTint = named(v.apply_recipe_tint);
     visit(v[key], path + "." + key, {
       offset: [offset[0] + delta[0], offset[1] + delta[1]],
       // These frames follow the way between two stops, not the clock.
       frame: v.frame_based_on_shift_animation_progress ? 0 : undefined,
       renderLayer: v.render_layer ?? "object",
       order: v[side + "_secondary_draw_order"] ?? v.secondary_draw_order ?? 0,
-      recipeTint: v.apply_recipe_tint, applyTint: v.apply_recipe_tint ? undefined : v.apply_tint,
+      recipeTint, applyTint: recipeTint ? undefined : named(v.apply_tint),
     });
   }
 
@@ -217,10 +214,10 @@ export function machinePicture(prototype, options = {}) {
     visit: (node, path, context) => visit(node, path, {...base, ...context})};
   extras(selection);
   direct(selection);
-  const afterBody = special(selection);
+  special(selection);
   assemblies(selection);
   for (const key of parts) {
-    if (present(set, key)) visit(set[key], root + "." + key);
+    if (present(set, key)) visit(set[key], root + "." + key, key === "structure" ? {...base, pick: still} : base);
   }
   animations(set, root + ".", "idle_animation", "animation");
   if (present(set, "working_visualisations")) {
@@ -228,7 +225,6 @@ export function machinePicture(prototype, options = {}) {
     if (!Array.isArray(set.working_visualisations)) gap(path, "unsupported-visual");
     else for (const [i, item] of set.working_visualisations.entries()) visual(item, path + "[" + i + "]");
   }
-  afterBody?.();
 
   // What belongs to the entity but not to its body. A part that was already selected or named keeps that.
   const mentioned = path => [...layers, ...excluded, ...gaps].some(({path: p}) =>
@@ -236,7 +232,7 @@ export function machinePicture(prototype, options = {}) {
   for (const [key, value] of Object.entries(prototype)) {
     if (key === root || mentioned(key)) continue;
     if (/^(wet_mining_)?graphics_set(_flipped)?$/.test(key)) exclude(key, "orientation");
-    else if (key === "picture" && graphics === undefined) visit(value, key);
+    else if (key === "picture" && graphics === undefined) visit(value, key, {...base, pick: still});
     else if (indirect.has(key) && hasArt(value)) exclude(key, indirect.get(key));
   }
   if (hasArt(prototype.energy_source?.fluid_box)) exclude("energy_source.fluid_box", "connections");
