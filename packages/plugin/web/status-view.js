@@ -6,7 +6,7 @@ const problems = {
   not_configured: ["untested", "The Asset Library isn't ready yet"],
   unreachable: ["failed", "The Asset Library service can't be reached"],
   incompatible: ["failed", "The Asset Library versions don't match"],
-  unavailable: ["failed", "The service couldn't report its status"],
+  unavailable: ["failed", "The Asset Library couldn't report its status"],
 };
 
 export function when(iso, now) {

@@ -10,9 +10,9 @@ const changed = () => ({state: "changed", error: "The selected pack changed. Loa
 const key = ({type, name}) => JSON.stringify([type, name]);
 const isName = value => typeof value === "string" && value.length > 0 && value.length <= 512;
 
-// An unreadable image says nothing about the others. An outage or a rejection affects them all.
+// An unreadable image, or one the library fails on, says nothing about the others. An outage or a rejection affects them all.
 const affectsAll = ({status, name, cause}) =>
-  name === "TimeoutError" || !!cause || status !== undefined && ![400, 404].includes(status);
+  name === "TimeoutError" || !!cause || status !== undefined && ![400, 404, 500].includes(status);
 
 // Explain why there is nothing to list. A service failure is explained where every other one is.
 function unavailable({job, pack}) {

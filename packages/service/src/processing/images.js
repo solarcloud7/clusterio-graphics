@@ -6,6 +6,7 @@ import {pixelDigestV1} from "@solarcloud7/clusterio-asset-library";
 import {composite, textureSize} from "@solarcloud7/clusterio-asset-library/offline";
 import {once} from "../concurrency.js";
 import {count} from "../work.js";
+import {Refusal, accept} from "../refusal.js";
 import {atomic, check, digest, identity, isDigest, maxTexture, readRecord, stamp, writeRecord} from "../storage/store.js";
 
 const decodeEvents = channel("factorio-asset-library.decode");
@@ -54,9 +55,12 @@ export function processor(store, {pixelCacheBytes = 64 * 1024 ** 2} = {}) {
   }
 
   async function readPrepared(sha) {
-    check(isDigest(sha), "Invalid image identity");
+    accept(isDigest(sha), "Invalid image identity");
     const file = prepared(sha);
-    const info = await lstat(file);
+    const info = await lstat(file).catch(error => {
+      if (error.code === "ENOENT") throw new Refusal("Unknown prepared image", 404);
+      throw error;
+    });
     check(info.isFile() && info.size <= maxTexture, "Invalid prepared file");
     const bytes = await readFile(file);
     check(digest(bytes) === sha, "Damaged prepared file");

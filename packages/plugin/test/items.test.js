@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fsPromises from "node:fs/promises";
+import {syncBuiltinESMExports} from "node:module";
 import test from "node:test";
 import * as lib from "@clusterio/lib";
 import {limits} from "@solarcloud7/clusterio-asset-library/offline";
@@ -108,7 +110,7 @@ test("a failed picture never withdraws the publication", async t => {
       const mock = intercept(t, matches, respond(status));
       const reply = await f.pictures(snapshot, "iron-plate");
       mock.restore();
-      if (status < 401 || status === 404) assert.equal(reply.pictures[0].state, "failed");
+      if ([400, 404, 500].includes(status)) assert.equal(reply.pictures[0].state, "failed");
       else assert.match(reply.error, /denied|couldn't read/, String(status));
       assert.doesNotMatch(JSON.stringify(reply), /Synthetic|http/);
       assert.equal(f.provider.catalog(1), publication);
@@ -338,6 +340,7 @@ test("a pack that isn't the default is exported and viewed on its own", async t 
   assert.deepEqual([f.provider.catalog(2), f.provider.principal(), f.service.list()], [undefined, 1, ["clusterio.default", "clusterio.default:" + version + ":2"]]);
   // Exporting the same thing again, or viewing the default as a pair, never starts Factorio.
   assert.deepEqual(await f.control.send(new ExportRequest(pair)), {});
+  await t.waitFor(async () => assert.equal(await state(2), "ready"), {timeout: 5000});
   assert.deepEqual(names(await f.list({pair: {packId: 1, version}})), names(mine));
   assert.equal(runs, 2);
   f.packs.get(2).settings.startup.set("option", {value: 6});
@@ -379,4 +382,34 @@ test("the default stays published while it is prepared for a replaced client", a
   assert.match(posts[0], /\/selections\/clusterio\.default$/, "It is selected again, not retried");
   await f.available();
   assert.equal(f.provider.catalog(1), published);
+});
+
+test("a passing disk fault in the library leaves the published artwork in place", async t => {
+  const f = await fixture(t), version = f.pack.factorioVersion, real = fsPromises.readFile;
+  await f.available();
+  const published = f.provider.catalog(1), before = await f.list();
+  // The library keeps its latest results in memory. Other work pushes this one out, so it is read from disk again.
+  for (let value = 1; value <= 3; value++) {
+    f.packs.get(2).settings.startup.set("option", {value});
+    await f.control.send(new ExportRequest({packId: 2, version}));
+    await t.waitFor(async () => assert.equal((await f.control.send(new LibraryStatusRequest({}))).exports.find(({packId}) => packId === 2)?.state, "ready"), {timeout: 5000});
+  }
+  let faults = 0, faulty = true;
+  t.mock.method(fsPromises, "readFile", async (file, ...rest) => {
+    if (!faulty || !String(file).includes(published.revision)) return real(file, ...rest);
+    faults++;
+    throw Object.assign(new Error("EMFILE: too many open files, open '" + file + "'"), {code: "EMFILE", syscall: "open"});
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  await f.control.send(new LibraryCommand("rebuild", 1));
+  await t.waitFor(() => assert.equal(f.provider.status(1).state, "waiting"));
+  assert.ok(faults > 0);
+  assert.equal(f.provider.catalog(1), published);
+  assert.match(f.provider.status(1).detail, /couldn't do this right now/);
+  faulty = false;
+  await f.control.send(new LibraryCommand("rebuild", 1));
+  await t.waitFor(() => assert.equal(f.provider.status(1).state, "resolved"), {timeout: 5000});
+  assert.equal(f.provider.catalog(1), published);
+  assert.deepEqual(names(await f.list()), names(before));
 });

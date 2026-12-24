@@ -128,6 +128,7 @@ export function attachStatus(controller, current, account = () => undefined, {se
       if (error instanceof TypeError && error.cause || error.name === "TimeoutError") {
         return failure("unreachable", "The controller could not reach the Asset Library.");
       }
+      if (error.status >= 500) return failure("unavailable", "The Asset Library failed. Its log says why.");
       return failure("unavailable", "Could not retrieve Asset Library status.");
     }
   });

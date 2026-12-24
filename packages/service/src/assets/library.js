@@ -1,5 +1,6 @@
 import {isDeepStrictEqual} from "node:util";
-import {check, identity} from "../storage/store.js";
+import {accept} from "../refusal.js";
+import {identity} from "../storage/store.js";
 import {forEachLimit, limitConcurrency} from "../concurrency.js";
 import {original} from "../processing/images.js";
 import {railway} from "./sprites.js";
@@ -82,7 +83,7 @@ export function assets(store, engine) {
   }
 
   async function batch(pack, queries) {
-    check(Array.isArray(queries) && queries.length >= 1 && queries.length <= 256, "Invalid batch size");
+    accept(Array.isArray(queries) && queries.length >= 1 && queries.length <= 256, "Invalid batch size");
     const checked = new Map(), jobs = new Map();
     const ordered = queries.map(query => {
       validateQuery(query);
@@ -115,8 +116,9 @@ export function assets(store, engine) {
 
   async function image(pack, sha, path) {
     if (!path) return engine.readPrepared(sha);
+    validateQuery({kind: "original", path});
     const entry = sourceFile(pack, path);
-    check(entry.sha256 === sha, "Original identity mismatch");
+    accept(entry.sha256 === sha, "Original identity mismatch");
     return store.read(entry);
   }
 

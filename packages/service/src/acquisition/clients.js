@@ -2,6 +2,7 @@ import {createHash} from "node:crypto";
 import {lstat, readFile, readdir, realpath} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {setTimeout as wait} from "node:timers/promises";
+import {accept} from "../refusal.js";
 import {check, digest, identity, maxTexture, readRecord, stamp, writeRecord} from "../storage/store.js";
 import {exact} from "./paths.js";
 import {once} from "../concurrency.js";
@@ -154,7 +155,7 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
 
   function choose(game) {
     const ids = new Set(list().filter(r => r.version === game && r.verification === "verified").map(r => r.manifest));
-    check(ids.size <= 1, "Multiple installations match. Pin the installation manifest.");
+    accept(ids.size <= 1, "Multiple installations match. Pin the installation manifest.");
     return [...ids][0];
   }
 

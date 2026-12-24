@@ -5,12 +5,23 @@ import yauzl from "yauzl";
 import {categories, isModRoot, textureSize} from "@solarcloud7/clusterio-asset-library/offline";
 import {check, digest, identity, isDigest, maxArchive, maxTexture, readRecord, stage, writeRecord} from "../storage/store.js";
 import {forEachLimit} from "../concurrency.js";
+import {Refusal, accept} from "../refusal.js";
 import {clients} from "./clients.js";
 import {exact, modName, modPin, tree} from "./paths.js";
 
 function contains(parent, child) {
   const path = relative(parent, child);
   return !isAbsolute(path) && path !== ".." && !path.startsWith(".." + sep);
+}
+
+// An uploaded archive that can't be read is refused. A failure of this computer's disk is not its fault.
+function unreadable(error) {
+  return error instanceof Refusal || error instanceof TypeError || error.code && !error.code.startsWith("Z_") ? error
+    : new Refusal("The mod archive can't be read. " + error.message);
+}
+
+async function* entriesOf(zip) {
+  try { yield* zip.eachEntry(); } catch (error) { throw unreadable(error); }
 }
 
 function describe(path, staged, executable = false) {
@@ -42,10 +53,12 @@ export function sources(store, options = {}) {
     return id;
   }
 
-  async function load(id) {
-    check(isDigest(id), "Invalid manifest identity");
+  // `requested` says that the caller named this source, so an unknown one is not a damaged library.
+  async function load(id, requested = false) {
+    accept(isDigest(id), "Invalid manifest identity");
     if (!known.has(id)) {
       const manifest = await readRecord(manifestPath(id), id);
+      if (requested) accept(manifest, "Unknown source", 404);
       check(manifest, "Source manifest unavailable");
       if (manifest.external) {
         for (const entry of manifest.files) store.bind(entry, () => registry.locate(id, entry));
@@ -77,9 +90,9 @@ export function sources(store, options = {}) {
   }
 
   async function listArtwork(id, {search = "", offset = 0, limit = 100} = {}) {
-    check(typeof search === "string" && search.length <= 256 && Number.isSafeInteger(offset) && offset >= 0
+    accept(typeof search === "string" && search.length <= 256 && Number.isSafeInteger(offset) && offset >= 0
       && Number.isSafeInteger(limit) && limit > 0 && limit <= 200, "Invalid artwork page");
-    const source = await load(id);
+    const source = await load(id, true);
     const term = search.toLowerCase();
     const files = [];
     let total = 0;
@@ -92,13 +105,12 @@ export function sources(store, options = {}) {
   }
 
   async function sourceOriginal(id, path, sha256, size) {
-    const entry = (await load(id)).entries.get(path);
-    check(entry?.png && entry.sha256 === sha256 && entry.size === size, "Original PNG unavailable in this source");
+    const entry = (await load(id, true)).entries.get(path);
+    accept(entry?.png && entry.sha256 === sha256 && entry.size === size, "Original PNG unavailable in this source", 404);
     try { return await store.read(entry); }
     catch (error) {
       if (error.code !== "ENOENT") throw error;
-      throw Object.assign(new Error("The retained original is missing. Ask an administrator to reimport this source."),
-        {status: 404, cause: error});
+      throw new Refusal("The retained original is missing. Ask an administrator to reimport this source.", 404);
     }
   }
 
@@ -214,42 +226,45 @@ export function sources(store, options = {}) {
     stats.archiveBytes += archive.size;
     let zip;
     try {
-      check(archive.sha1 === sha1, "Mod checksum mismatch for " + name);
-      if (input.sha256 !== undefined) check(archive.sha256 === input.sha256, "Archive SHA-256 mismatch");
+      accept(archive.sha1 === sha1, "Mod checksum mismatch for " + name);
+      if (input.sha256 !== undefined) accept(archive.sha256 === input.sha256, "Archive SHA-256 mismatch");
       const previous = await readRecord(archivePath(sha1));
-      check(!previous || previous.sha256 === archive.sha256, "Conflicting mod archive identity");
+      accept(!previous || previous.sha256 === archive.sha256, "Conflicting mod archive identity");
       return await importing(async batch => {
         const layout = tree();
-        zip = await yauzl.openPromise(archive.file, {autoClose: false, strictFileNames: true});
-        check(zip.entryCount <= 100_000, "Too many mod entries");
+        zip = await yauzl.openPromise(archive.file, {autoClose: false, strictFileNames: true}).catch(error => { throw unreadable(error); });
+        accept(zip.entryCount <= 100_000, "Too many mod entries");
         let size = 0;
         let prefix;
-        for await (const entry of zip.eachEntry()) {
+        for await (const entry of entriesOf(zip)) {
           if (!prefix) {
             const folder = entry.fileName.split("/", 1)[0];
-            check(isModRoot(folder, name, version), "Invalid mod archive root");
+            accept(isModRoot(folder, name, version), "Invalid mod archive root");
             prefix = folder + "/";
           }
           const directory = entry.fileName.endsWith("/");
           const type = (entry.externalFileAttributes >>> 16) & 0o170000;
-          check(entry.fileName.startsWith(prefix) && (!type || type === (directory ? 0o040000 : 0o100000))
+          accept(entry.fileName.startsWith(prefix) && (!type || type === (directory ? 0o040000 : 0o100000))
             && !entry.isEncrypted(), "Invalid mod archive root or file type");
           if (entry.fileName === prefix) continue;
           const path = entry.fileName.slice(prefix.length, directory ? -1 : undefined);
           layout.add(path, directory);
           if (directory) continue;
           size += entry.uncompressedSize;
-          check(size <= 8 * maxArchive && entry.uncompressedSize <= maxArchive, "Oversized mod archive");
-          const staged = await batch.receive(await zip.openReadStreamPromise(entry),
-            {limit: entry.uncompressedSize, png: /\.png$/i.test(path)});
+          accept(size <= 8 * maxArchive && entry.uncompressedSize <= maxArchive, "Oversized mod archive");
+          const staged = await zip.openReadStreamPromise(entry).then(stream => batch.receive(stream,
+            {limit: entry.uncompressedSize, png: /\.png$/i.test(path)})).catch(error => { throw unreadable(error); });
           if (staged.size !== entry.uncompressedSize || staged.crc !== entry.crc32) {
-            throw new Error("Corrupt mod entry " + path);
+            throw new Refusal("Corrupt mod entry " + path);
           }
           layout.files.push(describe(path, staged));
           stats.verifiedFiles++;
         }
-        const info = await metadata(layout.files.find(file => file.path === "info.json"), batch);
-        check(info.name === name && info.version === version, "Mod metadata mismatch for " + name);
+        const file = layout.files.find(({path}) => path === "info.json");
+        accept(file, "Missing source metadata");
+        accept(file.size <= 1024 ** 2, "Oversized source metadata");
+        const info = await metadata(file, batch).catch(error => { throw error instanceof SyntaxError ? new Refusal("Invalid mod metadata") : error; });
+        accept(info?.name === name && info.version === version, "Mod metadata mismatch for " + name);
         const id = await batch.commit({kind: "mod", name, version, ...layout.finish()});
         const record = {...pin, sha256: archive.sha256, id};
         // Wrapper names belong to the archive. The files under that folder
@@ -264,11 +279,11 @@ export function sources(store, options = {}) {
   }
 
   async function installation(game, id) {
-    check(exact(game), "Expected exact Factorio version");
+    accept(exact(game), "Expected exact Factorio version");
     const selected = id ?? registry.choose(game) ?? (await readRecord(installationPath(game)))?.id;
     if (!selected) return;
-    const source = await load(selected);
-    check(source.kind === "installation" && source.game === game, "Incompatible installation");
+    const source = await load(selected, !!id);
+    accept(source.kind === "installation" && source.game === game, "Incompatible installation");
     if (source.external && !registry.find(source.id)) return;
     return source;
   }
@@ -277,7 +292,7 @@ export function sources(store, options = {}) {
     const {name, version, sha1} = modPin(input);
     const record = await readRecord(archivePath(sha1));
     if (!record) return;
-    check(record.name === name && record.version === version && record.sha1 === sha1,
+    accept(record.name === name && record.version === version && record.sha1 === sha1,
       "Mismatched retained archive " + name);
     const source = await load(record.id);
     check(source.kind === "mod" && source.name === name && source.version === version, "Invalid mod association");

@@ -581,7 +581,8 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
     gate = release.promise;
     try {
       await f.change(2);
-      await tile("iron-plate Item").click();
+      // The page may notice the change first. Then the old tile is already gone.
+      await tile("iron-plate Item").evaluateAll(([button]) => button?.click());
       await items.getByText("The pack is still being prepared.", {exact: false}).waitFor();
       await dialog.waitFor({state: "detached"});
       assert.equal(await tiles.count(), 0);
