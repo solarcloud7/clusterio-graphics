@@ -63,6 +63,20 @@ test("status reads a scoped service snapshot through the control link and denies
   assert(!JSON.stringify(status).includes("other"));
 });
 
+test("a damaged choice for an instance is skipped and logged once, and the others stay", async t => {
+  const good = {packId: 3, version: "2.1.25"};
+  const choices = {7: good, 8: null, 9: {packId: "3", version: "2.1.25"}, 10: {packId: 3, version: "2.1"}, 11: "text", 12: {packId: 3}, x: good};
+  const {control, log} = await artworkFixture(t, {fields: {"asset_library.instance_artwork": choices}});
+  const web = libraryStatusClient(control), {ok, reason, choices: shown} = await web.getStatus();
+  assert.ok(ok, reason);
+  assert.deepEqual(shown, [{instanceId: 7, ...good}]);
+  const lines = () => log.filter(([level, text]) => level === "warn" && text.includes("asset_library.instance_artwork"));
+  assert.equal(lines().length, 6);
+  assert.match(lines()[0][1], /8 null/);
+  await web.getStatus();
+  assert.equal(lines().length, 6);
+});
+
 test("any chosen version can be downloaded with an account, and its token never reaches the browser", async t => {
   const pack = (...names) => ({mods: new Map(names.map(name => [name, {name, enabled: true}]))});
   const sent = [], handlers = new Map();

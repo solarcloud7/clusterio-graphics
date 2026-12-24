@@ -3,6 +3,7 @@ import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {LibraryCommand} from "../index.js";
 import {attachStatus} from "./status.js";
 import {attachArtwork} from "./artwork.js";
+import {instanceChoices} from "./choices.js";
 import {exporter} from "./exports.js";
 import {itemReaders} from "./items.js";
 import {supplyMods} from "./mods.js";
@@ -80,8 +81,7 @@ export default async function setupController({controller, plugin, logger}, {
     },
     inputKey,
     jobs: exports.jobs, jobOf: exports.jobOf,
-    choices: () => Object.entries(config.get("asset_library.instance_artwork") ?? {}).map(([id, {packId, version} = {}]) =>
-      ({instanceId: Number(id), packId, version})).filter(row => Object.values(row).every(value => value !== undefined)),
+    choices: instanceChoices(config, logger),
   });
 
   function notify(listeners, value) {

@@ -42,6 +42,7 @@ const snapshot = Type.String({minLength: 1, maxLength: 36});
 const release = Type.String({pattern: "^\\d+\\.\\d+\\.\\d+$", maxLength: 32});
 // Artwork belongs to one Factorio version with one mod pack.
 const pair = {packId: Type.Integer({minimum: 0}), version: release};
+export const instanceChoice = object({instanceId: Type.Integer(), ...pair});
 const pixels = Type.Integer({minimum: 1, maximum: 128});
 
 export class ArtworkRequest {
@@ -133,7 +134,7 @@ export class LibraryStatusRequest {
         selections: Type.Array(text), reason: text, edition: Type.Optional(edition)})),
       exports: Type.Optional(Type.Array(object({packId: Type.Integer(), version: text,
         state: choice("ready", "changed", "working", "waiting", "failed"), exportedAt: maybe(text), reason: maybe(text)}))),
-      choices: Type.Optional(Type.Array(object({instanceId: Type.Integer(), ...pair}))),
+      choices: Type.Optional(Type.Array(instanceChoice)),
       downloads: Type.Optional(downloads), selected: maybe(selected)}),
   ]));
   static fromJSON(data) { return new LibraryStatusRequest(data); }
