@@ -282,10 +282,11 @@ A thousand locomotives use the same pictures. `vehicleCells(prototype)` lists ea
 them once, so you can prepare them all. The layer shows
 `cells[layer.picture.index]` of the sheet with the same `path`.
 
-The library only knows ramps in the four main directions. The game's pictures for
-ramps show no others, so round an `orientation` that is off by a calculation error,
-such as 0.2501, before you use it. Otherwise the picture has no layers for the parts on a slope, and `gaps` names
-each of them with `unsupported-heading`.
+The library knows wheels, cannons and ramps only in exactly the four main directions,
+because the game's pictures for ramps show no others. If your `orientation` can be off
+by a calculation error, such as 0.2501, round it first. Otherwise a train loses its
+wheels and cannon, and on a slope also its body. `gaps` names each missing part with
+`unsupported-heading`.
 
 `rampWheels` calculates `wheels` for the game's rail ramp. It returns `undefined` for a
 height and slope that no vehicle can have there. For another track, give your own
@@ -294,8 +295,8 @@ height and slope that no vehicle can have there. For another track, give your ow
 The definitions of the game don't say everything. This was measured in pictures and
 data of Factorio 2.1.25:
 
-- A rail ramp is 14 tiles long and 3 tiles high, along a cosine. Of 105 wheels on
-  ramps, 99 had the same picture as in the game and 6 the one next to it.
+- On a rail ramp, the track climbs 3 tiles over a length of 14, along a cosine. Of 105
+  wheels on ramps, 99 had the same picture as in the game and 6 the one next to it.
 - Wheels are 0.25 tiles higher when a train points east or west. When it points north or
   south, they are closer together by a factor of 0.866. All vehicles that were measured
   have a `joint_distance` of 4, so other distances are assumed to behave the same.
@@ -306,9 +307,10 @@ data of Factorio 2.1.25:
 - `renderLayer` and `secondaryDrawOrder`. It isn't certain which of two coupled wagons is
   in front. `drawingOrder` puts the southern or eastern one there.
 
-These are gaps, because nobody has compared them with the game yet: the wheels and the
-cannon between the four main directions, such as on a curve, and shadows on a ramp or on
-the raised level. On a curve you still get the body.
+These are gaps: the wheels and the cannon between the four main directions, such as on a
+curve, and shadows on a ramp or on the raised level. The only picture of wheels on a
+diagonal track didn't confirm the calculated places. The others were never compared
+with the game. On a curve you still get the body.
 
 In a browser without a bundler, serve `vehicles/`, `machines/`, `images/layers.js` and
 `pipes/index.js` from the same folders as in this package.

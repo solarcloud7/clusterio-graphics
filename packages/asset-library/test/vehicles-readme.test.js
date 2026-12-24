@@ -18,11 +18,12 @@ test("the example in the README draws the wheels of a whole train first, and nam
     pictures: {rotated: {layers: [sheet(id, 8), sheet(id + "-mask", 8, {apply_runtime_tint: true})]}}, ...more});
   const drawn = [], draw = ({filename, picture: {index}}, x, y, color) => drawn.push([filename, index, x, y, color]);
   const red = [1, 0, 0, 1], level = {orientation: 0.25, slope: 0, height: 0};
-  drawTrain([{prototype: wagon("a"), position: {x: 10, y: 5}, drawData: {...level, position: {x: 10, y: 5}}, color: red},
+  // The game draws the first wagon two tiles higher. It still sorts by where it stands, so it stays in front.
+  drawTrain([{prototype: wagon("a"), position: {x: 10, y: 5}, drawData: {...level, position: {x: 10, y: 3}}, color: red},
     {prototype: wagon("b", {plow: sheet("plow", 8)}), position: {x: 3, y: 5}, drawData: {...level, position: {x: 3, y: 5}}, color: red}], draw);
   assert.deepEqual(drawn, [["b-wheel.png", 6, 288, 272, undefined], ["b-wheel.png", 2, 32, 272, undefined],
-    ["a-wheel.png", 6, 736, 272, undefined], ["a-wheel.png", 2, 480, 272, undefined],
-    ["b.png", 2, 160, 288, undefined], ["b-mask.png", 2, 160, 288, red], ["a.png", 2, 608, 288, undefined], ["a-mask.png", 2, 608, 288, red]]);
+    ["a-wheel.png", 6, 736, 144, undefined], ["a-wheel.png", 2, 480, 144, undefined],
+    ["b.png", 2, 160, 288, undefined], ["b-mask.png", 2, 160, 288, red], ["a.png", 2, 608, 160, undefined], ["a-mask.png", 2, 608, 160, red]]);
   assert.deepEqual(warn.mock.calls.map(({arguments: [, ...what]}) => what), [["plow", "unsupported-artwork"]]);
   drawn.length = 0;
   drawTrain([{prototype: wagon("a"), position: {x: 0, y: 1.5}, drawData: {position: {x: 0, y: 0}, orientation: 0.25, slope: 0.29, height: 1.5}, color: red}], draw);
