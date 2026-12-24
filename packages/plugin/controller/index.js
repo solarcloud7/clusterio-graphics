@@ -27,6 +27,8 @@ function verify({name, packId, generation, revision, definitionIdentity: id}, jo
 const failureState = ({status, code}) =>
   code === "INCOMPATIBLE_SERVICE" ? "incompatible" : status === 403 ? "failed" : "waiting";
 
+const checking = "The mod pack is being checked.";
+
 // The states of a synchronization that ends with artwork.
 const finished = new Set(["ready", "resolved", "incomplete"]);
 
@@ -217,6 +219,8 @@ export default async function setupController({controller, plugin, logger: outpu
       throw Object.assign(new Error("Upgrade the Asset Library service. It does not support icon size limits"),
         {code: "INCOMPATIBLE_SERVICE"});
     }
+    // The library answers again, so the reason of the last failure is over. If it isn't, this attempt fails as well.
+    Object.assign(job, {error: undefined, detail: checking});
     const {game, settings, mods, packId} = spec;
     const known = publication && publication.fingerprint === before.generation && publication.revision === before.revision;
     // The service already names another selection. An outage from here on cannot retain this one.
@@ -285,10 +289,10 @@ export default async function setupController({controller, plugin, logger: outpu
     if (url === endpoint && current?.key === key && (current.busy || !force && ["ready", "resolved"].includes(current.state))) return;
     const withdrawn = current?.key === key ? undefined : withdraw(detail || "The mod pack, its settings or the library has changed.");
     clearTimeout(timer);
-    // Until a retry ends, the reason of the last failure still counts.
+    // Until the library answers, the reason of the last failure still counts.
     const {held, error, detail: known} = current?.key === key ? current : {};
     const job = current = {key, packId, name, spec, unpinned, held, error, state: detail ? "unavailable" : "checking",
-      detail: detail || (error ? known : "The mod pack is being checked.")};
+      detail: detail || (error ? known : checking)};
     if (url !== endpoint) {
       clearArtwork();
       items.reset();

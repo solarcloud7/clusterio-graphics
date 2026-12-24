@@ -374,6 +374,33 @@ test("every available mod file is sent, and each other one is named with what is
   assert.equal(f.provider.status(2).detail, "");
 });
 
+test("a mod file that was sent is no longer called missing while the pack is prepared", async t => {
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  let runs = 0;
+  t.after(() => release.resolve());
+  const f = await environment(t, async (...args) => {
+    if (++runs === 2) { started.resolve(); await release.promise; }
+    await simulateFactorio(...args);
+  });
+  await f.wait(1);
+  const repair = await addMod(f, "extra", () => {}), reason = "The mod file extra 1.0.0 is missing.";
+  await f.choose(2);
+  await f.wait(2, "waiting");
+  const page = async () => {
+    const {selected, exports: rows} = await f.libraryStatus();
+    return [selected.state, rows.find(({packId}) => packId === 2).state, JSON.stringify([selected, rows]).includes(reason)];
+  };
+  assert.equal(f.provider.status(2).detail, reason);
+  assert.deepEqual(await page(), ["failed", "failed", true]);
+  await repair();
+  await f.command({action: "rebuild", packId: 2});
+  await started.promise;
+  assert.deepEqual(await page(), ["resolving", "working", false]);
+  assert.equal(f.provider.status(2).detail, "The mod pack is being checked.");
+  release.resolve();
+  await f.wait(2);
+});
+
 test("a late completion cannot undo a newer controller default or publish stale pixels", async t => {
   const started = Promise.withResolvers(), release = Promise.withResolvers();
   let runs = 0;
@@ -838,16 +865,21 @@ test("each withdrawal is logged with its reason, and the page shows it until the
     assert.deepEqual(f.log.slice(before), [["warn", "The artwork of mod pack 1 is withdrawn. Synthetic " + status]]);
     assert.deepEqual(await page(), ["failed", reason, "failed", reason]);
     assert.equal(f.provider.status(1).detail, reason);
-    // The next attempt has not finished yet, so the reason still counts.
-    const asked = Promise.withResolvers(), answer = Promise.withResolvers();
+    // The reason counts until the library answers the next attempt, and no longer.
+    const [asked, answer, working, done] = Array.from({length: 4}, () => Promise.withResolvers());
     const slow = t.mock.method(globalThis, "fetch", async (url, options) => {
-      if (options.method === "POST") { asked.resolve(); await answer.promise; }
+      if (url.endsWith("/selections/clusterio.default")) { asked.resolve(); await answer.promise; }
+      if (options.method === "POST") { working.resolve(); await done.promise; }
       return fetch(url, options);
     }).mock;
     await f.command({action: "rebuild", packId: 1});
     await asked.promise;
     assert.deepEqual(await page(), ["failed", reason, "failed", reason]);
     answer.resolve();
+    await working.promise;
+    assert.deepEqual((await page()).slice(2), ["ready", null]);
+    assert.equal(f.provider.status(1).detail, "The mod pack is being checked.");
+    done.resolve();
     await f.wait(1);
     slow.restore();
     assert.deepEqual((await page()).slice(2), ["ready", null]);
