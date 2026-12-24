@@ -81,9 +81,40 @@ export interface AssetSnapshot extends AssetReader {
   assertCurrent(): void;
 }
 
+export const packStates: readonly [
+  /** Nothing can be published. No plugin or service is set up, or this is not the controller's default pack. */
+  "unavailable",
+  /** The first check of this selection has not finished. */
+  "checking",
+  /** The service can't be reached or a file is missing. The plugin tries again by itself. */
+  "waiting",
+  /** The service waits for a Factorio client or for mods. */
+  "acquiring",
+  "resolving",
+  /** The artwork can be read. `resolved` has no declared needs, and `incomplete` lacks some of them. */
+  "resolved", "ready", "incomplete",
+  /** `reason` says what to repair. */
+  "failed",
+  /** The service is too old for the plugin. */
+  "incompatible",
+  /** The plugin is too old to say, or its state is newer than this library. */
+  "unknown",
+];
+export type AssetPackState = (typeof packStates)[number];
+
+export interface AssetPackStatus {
+  packId?: number;
+  state: AssetPackState;
+  /** Whether icons can be read now. Published artwork can stay available during `waiting`. */
+  available: boolean;
+  reason?: string;
+}
+
 export interface AssetPack extends AssetReader {
   snapshot(): Promise<AssetSnapshot>;
   onChange(listener: () => void): () => void;
+  /** Why this pack has artwork or not. Only packs of a controller connection have this. */
+  status?(): Promise<AssetPackStatus>;
 }
 
 export interface AssetConnection {

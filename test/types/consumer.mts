@@ -159,3 +159,8 @@ export function explain(error: AssetError) {
   if (error.code === "SELECTION_UNAVAILABLE") return [error.phase, error.reason, error.missing?.length];
   return later.includes(error.code) ? error.cause : error.status;
 }
+
+// A double from before a pack had a status still fits.
+export const double: AssetPack = {snapshot: async () => { throw new Error("empty"); }, onChange: () => () => {},
+  getIcon: async () => undefined, getSignalIcon: async () => undefined, listIcons: async () => [], getInventory: async () => []};
+export const why = async (pack: AssetPack) => (await pack.status?.())?.reason;

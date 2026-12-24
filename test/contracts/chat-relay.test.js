@@ -77,10 +77,11 @@ async function openController(t, {dir, game, mods: [base], sample, http}) {
   const pack = Object.assign(new Pack(), {id: 1, factorioVersion: game,
     mods: new Map([base, sample].map(mod => [mod.name, {...mod, enabled: true}]))});
   const fields = {"controller.default_mod_pack_id": 1, "asset_library.service_url": http.url};
-  const shutdown = [];
+  const shutdown = [], handlers = new Map();
   const hook = listeners => ({attach: (_, fn) => listeners?.push(fn), detach() {}});
   const controller = {
-    config: {get: key => fields[key]}, modPacks: new Map([[1, pack]]), instances: new Map(), handle() {},
+    config: {get: key => fields[key]}, modPacks: new Map([[1, pack]]), instances: new Map(),
+    handle: (message, handler) => handlers.set(message.name, handler),
     modStore: {modsDirectory: dir, getMod: () => sample},
     hooks: {modPacksUpdated: hook(), controllerConfigFieldChanged: hook(), shutdown: hook(shutdown)},
   };
@@ -88,14 +89,15 @@ async function openController(t, {dir, game, mods: [base], sample, http}) {
     {token: "controller"});
   t.after(() => Promise.all(shutdown.map(fn => fn())));
   await t.waitFor(() => assert.ok(provider.catalog(1), JSON.stringify(provider.status(1))), {timeout: 5000});
-  return AssetLibrary.connect({controller, plugins: {checkEnabled: () => true, waitFor: async () => provider}});
+  const connection = await AssetLibrary.connect({controller, plugins: {checkEnabled: () => true, waitFor: async () => provider}});
+  return {connection, fields, rebuild: () => handlers.get("LibraryCommand")({action: "rebuild", packId: 1})};
 }
 
 test("Chat Relay accepts large artwork through the controller while direct clients keep full-size images", async t => {
   const f = await open(t, {large: true});
   const {categories, service} = f;
-  const controller = await openController(t, f);
-  const snapshot = await controller.principal().snapshot();
+  const {connection} = await openController(t, f);
+  const snapshot = await connection.principal().snapshot();
   const inventory = await snapshot.getInventory(Object.keys(categories));
   const sizes = {};
   for (const row of inventory) {
@@ -136,4 +138,53 @@ test("Chat Relay accepts large artwork through the controller while direct clien
   for (const kind of ["decodes", "resizes", "composites", "encodes", "visualDigests"]) {
     assert.equal(service.stats().processing[kind], processing[kind], kind);
   }
+});
+
+test("a consumer learns why there is no artwork, and a listener hears of it with the new state", async t => {
+  const f = await open(t);
+  const {connection, fields, rebuild} = await openController(t, f);
+  const pack = connection.principal();
+  const seen = [];
+  pack.onChange(async () => { seen.push(await pack.status()); });
+  assert.deepEqual(await pack.status(), {packId: 1, state: "resolved", available: true, reason: undefined});
+  const other = await connection.forPack(2).status();
+  assert.equal(other.state, "unavailable");
+  assert.ok(other.reason);
+
+  const real = globalThis.fetch;
+  let answer;
+  t.mock.method(globalThis, "fetch", (...args) => answer ? answer() : real(...args));
+  const reach = state => t.waitFor(async () => {
+    const status = await pack.status();
+    assert.equal(status.state, state);
+    return status;
+  }, {timeout: 5000});
+  // Published artwork outlives an outage.
+  answer = async () => { throw new TypeError("fetch failed", {cause: Object.assign(Error("Synthetic"), {code: "ECONNREFUSED"})}); };
+  await rebuild();
+  assert.equal((await reach("waiting")).available, true);
+  assert.deepEqual(seen, []);
+  for (const [state, reply] of [
+    ["failed", async () => Response.json({error: "Synthetic refusal"}, {status: 403})],
+    ["incompatible", async () => Response.json({name: "clusterio.default", phase: "unselected"})],
+  ]) {
+    answer = reply;
+    await rebuild();
+    const {available, reason} = await reach(state);
+    assert.equal(available, false);
+    assert.ok(reason, state);
+    assert.deepEqual(await pack.getInventory(["item"]), []);
+    assert.equal(seen.at(-1).available, false);
+    assert.equal(seen.at(-1).state, state);
+    answer = undefined;
+    await rebuild();
+    assert.equal((await reach("resolved")).available, true);
+    await t.waitFor(() => assert.deepEqual([seen.at(-1).state, seen.at(-1).available], ["resolved", true]));
+  }
+  fields["asset_library.game_version"] = "2.1.24";
+  await rebuild();
+  const waiting = await reach("acquiring");
+  assert.equal(waiting.available, false);
+  assert.match(waiting.reason, /2\.1\.24/);
+  assert.equal(seen.at(-1).available, false);
 });

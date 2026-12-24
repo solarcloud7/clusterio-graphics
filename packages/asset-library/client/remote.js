@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from "node:util";
 import {profileGap} from "../rails/index.js";
-import {limits} from "../reader/internal.js";
+import {digest, limits} from "../reader/internal.js";
 import {signalQuery} from "../reader/selection.js";
 import {uniqueIcons} from "../images/core.js";
 import {failure, invalid} from "../errors.js";
@@ -38,7 +38,7 @@ function requireIconLimits(supported) {
     "Upgrade the Asset Library service. It does not support icon size limits");
 }
 
-function pinned(io, info, current, onError, options) {
+function pinned(io, info, current, report, options) {
   const {name, revision, generation, packId} = info, capped = options?.capped;
   if (!sha(revision)) throw unavailable(info);
   if (capped) requireIconLimits(info.iconLimits === true);
@@ -93,27 +93,33 @@ function pinned(io, info, current, onError, options) {
   // Legacy inventory explicitly asks for visible digests. Ordinary discovery
   // uses listIcons and never triggers preparation of the whole category.
   async function getInventory(categories) {
-    const entries = [];
+    const entries = [], incomplete = [];
     for (const category of new Set(categories)) {
       for (const row of uniqueIcons(await listIcons(category))) {
-        if (!row.gaps.length) entries.push(row);
+        (row.gaps.length ? incomplete : entries).push(row);
       }
     }
     const results = await batch(entries.map(({type, name}) => ({kind: "icon", type, name, digest: true, capped})),
       entries.map(entry => entry.category));
-    const inventory = [], icons = [];
+    const inventory = [], unidentified = [];
     for (const [index, {digest, gaps}] of results.entries()) {
       const {type, name, category, source} = entries[index];
       if (sha(digest)) inventory.push({type, name, category, source, digest});
-      else icons.push({type, name, category, gaps});
+      else unidentified.push({type, name, category, gaps});
     }
-    // Without a digest nobody can approve the icon. Report it, so it does not look absent.
-    if (icons.length) {
-      const names = icons.slice(0, 5).map(icon => icon.type + "/" + icon.name).join(", ");
-      onError(failure("INCOMPLETE_INVENTORY", "Inventory omits " + icons.length +
-        (icons.length === 1 ? " icon" : " icons") + " without a visual digest: " + names, {icons}));
-    }
+    reportOmitted(incomplete, "with missing layers");
+    // Without a digest nobody can approve the icon.
+    reportOmitted(unidentified, "without a visual digest");
     return inventory;
+  }
+
+  // An omitted icon would otherwise look as if the mod pack had lost the item.
+  function reportOmitted(rows, problem) {
+    if (!rows.length) return;
+    const icons = rows.map(({type, name, category, gaps}) => ({type, name, category, gaps}));
+    const names = icons.slice(0, 5).map(icon => icon.type + "/" + icon.name).join(", ");
+    report(revision, failure("INCOMPLETE_INVENTORY", "Inventory omits " + icons.length +
+      (icons.length === 1 ? " icon " : " icons ") + problem + ": " + names, {icons}));
   }
 
   async function isCurrent() {
@@ -174,11 +180,20 @@ export function connectService(options) {
   const selection = name => "selections/" + segment(name);
   const application = name => "applications/" + segment(name);
   const pointer = name => io.request(selection(name));
+  const reported = new Set();
+
+  // The same icons of a revision stay broken. Say it once, not at every refresh.
+  function reportOnce(revision, error) {
+    const key = digest(JSON.stringify([revision, error.message, error.icons]));
+    if (reported.has(key)) return;
+    reported.add(key);
+    onError(error);
+  }
 
   function forPack(name) {
     io.check();
     const status = () => io.request(selection(name) + "/status");
-    const snapshot = async options => pinned(io, await pointer(name), () => pointer(name), onError, options);
+    const snapshot = async options => pinned(io, await pointer(name), () => pointer(name), reportOnce, options);
     const read = method => async query => (await snapshot())[method](query);
     function onChange(listener) {
       io.check();
@@ -206,7 +221,7 @@ export function connectService(options) {
     openRevision(revision, options) {
       if (!sha(revision)) throw conflict("Asset selection unavailable", "INVALID_ARGUMENT");
       const {batch, getIcon, getSignalIcon, listIcons, getInventory, getLayers, getOriginal} =
-        pinned(io, {revision, generation: revision, iconLimits: true}, undefined, onError, options);
+        pinned(io, {revision, generation: revision, iconLimits: true}, undefined, reportOnce, options);
       return Object.freeze({revision, batch, getIcon, getSignalIcon, listIcons, getInventory, getLayers, getOriginal});
     },
     list: () => io.request("selections"),

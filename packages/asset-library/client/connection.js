@@ -3,6 +3,12 @@ import {digest} from "../reader/internal.js";
 import {createPack, createSnapshot} from "../reader/selection.js";
 import {coded, failure, invalid, statusCode} from "../errors.js";
 
+/** @type {typeof import("../index.js").packStates} */
+export const packStates = Object.freeze([
+  "unavailable", "checking", "waiting", "acquiring", "resolving", "resolved", "ready", "incomplete", "failed",
+  "incompatible", "unknown",
+]);
+
 // The plugin was called "graphics" before.
 const names = ["asset_library", "graphics"];
 
@@ -61,10 +67,25 @@ export async function connect({controller, plugins, logger}) {
   function follow(kind, id) {
     check();
     if (kind !== "principal" && !Number.isSafeInteger(id)) throw invalid("Invalid " + kind + " ID");
-    return createPack(() => watch(kind, id).snapshot(), listener => {
+    const pack = createPack(() => watch(kind, id).snapshot(), listener => {
       if (typeof listener !== "function") throw invalid("Expected a listener");
       return watch(kind, id).onChange(listener);
     });
+    return Object.freeze({...pack, status: async () => status(kind, id)});
+  }
+
+  // Ask the plugin each time. Its state can change while the artwork stays the same.
+  /** @returns {import("../index.js").AssetPackStatus} */
+  function status(kind, id) {
+    check();
+    const {packId, exists, publication} = resolve(controller, kind, id, provider);
+    /** @type {(reason: string) => import("../index.js").AssetPackStatus} */
+    const without = reason => ({packId, state: "unavailable", available: false, reason});
+    if (!provider) return without("No plugin offers the Asset Library.");
+    if (packId === undefined) return without(kind === "instance" ? "This instance does not exist or has no mod pack." : "No mod pack is selected.");
+    if (!exists && packId === controller.config.get("controller.default_mod_pack_id")) return without("This mod pack does not exist.");
+    const {state, detail} = provider.status?.(packId) ?? {state: "unknown", detail: "The plugin does not report its state."};
+    return {packId, state: packStates.includes(state) ? state : "unknown", available: !!publication, reason: detail || undefined};
   }
 
   function watch(kind, id) {
@@ -98,7 +119,9 @@ export async function connect({controller, plugins, logger}) {
       async function answer(read) {
         try { return await read(); } catch (error) {
           if (typeof error?.code === "string" || !Object.isExtensible(error)) throw error;
-          throw coded(closed ? "CLOSED" : refresh() === captured ? statusCode(error.status) : "STALE", error);
+          // Compare without a refresh. The caller gets this error before listeners hear of a change.
+          const current = !closed && same(captured, resolve(controller, kind, id, provider));
+          throw coded(closed ? "CLOSED" : current ? statusCode(error.status) : "STALE", error);
         }
       }
       if (captured.publication && provider.openSnapshot) {

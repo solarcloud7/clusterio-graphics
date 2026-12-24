@@ -49,10 +49,40 @@ export async function watchCluster(context, refresh) {
 
 Create a connection once at plugin startup and share it across requests. Use IDs from the controller’s authorized packs and instances. The connection retains a small record for each ID it reads until shutdown so it can distinguish removal from restoration. Use `principal()` for cluster-wide access. A scoped `forInstance(id)` resolves the configured assignment and inherits the default when unset. A running game may still require a restart. Both `forInstance(id)` and `forPack(id)` return no icons for an explicit non-default selection. Check `snapshot.definitionIdentity` for the resolved game, enabled mod versions and input checksums.
 
-- The library discovers the optional `asset_library` provider through the plugin registry. Without a provider or publication, icon lookups return `undefined` and inventories are empty.
+- The library discovers the optional `asset_library` provider through the plugin registry. Without a provider or publication, icon lookups return `undefined` and inventories are empty. `await pack.status()` [says why](#say-why-there-is-no-artwork).
 - `onChange` signals a refresh when the effective selection changes, including loss and restoration. Unsubscribe when a view closes. Connection shutdown detaches hooks.
 - `snapshot.identity` identifies the current selection. Treat it as opaque and scoped to the open pack. A stale read or `assertCurrent()` throws. Discard late work and start again with a new snapshot. An image already selected keeps its own pixels.
 - Missing artwork returns `undefined`. Corrupt files or a failed integrity check can reject the operation. Keep an ordinary label available while waiting for valid art.
+
+## Say why there is no artwork
+
+An empty inventory looks the same whether nothing was published, the service is loading or something failed. Ask the pack for its state.
+
+```js
+export async function explainArtwork(pack) {
+  // Test doubles and plugins from before this method have no status.
+  const status = await pack.status?.();
+  if (!status || status.available) return;
+  return status.reason ?? status.state;
+}
+```
+
+| State | Meaning |
+| --- | --- |
+| `unavailable` | No plugin or service is set up, or this pack is not the controller's default |
+| `checking`, `resolving` | The first check or the preparation has not finished |
+| `acquiring` | The service waits for a Factorio client or for mods. `reason` names them |
+| `waiting` | The service can't be reached or a file is missing. The plugin tries again by itself |
+| `resolved`, `ready`, `incomplete` | Icons can be read. `resolved` means that no application declared what it needs, and `incomplete` that some of it is missing |
+| `failed` | `reason` says what to repair |
+| `incompatible` | Upgrade the service |
+| `unknown` | The plugin is too old to say, or its state is newer than your copy of this library. `reason` can still help |
+
+`available` tells whether icons can be read now. Artwork that was already published stays available during an outage, so `waiting` and `available` can be true together. `packStates` lists all states, and TypeScript users can import `AssetPackState`.
+
+When artwork changes or goes away, `snapshot.assertCurrent()` throws from then on and `onChange` calls your listener. In a listener, `available` is always current. `state` and `reason` describe the last check, so they can still be the earlier ones while a new version or mod pack is being checked. The call that found the failure rejects with its own error, or with `STALE` if the artwork was replaced meanwhile.
+
+One damaged icon does not withdraw a pack. It is missing from `getInventory`, and the connection that reads the service reports it once with the code `INCOMPLETE_INVENTORY`, so it does not look as if a mod removed the item. A direct connection passes that error to `onError`. In a controller plugin it appears in the log of the Asset Library plugin.
 
 ## Tell errors apart
 

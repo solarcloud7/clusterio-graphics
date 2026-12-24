@@ -210,6 +210,22 @@ test("an icon without a digest is reported and the rest of the inventory stays u
   assert.deepEqual(errors[0].icons, [{type: "item", name: "iron", category: "item", gaps}]);
 });
 
+test("an icon with a missing layer is reported instead of looking removed", async t => {
+  const errors = [], gaps = [{role: "icon-0", order: 0, path: "__base__/lost.png", reason: "Missing texture"}];
+  const list = [{type: "item", name: "iron", category: "item", inputs: "a", gaps}, ...types(["copper"])];
+  const {snapshot} = await pinned(t, {onError: error => errors.push(error)}, {list});
+  const rows = await (await snapshot()).getInventory(["item"]);
+  assert.deepEqual(rows.map(row => row.name), ["copper"]);
+  assert.deepEqual(errors.map(({code, message, icons}) => ({code, message, icons})), [{code: "INCOMPLETE_INVENTORY",
+    message: "Inventory omits 1 icon with missing layers: item/iron", icons: [{type: "item", name: "iron", category: "item", gaps}]}]);
+  // The same icon is announced once, however often a consumer refreshes.
+  await (await snapshot()).getInventory(["item"]);
+  assert.equal(errors.length, 1);
+  list.push({...list[0], name: "steel"});
+  await (await snapshot()).getInventory(["item"]);
+  assert.deepEqual(errors[1].icons.map(icon => icon.name), ["iron", "steel"]);
+});
+
 test("selections share verified bytes and keep their own download failures", async t => {
   const answers = [];
   const {client, pointer, snapshot} = await pinned(t, {}, {images: () => {

@@ -191,8 +191,11 @@ test("errors of a controller connection have codes, also those that the plugin r
   await assert.rejects(pack.snapshot(), {code: "SERVICE_FAILED", message: "Broken"});
   provider.openReader = async () => { throw Object.assign(Error("Denied"), {code: "FORBIDDEN"}); };
   await assert.rejects(pack.snapshot(), {code: "FORBIDDEN"});
+  const changed = t.mock.fn();
+  pack.onChange(changed);
   provider.openReader = async () => { publications.delete(1); throw Error("Withdrawn"); };
   await assert.rejects(pack.snapshot(), {code: "STALE", message: "Withdrawn"});
+  assert.equal(changed.mock.callCount(), 0);
   publications.set(1, {packId: 1, revision: "a2"});
   provider.openReader = openReader;
   const snapshot = await pack.snapshot();
@@ -203,6 +206,36 @@ test("errors of a controller connection have codes, also those that the plugin r
   await assert.rejects(pack.getIcon({name: "iron-plate"}), {code: "INVALID_ARGUMENT"});
   await connection.close();
   await assert.rejects(pack.snapshot(), {code: "CLOSED"});
+});
+
+test("a pack without artwork says its state and the reason, and asks the plugin each time", async t => {
+  const {open, provider, publications, config, controller} = await setup(t);
+  const alone = await (await open(null)).principal().status();
+  assert.deepEqual(alone, {packId: 1, state: "unavailable", available: false, reason: "No plugin offers the Asset Library."});
+  const connection = await open();
+  const pack = connection.principal();
+  assert.deepEqual(await pack.status(), {packId: 1, state: "unknown", available: true, reason: "The plugin does not report its state."});
+  let answer = {state: "waiting", detail: "Synthetic outage"};
+  provider.status = packId => ({packId, ...answer});
+  assert.deepEqual(await pack.status(), {packId: 1, state: "waiting", available: true, reason: "Synthetic outage"});
+  publications.delete(1);
+  answer = {state: "failed", detail: "Synthetic refusal"};
+  assert.deepEqual(await pack.status(), {packId: 1, state: "failed", available: false, reason: "Synthetic refusal"});
+  answer = {state: "from a later plugin", detail: "Synthetic news"};
+  assert.deepEqual(await pack.status(), {packId: 1, state: "unknown", available: false, reason: "Synthetic news"});
+  answer = {state: "ready", detail: ""};
+  assert.equal((await connection.forPack(2).status()).available, false);
+  assert.equal((await pack.status()).reason, undefined);
+  controller.modPacks.get(1).isDeleted = true;
+  for (const [subject, reason] of [[pack, /mod pack does not exist/], [connection.forInstance(999), /instance does not exist/]]) {
+    const status = await subject.status();
+    assert.equal(status.state, "unavailable");
+    assert.match(status.reason, reason);
+  }
+  config["controller.default_mod_pack_id"] = null;
+  assert.match((await pack.status()).reason, /No mod pack is selected/);
+  await connection.close();
+  await assert.rejects(pack.status(), {code: "CLOSED"});
 });
 
 test("the plugin is found by its name, or by its earlier one", async t => {

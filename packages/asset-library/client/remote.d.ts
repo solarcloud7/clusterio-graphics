@@ -8,8 +8,9 @@ export interface ServiceOptions {
   cacheBytes?: number;
   timeoutMs?: number;
   pollMs?: number;
-  /** Failed subscription polls, and icons that `getInventory` omits because they have no visual digest.
-   *  The latter error lists them in `icons`. */
+  /** Failed subscription polls, and icons that `getInventory` omits because a layer or their visual
+   *  digest is missing. That error has the code `INCOMPLETE_INVENTORY` lists them in `icons`,
+   *  and comes once for the same icons of a revision. */
   onError?: (error: unknown) => void;
 }
 

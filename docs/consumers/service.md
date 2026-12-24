@@ -56,7 +56,7 @@ if (plate.image && quality.image) {
 }
 ```
 
-Use `listIcons("item")` to discover names, input identities and gaps. A changed input is a reason to check the result. It does not establish that the visible pixels changed. Request `digest: true` on an individual icon to compute its visible digest. The existing `getInventory` deliberately requests all unambiguous visible digests in the chosen categories. It omits an icon whose digest failed and reports it to `onError`. A final composed badge needs its own review. Use a text fallback for missing art.
+Use `listIcons("item")` to discover names, input identities and gaps. A changed input is a reason to check the result. It does not establish that the visible pixels changed. Request `digest: true` on an individual icon to compute its visible digest. The existing `getInventory` deliberately requests all unambiguous visible digests in the chosen categories. It omits an icon with a missing layer or a failed digest and reports it to `onError`, with the names in `icons`. A final composed badge needs its own review. Use a text fallback for missing art.
 
 ## Atlas
 
