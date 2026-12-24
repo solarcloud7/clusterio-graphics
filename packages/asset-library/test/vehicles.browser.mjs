@@ -26,7 +26,7 @@ test("an offline browser draws a wagon from generated sheets where Node places i
   const sheet = (id, direction_count) => ({filename: id, size: 32, direction_count});
   const prototype = {joint_distance: 4, wheels: {rotated: sheet("wheel", 4), sloped: sheet("ramp-wheel", 160)},
     pictures: {rotated: sheet("body", 4), sloped: sheet("ramp-body", 160)}};
-  const at = {orientation: 0.25, slope: 0.25, height: 1};
+  const at = {orientation: 0.25, slope: 0.284154, height: 1.933801};
   const actual = await page.evaluate(async ({prototype, at}) => {
     const {rampWheels, vehiclePicture} = await import("https://offline.invalid/vehicles/index.js");
     const wheels = rampWheels(prototype, at), level = vehiclePicture(prototype, {orientation: 0.25});

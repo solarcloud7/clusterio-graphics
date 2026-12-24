@@ -90,6 +90,7 @@ export function drawMachine(prototype, drawLayer) {
 ```
 
 To draw on a map, add `x` and `y` to the centre of the entity instead.
+If you leave out layers, `pictureBounds(layers)` gives the size of the rest.
 
 Every texture of the prototype ends up in exactly one place:
 
@@ -117,9 +118,10 @@ that doesn't exist, returns no layers, and `gaps` only says why.
 | `state`, `waypoint` | A visual state by its name, and a stop of a drill's head. The default is the first one |
 | `wet`, `flipped` | `true` selects another graphics set of the prototype: `wet_mining_graphics_set`, `graphics_set_flipped` or `wet_mining_graphics_set_flipped`. Check that it exists first, because most machines have no flipped set and mirroring the picture would be wrong |
 | `enabledVisuals` | Names of optional parts to show, such as the pipes of a foundry |
+| `connections` | What each pipe connection leads to. See [pipe connections](#pipe-connections) |
 
-To draw other things between the layers, compare their `renderLayer` in
-`renderLayers`, Factorio's own list from back to front.
+To draw other things between the layers, see [several entities](#draw-several-entities).
+`renderLayers` is Factorio's own list from back to front.
 
 Colors that depend on the game stay yours. A layer with `applyTint`, `recipeTint` or
 `moduleTint` is finished only when you multiply it by that color too:
@@ -139,6 +141,97 @@ gap, because the game places its parts in three dimensions.
 In a browser without a bundler, serve `machines/`, `images/layers.js` and
 `pipes/index.js` from the same folders as in this package.
 
+### Pipe connections
+
+With the option `connections`, a picture also has the pipe ends and covers of the
+machine. Storage tanks, underground pipes, pumps and valves need it for any picture.
+Ask twice: the first answer says where the connections are, and the second one draws them.
+
+```js
+import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
+
+// `isConnected` is yours. It says whether a neighbour on `target` connects to this side of the machine.
+export function connectedMachine(prototype, options, isConnected) {
+  const {connections} = machinePicture(prototype, {...options, connections: {}});
+  const states = connections.map(({path, side, target}) => [path, isConnected(side, target) ? "connected" : "open"]);
+  return machinePicture(prototype, {...options, connections: Object.fromEntries(states)});
+}
+```
+
+Each connection has a `path`, its `type`, the `side` it leads to, its own tile as
+`position` and the next tile outside as `target`. Both are in tiles from the centre of
+the entity, already turned by `direction` and mirrored by `flipped`. An `underground`
+connection leads to a partner further away on that line.
+
+| State | Meaning |
+| --- | --- |
+| `connected` | A neighbour is connected here |
+| `open` | Nothing is connected |
+| `unused` | The machine doesn't have this connection now: the recipe has no use for it, or a drill is on dry ore. A machine without a recipe has all its connections, unless the prototype sets `fluid_boxes_off_when_no_fluid_recipe` |
+
+If the game tells you the connections of an entity, use that. Two neighbours can also
+stay apart because of their fluids or connection categories. A connection that you
+leave out is a gap when it changes the picture. A misspelled state returns no layers.
+
+Layers of a pipe end or cover have the `path` of their `connection`. The parts that
+`enable_working_visualisations` names are switched on for you.
+
+These stay gaps: the window, the fluid and the flow of a tank or pump, and the
+parts between two fusion reactors. The connections of heat pipes stay in `excluded`.
+Pictures of a pipe itself come from `pipePicture`.
+
+### Draw several entities
+
+`drawingOrder` sorts everything on a map from back to front. Give it each layer with
+the position of its entity.
+
+```js
+import {drawingOrder} from "@solarcloud7/clusterio-asset-library/machines";
+
+// Each entity has its position in tiles and its layers.
+export const sortScene = entities =>
+  entities.flatMap(({x, y, layers}) => layers.map(layer => ({x, y, layer}))).sort(drawingOrder);
+```
+
+It compares, in this order:
+
+1. `renderLayer`
+2. the y of the entity plus `depth`. The larger one is in front
+3. the x of the entity. The larger one is in front
+4. `secondaryDrawOrder`
+
+Equal parts keep their order, so pass the layers of an entity as they came. Use the
+centre of the entity, which is its position in the game. `depth` is the y of its own
+tile for a pipe cover, and 0 for everything else.
+
+A pipe is `{renderLayer: "object"}`. Rails name theirs in `pictures.render_layers` of
+the prototype. `beltParts` gives none, so choose one for a belt. An unknown render
+layer throws a `TypeError`. The order is for ordinary artwork, not for shadows and lights.
+
+### What is certain about connections and the order
+
+Factorio documents the render layers, and that `secondary_draw_order` counts for parts
+of one layer in one position. A saved picture of the game shows two more things. The
+south is in front of the north. Among pipes, the one with the larger x is in front,
+also when it was built first.
+
+The library follows these rules too, but no saved picture proves them:
+
+- The y comes before the x, and the x before `secondaryDrawOrder`.
+- A machine counts with its centre, whatever its size.
+- A cover is sorted at the y of its own tile and at the x of its machine.
+- A cover is in the layer `object`, whatever the `render_layer` of its fluid box.
+- A flipped machine mirrors its connections about the line along which it faces.
+- Only crafting machines have covers on `unused` connections. With
+  `fluid_boxes_off_when_no_fluid_recipe`, they have none while no connection is in use,
+  also with a recipe that needs no fluid. Factorio's documentation says that the flag
+  does nothing once a recipe is set.
+- Pipes ignore their own covers.
+- `draw_only_when_connected` hides the pipe end of an open connection, but not its cover.
+
+Belts, rails, trains, and parts with a position of their own in
+`working_visualisations` weren't compared.
+
 ## Locomotives and wagons offline
 
 `@solarcloud7/clusterio-asset-library/vehicles` does the same for locomotives and
@@ -147,27 +240,28 @@ is. The library knows which pictures it has there and where its wheels and its
 cannon go.
 
 ```js
-import {renderLayers} from "@solarcloud7/clusterio-asset-library/machines";
+import {drawingOrder} from "@solarcloud7/clusterio-asset-library/machines";
 import {rampWheels, vehiclePicture} from "@solarcloud7/clusterio-asset-library/vehicles";
 
-// `drawData` of a vehicle is its `LuaEntity.draw_data`. `drawLayer` is yours, as for machines.
+// `position` and `drawData` are `position` and `draw_data` of a vehicle's `LuaEntity`. `drawLayer` is yours, as for machines.
 export function drawTrain(vehicles, drawLayer) {
-  const parts = vehicles.flatMap(({prototype, drawData: {position, orientation, slope, height}, elevated, color}) => {
+  const parts = vehicles.flatMap(({prototype, position: {x, y}, drawData, elevated, color}) => {
+    const {orientation, slope, height, position} = drawData;
     const wheels = slope ? rampWheels(prototype, {orientation, slope, height}) : undefined;
     const {layers, gaps} = vehiclePicture(prototype, {orientation, slope, wheels, elevated});
     for (const {path, reason} of gaps) console.warn("Missing in the picture:", path, reason);
-    return layers.map(layer => ({layer, position, color: layer.runtimeTint ? color : undefined}));
+    return layers.map(layer => ({x, y, layer, at: position, color: layer.runtimeTint ? color : undefined}));
   });
-  // The wheels of all vehicles are below all bodies. Within a render layer, the order stays as it is.
-  parts.sort((a, b) => renderLayers.indexOf(a.layer.renderLayer) - renderLayers.indexOf(b.layer.renderLayer));
-  for (const {layer, position, color} of parts) drawLayer(layer, position.x * 64 + layer.x, position.y * 64 + layer.y, color);
+  // Every wheel comes before every body, so sort the whole train and not each vehicle.
+  for (const {layer, at, color} of parts.sort(drawingOrder)) drawLayer(layer, at.x * 64 + layer.x, at.y * 64 + layer.y, color);
 }
 ```
 
 `layers`, `excluded`, `gaps`, `bounds` and the colors are as for machines. `bounds`
 and all positions belong to `draw_data.position`. The game has already moved that
 position up by the height of the track, and along the track by an amount that depends
-on `vertical_selection_shift`. So don't use the position of the entity instead.
+on `vertical_selection_shift`. So draw at `draw_data.position`, and use the position of
+the entity only for `drawingOrder`.
 `x` and `y` are whole pixels, so together with a position between two pixels they can
 be one off. For the game's own pixel, add `shift`, the middle of the layer in tiles, to
 the position, subtract half the size, and round only the result.
@@ -209,8 +303,8 @@ data of Factorio 2.1.25:
   comes from one wagon on a diagonal track.
 - A cannon rests, points forward and has its barrel pulled back, as
   `cannon_parking_frame_count` says. The doors of a wagon are closed.
-- `renderLayer` and `secondaryDrawOrder`. It isn't known which of two coupled wagons
-  is in front.
+- `renderLayer` and `secondaryDrawOrder`. It isn't certain which of two coupled wagons is
+  in front. `drawingOrder` puts the southern or eastern one there.
 
 These are gaps, because nobody has compared them with the game yet: the wheels and the
 cannon between the four main directions, such as on a curve, and shadows on a ramp or on

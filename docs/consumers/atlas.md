@@ -82,6 +82,33 @@ const layers = pipes[0].pictures[pipePicture({north: true, east: false, south: t
 - Pipes have two more pictures with a window, `straight_vertical_window` and `straight_horizontal_window`. These tables leave them out.
 - A service older than 0.9.0 answers with the error code `INCOMPATIBLE_SERVICE`.
 
+## Tanks, underground pipes and machines beside a pipe
+
+Atlas says which connections are in use. The library returns the picture with the right pipe ends and covers. `drawingOrder` then sorts the layers of the whole map from back to front.
+
+```js
+import {drawingOrder} from "@solarcloud7/clusterio-asset-library/machines";
+
+const [tank] = await snapshot.getMachines([{type: "storage-tank", name: "storage-tank", options: {direction: 0, connections: {}}}]);
+const connections = Object.fromEntries(tank.connections.map(({path, target: [dx, dy]}) => [path, pipeAt(x + dx, y + dy) ? "connected" : "open"]));
+const [picture] = await snapshot.getMachines([{type: tank.type, name: tank.name, options: {direction: 0, connections}}]);
+
+for (const layer of picture.layers) parts.push({x, y, layer});
+// The layers of a pipe have no render layer of their own. The game draws them in `object`.
+for (const pipe of pipes) for (const layer of pipe.layers) parts.push({x: pipe.x, y: pipe.y, layer: {...layer, renderLayer: "object"}});
+
+for (const {x, y, layer: {image, region, scale, shift, tint, blend}} of parts.sort(drawingOrder)) {
+  draw(image, region, {x: x + shift[0], y: y + shift[1], scale, tint, blend});
+}
+```
+
+- `getMachines` answers like [`machinePicture`](../../packages/asset-library/README.md#pipe-connections), with the original sheet of each layer. Both run the same rule. An offline build can call `machinePicture` with the prototype instead. One call takes any number of machines.
+- To build a table once for each pack, ask for every direction with all connections `connected`, all `open` and all `unused`. Each layer of a pipe end or cover names its `connection`, so a page can pick it for each connection.
+- Ask for these machines in their exact state instead, because one connection changes other parts of them. With `fluid_boxes_off_when_no_fluid_recipe`, covers depend on the other connections. With `enable_working_visualisations` in a fluid box, such as in a foundry or a thruster, connections switch on parts that name no `connection`.
+- One order serves the whole map: [render layer, y, x and secondary order](../../packages/asset-library/README.md#draw-several-entities). The library's guide also says [what is certain about it](../../packages/asset-library/README.md#what-is-certain-about-connections-and-the-order). A renderer that sorts by one number can use the place of each part in the sorted list.
+- A connection that Atlas doesn't know is named in `gaps` with the reason `unknown-connection`. So are the window and the fluid of a tank, with `unsupported-fluid`.
+- A service without this address answers with the error code `INCOMPATIBLE_SERVICE`.
+
 ## Why keep the local crop?
 
 Use `await snapshot.getIcon({type: "spider-vehicle", name: "spidertron"})` to request the marker. The catalog cannot infer which runtime pack the map represents. The programmatic builder checks the trusted association between the Atlas pack digest and the catalog’s pack ID, revision and fingerprint before and after opening a reader.

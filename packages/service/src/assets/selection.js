@@ -21,6 +21,12 @@ export function checkRegion(entry, {left, top, width, height}) {
   "Frame outside original");
 }
 
+export const validName = name => typeof name === "string" && !!name && name.length <= 512;
+
+export function validateBatch(queries) {
+  accept(Array.isArray(queries) && queries.length >= 1 && queries.length <= 256, "Invalid batch size");
+}
+
 export function validateQuery(query, family = false) {
   accept(query && ["icon", "sprite", "original"].includes(query.kind), "Invalid asset kind");
   accept(query.capped === undefined || query.kind === "icon" && typeof query.capped === "boolean", "Invalid icon size limit");
@@ -29,10 +35,9 @@ export function validateQuery(query, family = false) {
     try { texturePath(query.path); } catch (error) { throw new Refusal(error.message); }
     return;
   }
-  const valid = name => typeof name === "string" && !!name && name.length <= 512;
-  accept((query.type === undefined && valid(query.category)) ||
-    (query.category === undefined && valid(query.type)), "Specify either type or category");
-  accept(valid(query.name) || family && query.name === undefined, "Expected asset name");
+  accept((query.type === undefined && validName(query.category)) ||
+    (query.category === undefined && validName(query.type)), "Specify either type or category");
+  accept(validName(query.name) || family && query.name === undefined, "Expected asset name");
   accept(query.state === undefined || query.kind === "sprite" && query.state &&
     typeof query.state === "object" && !Array.isArray(query.state), "Invalid sprite state");
   if (query.state && Object.hasOwn(query.state, "columns1")) {
@@ -46,9 +51,9 @@ export function validateQuery(query, family = false) {
     return;
   }
   for (const [field, value] of Object.entries(query.state ?? {})) {
-    if (field === "direction") accept(valid(value) || Number.isInteger(value) && value >= 0 && value < 16,
+    if (field === "direction") accept(validName(value) || Number.isInteger(value) && value >= 0 && value < 16,
       "Invalid direction");
-    else if (field === "color") accept(valid(value), "Invalid signal color");
+    else if (field === "color") accept(validName(value), "Invalid signal color");
     else if (field === "elevation") accept(["ground", "elevated"].includes(value), "Invalid elevation");
     else accept(["variation", "alignment", "frame"].includes(field) && Number.isSafeInteger(value) && value >= 0,
       "Unrecognized or invalid sprite state");

@@ -3,15 +3,20 @@ import {extras} from "./extras.js";
 import {direct} from "./direct.js";
 import {special} from "./special.js";
 import {assemblies} from "./assemblies.js";
+import {connections} from "./connections.js";
+import {fluids} from "./fluids.js";
+import {fourWay} from "./fourway.js";
 import {crop, positive, still} from "./frames.js";
 import {hasArt, leftovers} from "./leftovers.js";
 import {optionGaps} from "./options.js";
-import {drawingOrder, renderLayers} from "./order.js";
+import {entityOrder, renderLayers} from "./order.js";
 import {tints} from "./tints.js";
-import {color, layerRole} from "../images/layers.js";
+import {color, layerRole, pictureBounds, specialEffect} from "../images/layers.js";
 
-export {renderLayers} from "./order.js";
+export {pictureBounds} from "../images/layers.js";
+export {drawingOrder, renderLayers} from "./order.js";
 export {applyTints, recipeTints} from "./tints.js";
+export {connectionStates} from "./connections.js";
 export {exclusionReasons, gapReasons} from "./reasons.js";
 
 const sides = ["north", "east", "south", "west"];
@@ -38,26 +43,28 @@ const indirect = new Map([
   ["fluid_boxes", "connections"], ["integration_patch", "ground-effect"], ["frozen_patch", "frozen"],
 ]);
 
-function bounds(layers) {
-  if (!layers.length) return null;
-  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-  for (const {x, y, width, height} of layers) {
-    left = Math.min(left, x);
-    top = Math.min(top, y);
-    right = Math.max(right, x + width);
-    bottom = Math.max(bottom, y + height);
-  }
-  return {width: right - left, height: bottom - top, anchorX: -left, anchorY: -top};
-}
-
 export function machinePicture(prototype, options = {}) {
   const layers = [], gaps = optionGaps(options), excluded = [];
-  const result = () => ({layers: drawingOrder(layers), bounds: bounds(layers), gaps, excluded});
+  // Without the option, the answer has no connections.
+  const asked = options?.connections !== undefined;
+  /** @type {{found: any[], missing: {path: string, reason: string}[], visuals: Set<string>, draw: () => void}} */
+  let joins = {found: [], missing: [], visuals: new Set(), draw() {}};
+  const result = () => ({layers: entityOrder(layers), bounds: pictureBounds(layers), gaps: gaps.concat(joins.missing), excluded,
+    ...(asked ? {connections: joins.found} : {})});
   if (gaps.length) return result();
   const {direction = 0, frame = 0, pixelsPerTile = 64, waypoint = 0, roles = ["body", "glow"]} = options;
-  const gap = (path, reason) => gaps.push({path, reason});
-  const exclude = (path, reason) => excluded.push({path, reason});
-  const root = (options.wet ? "wet_mining_graphics_set" : "graphics_set") + (options.flipped ? "_flipped" : "");
+  // Two connections on one side share a cover, so the same part can come up twice.
+  function once(list) {
+    const seen = new Set();
+    return (path, reason) => {
+      const {size} = seen;
+      if (seen.add(reason + " " + path).size > size) list.push({path, reason});
+    };
+  }
+  const gap = once(gaps), exclude = once(excluded);
+  const upright = options.wet ? "wet_mining_graphics_set" : "graphics_set";
+  // Factorio mirrors the connections of a machine that has no flipped set, but not its picture.
+  const root = upright + (options.flipped && !(asked && !present(prototype ?? {}, upright + "_flipped")) ? "_flipped" : "");
   const graphics = prototype?.[root];
   if (!record(prototype) || (!record(graphics) && (root !== "graphics_set" || graphics !== undefined))) {
     gap(root, "missing-graphics");
@@ -79,12 +86,7 @@ export function machinePicture(prototype, options = {}) {
   function place(sprite, path, context) {
     const role = context.role ?? layerRole(sprite), blend = sprite.blend_mode ?? "normal";
     if (!roles.includes(role)) return exclude(path, role);
-    // Only a glow or light may come with another blend. How a body or shadow with one looks isn't documented.
-    if ((blend !== "normal" && (role === "body" || role === "shadow")) || sprite.premul_alpha === false ||
-        sprite.invert_colors || sprite.apply_special_effect ||
-        (Array.isArray(sprite.flags) && sprite.flags.includes("mask") && !sprite.apply_runtime_tint)) {
-      return gap(path, "unsupported-effect");
-    }
+    if (specialEffect(sprite, role)) return gap(path, "unsupported-effect");
     if (!renderLayers.includes(context.renderLayer)) return gap(path, "unsupported-render-layer");
     if (!Number.isSafeInteger(context.order)) return gap(path, "invalid-order");
     if ((sprite.direction_count ?? 1) !== 1 || (sprite.variation_count ?? 1) !== 1) {
@@ -113,7 +115,8 @@ export function machinePicture(prototype, options = {}) {
     // A parked part keeps its frame, whatever `frame` the application asks for.
     const frames = context.frame === undefined ? source.frames : 1;
     layers.push({path, role, ...source, frames, animationSpeed, scale, shift, x, y, width, height,
-      renderLayer: context.renderLayer, secondaryDrawOrder: context.order, blend,
+      renderLayer: context.renderLayer, secondaryDrawOrder: context.order, blend, ...(asked ? {depth: context.depth ?? 0} : {}),
+      ...(context.connection ? {connection: context.connection} : {}),
       tint, tintAsOverlay: !!sprite.tint_as_overlay, runtimeTint: !!sprite.apply_runtime_tint,
       ...chosen});
   }
@@ -163,7 +166,7 @@ export function machinePicture(prototype, options = {}) {
     if (v.mining_drill_scorch_mark) return exclude(path, "ground-effect");
     if (v.enabled_by_name) {
       if (typeof v.name !== "string" || !v.name) return gap(path, "unsupported-visual");
-      if (!options.enabledVisuals?.includes(v.name)) return exclude(path, "named-visual");
+      if (!options.enabledVisuals?.includes(v.name) && !joins.visuals.has(v.name)) return exclude(path, "named-visual");
     }
     if (v.align_to_waypoint || (v.effect ?? "none") !== "none") return gap(path, "unsupported-visual");
     if (v.draw_in_states !== undefined && states) {
@@ -214,7 +217,13 @@ export function machinePicture(prototype, options = {}) {
   }
 
   const selection = {prototype, set, side, root, options, gap, exclude, animations, record, sides,
-    visit: (node, path, context) => visit(node, path, {...base, ...context})};
+    visit: (node, path, context) => visit(node, path, {...base, ...context}),
+    visitSide: (node, path, facing, context) => fourWay(node, path, facing, sides,
+      (sprite, at, pick) => visit(sprite, at, {...base, ...context, pick}), at => gap(at, "missing-direction"))};
+  if (asked) {
+    joins = connections(selection);
+    fluids(selection);
+  }
   extras(selection);
   direct(selection);
   special(selection);
@@ -229,6 +238,8 @@ export function machinePicture(prototype, options = {}) {
     else for (const [i, item] of set.working_visualisations.entries()) visual(item, path + "[" + i + "]");
   }
 
+  joins.draw();
+
   // What belongs to the entity but not to its body. A part that was already selected or named keeps that.
   const mentioned = path => [...layers, ...excluded, ...gaps].some(({path: p}) =>
     p === path || p.startsWith(path + ".") || p.startsWith(path + "["));
@@ -238,11 +249,13 @@ export function machinePicture(prototype, options = {}) {
     else if (key === "picture" && graphics === undefined) visit(value, key, {...base, pick: still});
     else if (indirect.has(key) && hasArt(value)) exclude(key, indirect.get(key));
   }
-  if (hasArt(prototype.energy_source?.fluid_box)) exclude("energy_source.fluid_box", "connections");
+  if (hasArt(prototype.energy_source?.fluid_box) && !mentioned("energy_source.fluid_box")) exclude("energy_source.fluid_box", "connections");
   for (const [key, value] of Object.entries(set)) {
     const path = root + "." + key;
     if (mentioned(path)) continue;
-    if (outsideBody.has(key)) exclude(path, outsideBody.get(key));
+    // The parts between two reactors also depend on more than the fluid.
+    if (asked && key === "connections_graphics") gap(path, "unsupported-connection");
+    else if (outsideBody.has(key)) exclude(path, outsideBody.get(key));
     else if (!fields.has(key) && value && (typeof value === "object" || hasArt(value))) gap(path, "unsupported-group");
   }
   leftovers(prototype, {layers, gaps, excluded}, path => gap(path, "unsupported-artwork"));

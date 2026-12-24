@@ -121,6 +121,7 @@ async function route(service, request, role) {
     if (post && action === "rail-profile" && parts.length === 4) return service.railProfile(name);
     if (read && action === "belts" && parts.length === 4) return service.belts(name);
     if (read && action === "pipes" && parts.length === 4) return service.pipes(name);
+    if (post && action === "machines" && parts.length === 4) return service.machines(name, await body(request));
     if (post && action === "batch" && parts.length === 4) return service.batch(name, await body(request));
     if (read && action === "icons" && parts.length === 5) {
       return service.listIcons(name, id, {capped: url.searchParams.get("capped") === "true"});

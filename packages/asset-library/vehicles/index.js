@@ -1,7 +1,8 @@
 // What a locomotive or wagon looks like, from its resolved prototype. No image reads, no map and no train state.
-import {color, layerRole} from "../images/layers.js";
+import {color, layerRole, pictureBounds, specialEffect} from "../images/layers.js";
 import {hasArt, leftovers} from "../machines/leftovers.js";
-import {layerRoles} from "../pipes/index.js";
+import {drawing, flag, optionGaps} from "../machines/options.js";
+import {entityOrder} from "../machines/order.js";
 import {cannonPlaces, vector, wheelPlaces} from "./places.js";
 import {tilt, validSlope} from "./ramps.js";
 import {facing, rotatedCell} from "./sheets.js";
@@ -30,23 +31,13 @@ const order = {wheels: ["lower-object", 0], shadow: ["lower-object", 1], body: [
   lights: ["object", 3]};
 
 const allowed = {
+  ...drawing,
   orientation: [value => Number.isFinite(value) && value >= 0 && value <= 1, "invalid-orientation"],
   slope: [validSlope, "invalid-slope"],
   wheels: [value => Array.isArray(value) && value.length === 2 &&
     value.every(wheel => validSlope(wheel?.slope) && Number.isFinite(wheel.height)), "invalid-slope"],
-  elevated: [value => typeof value === "boolean", "invalid-flag"],
-  pixelsPerTile: [value => Number.isFinite(value) && value > 0, "invalid-pixels-per-tile"],
-  roles: [value => Array.isArray(value) && value.every(role => layerRoles.includes(role)), "invalid-roles"],
+  elevated: [flag, "invalid-flag"],
 };
-
-function optionGaps(options) {
-  if (!record(options)) return [{path: "options", reason: "invalid-options"}];
-  return Object.entries(options).flatMap(([path, value]) => {
-    if (!Object.hasOwn(allowed, path)) return [{path, reason: "unknown-option"}];
-    const [valid, reason] = allowed[path];
-    return value === undefined || valid(value) ? [] : [{path, reason}];
-  });
-}
 
 const partOf = (part, sprite) => part === "body" && sprite.apply_runtime_tint ? "mask" : part;
 
@@ -61,13 +52,6 @@ function sprites(node, path, {gap, exclude}) {
     return node.layers.flatMap((child, i) => sprites(child, path + ".layers[" + i + "]", {gap, exclude}));
   }
   return [];
-}
-
-function bounds(layers) {
-  if (!layers.length) return null;
-  const left = Math.min(...layers.map(layer => layer.x)), top = Math.min(...layers.map(layer => layer.y));
-  return {width: Math.max(...layers.map(layer => layer.x + layer.width)) - left,
-    height: Math.max(...layers.map(layer => layer.y + layer.height)) - top, anchorX: -left, anchorY: -top};
 }
 
 // Where a ramp's picture is in its sheet. Each heading has the steepest way up first and the steepest way down last, and
@@ -92,9 +76,8 @@ function lists() {
 
 export function vehiclePicture(prototype, options = {}) {
   const layers = [], {gaps, excluded, gap, exclude} = lists();
-  const behind = ({renderLayer, secondaryDrawOrder}) => renderLayer.endsWith("lower-object") ? secondaryDrawOrder - 2 : 0;
-  const result = () => ({layers: layers.toSorted((a, b) => behind(a) - behind(b)), bounds: bounds(layers), gaps, excluded});
-  gaps.push(...optionGaps(options));
+  const result = () => ({layers: entityOrder(layers), bounds: pictureBounds(layers), gaps, excluded});
+  gaps.push(...optionGaps(options, allowed));
   if (gaps.length) return result();
   const {orientation = 0, slope = 0, wheels, elevated = false, pixelsPerTile = 64, roles = ["body", "glow"]} = options;
   if (!record(prototype) || !record(prototype.pictures) || !prototype.pictures.rotated) {
@@ -106,10 +89,7 @@ export function vehiclePicture(prototype, options = {}) {
     const role = layerRole(sprite), blend = sprite.blend_mode ?? "normal";
     if (!roles.includes(role)) return exclude(path, role);
     if (role === "shadow" && (slope || elevated)) return gap(path, "unsupported-shadow");
-    if ((blend !== "normal" && (role === "body" || role === "shadow")) || sprite.premul_alpha === false || sprite.invert_colors ||
-        sprite.apply_special_effect || (Array.isArray(sprite.flags) && sprite.flags.includes("mask") && !sprite.apply_runtime_tint)) {
-      return gap(path, "unsupported-effect");
-    }
+    if (specialEffect(sprite, role)) return gap(path, "unsupported-effect");
     const index = set ? slopedCell(sprite, set, view.orientation, view.slope) : facing(sprite, view.orientation);
     const cell = typeof index === "string" ? index : rotatedCell(sprite, index);
     if (typeof cell === "string") return gap(path, cell);
