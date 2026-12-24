@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {cp, mkdir, readFile, readdir, rename, rm, writeFile} from "node:fs/promises";
+import fsPromises, {cp, mkdir, readFile, readdir, rename, rm, writeFile} from "node:fs/promises";
+import {syncBuiltinESMExports} from "node:module";
 import {join} from "node:path";
 import {openService} from "../src/index.js";
 import {base, emitDump, game, image, installation} from "../../../test/fixtures/installation.mjs";
@@ -179,4 +180,82 @@ test("shared checks count once overall and once per declaring application, polls
   }
   assert.deepEqual(api.stats(), stats);
   assert.equal(stats.processing.decodes, 0);
+});
+
+// Fail like a busy system whenever one file is looked at, until the returned function is called.
+function interrupt(t, path, code = "EMFILE") {
+  const real = fsPromises.lstat;
+  const {mock} = t.mock.method(fsPromises, "lstat", async (file, ...rest) => {
+    if (file === path) throw Object.assign(new Error(code + ": failed, lstat '" + file + "'"), {code, syscall: "lstat", path: file});
+    return real(file, ...rest);
+  });
+  syncBuiltinESMExports();
+  const restore = () => { mock.restore(); syncBuiltinESMExports(); };
+  t.after(restore);
+  return restore;
+}
+const quick = {settleMs: 5, recheckMs: 0};
+// Another pack needs a new Factorio run, which looks at every file of the client.
+const another = number => ({...spec, settings: Buffer.from([2, 0, 1, 0, 25, 0, 0, 0, 0, number]).toString("base64")});
+
+test("a passing error never marks a client as changed, is reported as itself and is tried again", async t => {
+  const f = await mounted(t), lines = [], options = {...f.options, ...quick, log: line => lines.push(line)};
+  const api = await openService(options);
+  t.after(() => api.close());
+  const {revision} = await api.select(selection, spec, {packId: 1});
+  const [{manifest}] = api.dashboard().clients, [file] = (await api.listArtwork(manifest)).files;
+  const original = () => api.sourceOriginal(manifest, file.path, file.sha256, file.size);
+  for (let i = 0; i < 3; i++) {
+    const restore = interrupt(t, f.file);
+    await assert.rejects(original(), {code: "EMFILE"});
+    await assert.rejects(api.batch(revision, [query]), {code: "EMFILE"});
+    const failed = await api.select("other" + i, another(i));
+    assert.deepEqual([failed.phase, failed.error], ["failed", "The Asset Library couldn't do this right now. Try again shortly."]);
+    assert.equal(api.dashboard().clients[0].verification, "verified");
+    restore();
+    assert.deepEqual(await original(), image([33]));
+    assert.deepEqual((await api.batch(revision, [query]))[0].gaps, []);
+    assert.equal((await api.select("other" + i, another(i))).phase, "resolved");
+  }
+  await api.close();
+  // The same at a start leaves the client to be read again, and the rest of the library works.
+  const restore = interrupt(t, f.file), second = await openService(options);
+  t.after(() => second.close());
+  const [busy] = second.dashboard().clients;
+  assert.deepEqual([busy.verification, busy.manifest], ["checking", manifest]);
+  assert.match(busy.reason, /couldn't be read right now/);
+  assert.match(lines.join(), /renamed.*EMFILE lstat/);
+  assert(!lines.join().includes(f.options.clientRoot));
+  restore();
+  assert.deepEqual(await second.sourceOriginal(manifest, file.path, file.sha256, file.size), image([33]));
+  assert.equal(second.dashboard().clients[0].verification, "verified");
+});
+
+test("a changed client recovers every time its files are right again, without a restart", async t => {
+  const f = await mounted(t), api = await openService({...f.options, ...quick});
+  t.after(() => api.close());
+  const {revision} = await api.select(selection, spec, {packId: 1});
+  const [{manifest}] = api.dashboard().clients;
+  const state = () => api.dashboard().clients[0].verification;
+  const missing = async () => (await api.batch(revision, [query]))[0].gaps.length;
+  for (let i = 0; i < 3; i++) {
+    await writeFile(f.file, image([99]));
+    assert.equal(await missing(), 1);
+    assert.equal(state(), "changed");
+    // Still different, however often somebody asks.
+    assert.equal(await missing(), 1);
+    assert.equal((await api.select("pack" + i, another(i))).phase, "acquiring");
+    assert.equal(state(), "changed");
+    await writeFile(f.file, image([33]));
+    // Either one notices it: a question about the pack, or a request for its artwork.
+    if (i === 1) assert.equal((await api.status(selection)).phase, "resolved");
+    else assert.equal(await missing(), 0);
+    assert.deepEqual([state(), api.dashboard().clients[0].manifest, api.dashboard().clients[0].build], ["verified", manifest, 88022]);
+    assert.equal(await missing(), 0);
+    assert.equal((await api.select("pack" + i, another(i))).phase, "resolved");
+  }
+  // A file that disappeared is a difference as well.
+  await rm(f.file);
+  assert.equal(await missing(), 1);
+  assert.equal(state(), "changed");
 });

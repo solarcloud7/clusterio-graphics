@@ -137,7 +137,7 @@ test("a retry never answers for a generation selected while it was waiting", asy
   release.resolve();
   const source = {}, game = {id: "game", builtins: ["base"]};
   const manager = await selections({root: dir}, {
-    installation: async () => game, archive: async () => undefined, repairs: () => [], registry: {confirm() {}, async look() {}, replaced: () => false},
+    installation: async () => game, archive: async () => undefined, repairs: () => [], registry: {confirm() {}, async look() {}, async recover() {}, replaced: () => false},
   }, {
     resolve: async () => ({revision: "b".repeat(64), definitionIdentity: {}}),
     async open() { opening.resolve(); await release.promise; return {roots: new Map([["core", {source}]])}; },
@@ -313,7 +313,7 @@ test("a pack is prepared again when another build replaced its client", async t 
   let replaced = false, fail = false, runs = 0;
   const manager = await selections({root: dir}, {
     installation: async () => ({id: "game", builtins: ["base"]}), archive: async () => undefined, repairs: () => [],
-    registry: {confirm() {}, async look() {}, replaced: () => replaced},
+    registry: {confirm() {}, async look() {}, async recover() {}, replaced: () => replaced},
   }, {
     async resolve() {
       const revision = String(++runs).repeat(64);

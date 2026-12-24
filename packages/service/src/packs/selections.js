@@ -1,7 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {join} from "node:path";
 import {once} from "../concurrency.js";
-import {Refusal, accept} from "../refusal.js";
+import {Refusal, accept, answer, passing} from "../refusal.js";
 import {identity, readRecord, writeRecord} from "../storage/store.js";
 import {validateQuery} from "../assets/selection.js";
 import {inventory, parseSpec} from "./spec.js";
@@ -84,6 +84,7 @@ export async function selections(store, sources, definitions, assets, downloads)
       const snapshot = state;
       const value = pointer(name);
       if (!value.revision) return {...value, ready: false, gaps: []};
+      await sources.registry.recover(get(name)?.installation);
       const applications = applicationsFor(name);
       const needsDefinitions = Object.values(applications).some(app =>
         app.required.some(q => q.kind !== "original") || app.optional.some(q => q.kind !== "original"));
@@ -144,7 +145,8 @@ export async function selections(store, sources, definitions, assets, downloads)
         // Filesystem errors can contain private absolute paths.
         const missing = retained && sources.repairs(spec, retained.game, retained.mods);
         if (missing?.length) await publish({phase: "acquiring", missing});
-        else await publish({phase: "failed", resolution: resolution({...attempt, outcome: "failed"}), error: error.code ? "Source or workspace unavailable" : error.message});
+        else await publish({phase: "failed", resolution: resolution({...attempt, outcome: "failed"}), error: passing(error) ? answer(error).message
+          : error.code ? "Source or workspace unavailable" : error.message});
       }
       return confirmed(name, generation);
     });

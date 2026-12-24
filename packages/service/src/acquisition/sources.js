@@ -7,7 +7,7 @@ import {check, digest, identity, isDigest, maxArchive, maxTexture, readRecord, s
 import {forEachLimit} from "../concurrency.js";
 import {Refusal, accept} from "../refusal.js";
 import {clients} from "./clients.js";
-import {exact, modName, modPin, tree} from "./paths.js";
+import {exact, modName, modPin, program, tree} from "./paths.js";
 
 function contains(parent, child) {
   const path = relative(parent, child);
@@ -157,9 +157,7 @@ export function sources(store, options = {}) {
     check(exact(game), "Expected exact Factorio version");
     const source = await realpath(directory);
     check(!contains(source, root) && !contains(root, source), "Storage and installation overlap");
-    const binary = relative(source, executable ? resolve(source, executable) :
-      join(source, "bin", process.arch === "arm64" ? "arm64" : "x64",
-        process.platform === "win32" ? "factorio.exe" : "factorio")).split(sep).join("/");
+    const binary = relative(source, executable ? resolve(source, executable) : join(source, program)).split(sep).join("/");
     const layout = tree();
     const files = [];
     async function scan(dir) {
@@ -284,7 +282,7 @@ export function sources(store, options = {}) {
     if (!selected) return;
     const source = await load(selected, !!id);
     accept(source.kind === "installation" && source.game === game, "Incompatible installation");
-    if (source.external && !registry.find(source.id)) return;
+    if (source.external && !await registry.recover(source.id)) return;
     return source;
   }
 

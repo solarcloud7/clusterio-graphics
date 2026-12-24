@@ -6,7 +6,7 @@ import {Transform} from "node:stream";
 import {pipeline} from "node:stream/promises";
 import {crc32} from "node:zlib";
 import {once} from "../concurrency.js";
-import {Refusal} from "../refusal.js";
+import {Refusal, passing} from "../refusal.js";
 import {count} from "../work.js";
 
 export const digest = data => hash("sha256", data);
@@ -114,16 +114,20 @@ export async function openStore(directory) {
   }
 
   async function valid(entry) {
-    let result = false;
+    let result = false, unknown = false;
     try {
       if (external.has(entry)) {
         await external.get(entry)();
         result = true;
       } else result = await verify(entry);
       return result;
+    } catch (error) {
+      // A busy system says nothing about the file.
+      unknown = passing(error);
+      throw error;
     } finally {
       if (result) damaged.delete(entry.sha256);
-      else damaged.add(entry.sha256);
+      else if (!unknown) damaged.add(entry.sha256);
     }
   }
 
