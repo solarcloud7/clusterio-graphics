@@ -7,7 +7,9 @@ These examples use the direct service client in `@solarcloud7/clusterio-asset-li
 ```js
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 
-const client = AssetLibrary.connectService({url, token, onError: console.warn});
+const client = AssetLibrary.connectService({
+  url, token, onError: console.warn, onRestored: () => console.log("The Asset Library answers again"),
+});
 const selected = client.forPack("clusterio.default");
 const unsubscribe = selected.onChange(status => console.log(status.phase, status.gaps));
 const report = await selected.status();
@@ -16,9 +18,11 @@ if (!report.ready) console.warn(report.missing, report.gaps);
 
 An application credential can install a [declaration](../service.md#declare-installed-applications) by calling `client.declare(name, value)`. Use the same session across jobs to reuse verified downloads. Keep declarations installed across disconnects. Call `unsubscribe()` and `await client.close()` at shutdown.
 
-A pending selection without a revision cannot yet be pinned. Once it has a revision, a required gap may keep the pack incomplete while other verified images remain usable. Never silently substitute a previous default.
+A pending selection without a revision cannot yet be pinned. Its error has the code `SELECTION_UNAVAILABLE` and says [how far it is and why](integrating.md#tell-errors-apart). Once it has a revision, a required gap may keep the pack incomplete while other verified images remain usable. Never silently substitute a previous default.
 
 The client polls status every five seconds while subscribed. Subscribers to one selection in a session share that check. It reports changes in requirements, coverage gaps, loss and repair even without a revision change. Call `status()` to get the initial report or to check immediately. Changes between two polls can go unobserved.
+
+An outage reaches `onError` once, however long it lasts and however many selections you follow. `onRestored` is called once when all of them answer again. A different kind of failure, such as a refused token, is announced on its own. A listener that is still busy does not delay the others. When it is done, it gets the latest state and skips the ones in between. If `onError` itself throws, Node prints a warning and the checks go on.
 
 A pinned original lookup uses the revision's retained manifests. Downloading an already identified prepared image needs a valid revision record and its verified prepared PNG. Both can succeed if the definition dump is unavailable. A new prototype lookup needs the effective definitions.
 
@@ -56,7 +60,7 @@ if (plate.image && quality.image) {
 }
 ```
 
-Use `listIcons("item")` to discover names, input identities and gaps. A changed input is a reason to check the result. It does not establish that the visible pixels changed. Request `digest: true` on an individual icon to compute its visible digest. The existing `getInventory` deliberately requests all unambiguous visible digests in the chosen categories. It omits an icon whose digest failed and reports it to `onError`. A final composed badge needs its own review. Use a text fallback for missing art.
+Use `listIcons("item")` to discover names, input identities and gaps. A changed input is a reason to check the result. It does not establish that the visible pixels changed. Request `digest: true` on an individual icon to compute its visible digest. The existing `getInventory` deliberately requests all unambiguous visible digests in the chosen categories. It omits an icon with a missing layer or a failed digest and reports it to `onError`, with the names in `icons`. A final composed badge needs its own review. Use a text fallback for missing art.
 
 ## Atlas
 

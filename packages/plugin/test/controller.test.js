@@ -1021,9 +1021,8 @@ test("consumers learn about each repaired mod file, also when another one is sti
   const published = t.mock.fn();
   t.after(f.provider.onCatalogPublished(published));
   let answers = 0;
-  const {fetch} = globalThis;
   const answer = rewrite((value, url) => url.endsWith("/retry") ? {...value, phase: "incomplete", missing: pins.slice(answers++)} : value);
-  const {mock} = t.mock.method(globalThis, "fetch", (url, options) => options.method === "PUT" ? Response.json({}) : answer(url, options));
+  const {mock} = t.mock.method(globalThis, "fetch", async (url, options) => options.method === "PUT" ? Response.json({}) : answer(url, options));
   await f.command({action: "rebuild", packId: 2});
   await t.waitFor(() => assert.equal(f.provider.status(2).detail, "The mod file second 1.0.0 is missing."));
   mock.restore();
@@ -1035,10 +1034,10 @@ test("the answer after an upload is checked like the first one", async t => {
   const f = await environment(t);
   await f.wait(1);
   let answers = 0;
-  const {fetch} = globalThis, other = "f".repeat(64);
+  const other = "f".repeat(64);
   const answer = rewrite((value, url) => !url.endsWith("/retry") ? value
     : answers++ ? {...value, revision: other} : {...value, phase: "incomplete", missing: [{kind: "archive", ...f.paint}]});
-  await interrupt(t, f, (url, options) => options.method === "PUT" ? Response.json({}) : answer(url, options), "waiting");
+  await interrupt(t, f, async (url, options) => options.method === "PUT" ? Response.json({}) : answer(url, options), "waiting");
   assert.equal(answers, 2);
   assert.equal(f.provider.catalog(1), undefined);
   assert.equal(f.provider.status(1).detail, "The Asset Library has something else than this controller selected.");
@@ -1201,7 +1200,7 @@ test("what a user did is logged with their name, and never with a token", async 
   await f.request(AccountCheckRequest, {account: {username: "somebody", token: "private-token"}});
   Object.assign(f.fields, {"controller.factorio_username": "somebody", "controller.factorio_token": "private-token"});
   const {fetch} = globalThis;
-  t.mock.method(globalThis, "fetch", (url, options) => url.endsWith("/clients") ? Response.json({}) : fetch(url, options));
+  t.mock.method(globalThis, "fetch", async (url, options) => url.endsWith("/clients") ? Response.json({}) : fetch(url, options));
   assert.deepEqual(await f.request(ClientDownloadRequest, {version: "2.1.26"}), {});
   assert.deepEqual(f.log.filter(([level]) => level === "audit").map(([, text]) => text), [
     "engineer started an export of mod pack 2 with Factorio 2.1.25.",

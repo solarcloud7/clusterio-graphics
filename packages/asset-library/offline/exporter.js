@@ -86,6 +86,7 @@ export async function buildCatalog({packId, revision, defines, prototypes, readT
         const ordinary = artwork(proto);
         const map = category === "space-location" && artwork(proto, "starmap_");
         if (!ordinary && !map) continue;
+        /** @type {any} */
         let spec = map;
         let tile = await resolve(spec, cap);
         if (!tile) {

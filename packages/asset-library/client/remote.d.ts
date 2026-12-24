@@ -1,7 +1,7 @@
 import type {BeltLayer, BeltTable} from "../belts/index.js";
 import type {LayerStyle, PipePicture, Region} from "../pipes/index.js";
 import type {Columns1, Dir16, RailProfile} from "../rails/index.js";
-import type {AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, Signal} from "../index.js";
+import type {AssetErrorCode, AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, Signal} from "../index.js";
 import type {Readable} from "node:stream";
 
 export interface ServiceOptions {
@@ -10,9 +10,24 @@ export interface ServiceOptions {
   cacheBytes?: number;
   timeoutMs?: number;
   pollMs?: number;
-  /** Failed subscription polls, and icons that `getInventory` omits because they have no visual digest.
-   *  The latter error lists them in `icons`. */
+  /** A failed check of a subscribed selection, once for each outage or other kind of failure. Errors of a
+   *  listener. Icons that `getInventory` omits because a layer or their visual digest is missing. That error
+   *  has the code `INCOMPLETE_INVENTORY`, lists them in `icons`, and comes once for the same icons of a revision. */
   onError?: (error: unknown) => void;
+  /** Every subscribed selection answers again. Called once after the failures that `onError` announced. */
+  onRestored?: () => void;
+}
+
+/** Errors of a service or controller connection. File readers and builds have no codes. */
+export interface AssetError extends Error {
+  code: AssetErrorCode;
+  /** The HTTP status. Some errors without an HTTP answer have an invented 409, which stays for programs from before
+   *  there was a `code`. New code should compare `code` only. */
+  status?: number;
+  phase?: Selection["phase"];
+  reason?: string;
+  missing?: readonly MissingSource[];
+  icons?: readonly {type: string; name: string; category: string; gaps: readonly AssetGap[]}[];
 }
 
 export interface PackSpec {

@@ -1,33 +1,11 @@
 import assert from "node:assert/strict";
-import {hash} from "node:crypto";
-import {mkdir, readFile, rm, writeFile} from "node:fs/promises";
+import {mkdir, readFile, rm} from "node:fs/promises";
 import {join} from "node:path";
 import test from "node:test";
 import {PNG} from "pngjs";
 import {AssetLibrary, pixelDigestV1} from "@solarcloud7/clusterio-asset-library";
-import setupController from "../../packages/plugin/controller/index.js";
-import {listen, openService} from "../../packages/service/src/index.js";
-import {deepTile, fixtureSources} from "../fixtures/open-chat-relay.mjs";
-import {emitDump, installation} from "../fixtures/installation.mjs";
-
-async function open(t, options) {
-  const f = await installation(t);
-  const {path, prototypes, categories} = await fixtureSources(f.dir, undefined, options);
-  const bytes = await readFile(path);
-  const sample = {name: "sample", version: "1.0.0", sha1: hash("sha1", bytes)};
-  const subkeys = Object.entries(categories).map(([name, group]) =>
-    ({name, values: Object.keys(group).map(name => ({name}))}));
-  await writeFile(join(f.client, "doc-html/runtime-api.json"), JSON.stringify({
-    application_version: f.game, defines: [{name: "prototypes", subkeys}],
-  }));
-  const service = await openService({directory: join(f.dir, "store"),
-    run: (_, args, {cwd}) => emitDump(cwd, prototypes)});
-  const http = await listen(service, {readToken: "reader", controllerToken: "controller"});
-  const connection = AssetLibrary.connectService({url: http.url, token: "reader"});
-  t.after(async () => { await connection.close(); await http.close(); await service.close(); });
-  await service.importInstallation({game: f.game, directory: f.client, executable: f.executable});
-  return {...f, path, prototypes, categories, bytes, sample, service, http, connection};
-}
+import {deepTile} from "../fixtures/open-chat-relay.mjs";
+import {open, openController} from "./setup.mjs";
 
 test("the service matches every visible icon in the existing Chat Relay contract", async t => {
   const fixture = JSON.parse(await readFile(new URL("../fixtures/chat-relay-v1.json", import.meta.url)));
@@ -67,35 +45,11 @@ async function readImage(snapshot, {type, name, source, digest}) {
   return pixelDigestV1({width: asset.width, height: asset.height, data}) === digest ? asset : undefined;
 }
 
-// Only the parts of Clusterio's ModPack and controller that the plugin reads.
-class Pack {
-  static getBuiltinModNames() { return ["base"]; }
-  settings = {startup: new Map()};
-}
-
-async function openController(t, {dir, game, mods: [base], sample, http}) {
-  const pack = Object.assign(new Pack(), {id: 1, factorioVersion: game,
-    mods: new Map([base, sample].map(mod => [mod.name, {...mod, enabled: true}]))});
-  const fields = {"controller.default_mod_pack_id": 1, "asset_library.service_url": http.url};
-  const shutdown = [];
-  const hook = listeners => ({attach: (_, fn) => listeners?.push(fn), detach() {}});
-  const controller = {
-    config: {get: key => fields[key]}, modPacks: new Map([[1, pack]]), instances: new Map(), handle() {},
-    modStore: {modsDirectory: dir, getMod: () => sample},
-    hooks: {modPacksUpdated: hook(), controllerConfigFieldChanged: hook(), shutdown: hook(shutdown)},
-  };
-  const provider = await setupController({controller, plugin: {name: "asset_library"}, logger: {warn: t.diagnostic.bind(t)}},
-    {token: "controller"});
-  t.after(() => Promise.all(shutdown.map(fn => fn())));
-  await t.waitFor(() => assert.ok(provider.catalog(1), JSON.stringify(provider.status(1))), {timeout: 5000});
-  return AssetLibrary.connect({controller, plugins: {checkEnabled: () => true, waitFor: async () => provider}});
-}
-
 test("Chat Relay accepts large artwork through the controller while direct clients keep full-size images", async t => {
   const f = await open(t, {large: true});
   const {categories, service} = f;
-  const controller = await openController(t, f);
-  const snapshot = await controller.principal().snapshot();
+  const {connection} = await openController(t, f);
+  const snapshot = await connection.principal().snapshot();
   const inventory = await snapshot.getInventory(Object.keys(categories));
   const sizes = {};
   for (const row of inventory) {
@@ -136,4 +90,71 @@ test("Chat Relay accepts large artwork through the controller while direct clien
   for (const kind of ["decodes", "resizes", "composites", "encodes", "visualDigests"]) {
     assert.equal(service.stats().processing[kind], processing[kind], kind);
   }
+});
+
+test("a read that is cut off by a new service address asks for a new snapshot", async t => {
+  const {connection, fields, rebuild} = await openController(t, await open(t));
+  const plate = {type: "item", name: "iron-plate"};
+  const snapshot = await connection.principal().snapshot(), image = await snapshot.getIcon(plate);
+  // Nothing answers from now on, so both reads are pending when the plugin closes its session.
+  let asked = 0;
+  t.mock.method(globalThis, "fetch", (url, {signal}) => new Promise((_, reject) => {
+    asked++;
+    signal.addEventListener("abort", () => reject(signal.reason));
+  }));
+  const pending = [snapshot.getIcon({type: "item", name: "shared"}), image.toPNG()]
+    .map(read => assert.rejects(read, {code: "STALE"}));
+  await t.waitFor(() => assert.equal(asked, 2));
+  fields["asset_library.service_url"] = "http://127.0.0.1:1";
+  void rebuild();
+  await Promise.all(pending);
+});
+
+test("a consumer learns why there is no artwork, and a listener hears of it with the new state", async t => {
+  const f = await open(t);
+  const {connection, fields, rebuild} = await openController(t, f);
+  const pack = connection.principal();
+  const seen = [];
+  pack.onChange(async () => { seen.push(await pack.status()); });
+  assert.deepEqual(await pack.status(), {packId: 1, state: "resolved", available: true, reason: undefined});
+  const other = await connection.forPack(2).status();
+  assert.equal(other.state, "unavailable");
+  assert.ok(other.reason);
+
+  const real = globalThis.fetch;
+  let answer;
+  t.mock.method(globalThis, "fetch", (...args) => answer ? answer() : real(...args));
+  const reach = state => t.waitFor(async () => {
+    const status = await pack.status();
+    assert.equal(status.state, state);
+    return status;
+  }, {timeout: 5000});
+  // Published artwork outlives an outage.
+  answer = async () => { throw new TypeError("fetch failed", {cause: Object.assign(Error("Synthetic"), {code: "ECONNREFUSED"})}); };
+  await rebuild();
+  assert.equal((await reach("waiting")).available, true);
+  assert.deepEqual(seen, []);
+  for (const [state, reply] of [
+    ["failed", async () => Response.json({error: "Synthetic refusal"}, {status: 403})],
+    ["incompatible", async () => Response.json({name: "clusterio.default", phase: "unselected"})],
+  ]) {
+    answer = reply;
+    await rebuild();
+    const {available, reason} = await reach(state);
+    assert.equal(available, false);
+    assert.ok(reason, state);
+    assert.deepEqual(await pack.getInventory(["item"]), []);
+    assert.equal(seen.at(-1).available, false);
+    assert.equal(seen.at(-1).state, state);
+    answer = undefined;
+    await rebuild();
+    assert.equal((await reach("resolved")).available, true);
+    await t.waitFor(() => assert.deepEqual([seen.at(-1).state, seen.at(-1).available], ["resolved", true]));
+  }
+  fields["asset_library.game_version"] = "2.1.24";
+  await rebuild();
+  const waiting = await reach("acquiring");
+  assert.equal(waiting.available, false);
+  assert.match(waiting.reason, /2\.1\.24/);
+  assert.equal(seen.at(-1).available, false);
 });

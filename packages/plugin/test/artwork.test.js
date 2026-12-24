@@ -88,7 +88,7 @@ test("one damaged file is logged once, however often the others work", async t =
   const {id} = await service.importMod({...mod, sha1: hash("sha1", bytes)}, [bytes]);
   const {files: [a, b]} = await read({action: "list", id, search: "", offset: 0, limit: 2});
   const {fetch} = globalThis;
-  const {mock} = t.mock.method(globalThis, "fetch", (url, options) =>
+  const {mock} = t.mock.method(globalThis, "fetch", async (url, options) =>
     url.includes(a.sha256) ? Response.json({error: "Synthetic"}, {status: 500}) : fetch(url, options));
   for (let i = 0; i < 3; i++) {
     assert.ok((await read({action: "open", id, file: a})).error);

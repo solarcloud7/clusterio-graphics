@@ -1,14 +1,25 @@
 import {beltRuleVersion} from "../belts/index.js";
 import {pipeRuleVersion} from "../pipes/index.js";
-import {isDeepStrictEqual} from "node:util";
+import {format, isDeepStrictEqual} from "node:util";
 import {profileGap} from "../rails/index.js";
-import {limits} from "../reader/internal.js";
-import {signalQuery} from "../reader/selection.js";
+import {digest, limits} from "../reader/internal.js";
+import {iconQuery, signalQuery} from "../reader/selection.js";
 import {uniqueIcons} from "../images/core.js";
+import {failure, invalid} from "../errors.js";
 import {segment, sha, transport} from "./transport.js";
 
 // The service contradicts the pinned selection or the request. This counts as the conflict it can report itself.
-const conflict = message => Object.assign(new Error(message), {status: 409});
+/** @type {(message: string, code?: import("../index.js").AssetErrorCode, details?: object) => Error} */
+const conflict = (message, code = "INVALID_RESPONSE", details) => failure(code, message, {status: 409, ...details});
+
+// Say why a selection has nothing to read yet.
+function unavailable({phase, missing, error}) {
+  const wanted = missing?.map(source => source.name ?? "Factorio " + source.game).join(", ");
+  const reason = phase === "failed" ? error ?? "The pack couldn't be prepared."
+    : phase === "unselected" ? "Nothing is selected under this name."
+      : wanted ? "Waiting for " + wanted + "." : "The pack is still being prepared.";
+  return conflict("Asset selection unavailable", "SELECTION_UNAVAILABLE", {phase, reason, missing});
+}
 
 function isAnswer(row, revision, {kind, type, name, path, state}) {
   if (row?.revision !== revision || row.kind !== kind || !Array.isArray(row.gaps)
@@ -23,23 +34,21 @@ function isAnswer(row, revision, {kind, type, name, path, state}) {
   return row.name === name && (type === undefined || row.type === type);
 }
 
-const incompatible = message => Object.assign(new Error(message), {code: "INCOMPATIBLE_SERVICE"});
-
+// An older service lacks what newer callers ask for. It would ignore a size limit and return the full image.
 function requireSupport(supported, feature) {
-  if (!supported) throw incompatible("Upgrade the Asset Library service. It does not support " + feature);
+  if (!supported) throw failure("INCOMPATIBLE_SERVICE", "Upgrade the Asset Library service. It does not support " + feature);
 }
 
-// An older service ignores a size limit and returns the full image.
 const requireIconLimits = supported => requireSupport(supported, "icon size limits");
 
-function pinned(io, info, current, onError, {capped} = {}) {
-  const {name, revision, generation, packId} = info;
-  if (!sha(revision)) throw conflict("Asset selection unavailable");
+function pinned(io, info, current, report, options) {
+  const {name, revision, generation, packId} = info, capped = options?.capped;
+  if (!sha(revision)) throw unavailable(info);
   if (capped) requireIconLimits(info.iconLimits === true);
   const base = "revisions/" + revision, selection = {revision, generation, opened: io.next()};
 
   async function batch(queries, categories = []) {
-    if (!Array.isArray(queries)) throw new TypeError("Expected an asset batch");
+    if (!Array.isArray(queries)) throw invalid("Expected an asset batch");
     const output = [];
     for (let i = 0; i < queries.length; i += 256) {
       const slice = queries.slice(i, i + 256);
@@ -80,7 +89,7 @@ function pinned(io, info, current, onError, {capped} = {}) {
       requireSupport(!(error.status === 404 && error.message === "Unknown service request"), kind);
       throw error;
     });
-    if (answer.ruleVersion !== ruleVersion) throw incompatible("The Asset Library service has other rules for " + kind
+    if (answer.ruleVersion !== ruleVersion) throw failure("INCOMPATIBLE_SERVICE", "The Asset Library service has other rules for " + kind
       + " than this package. Use the same version of both");
     if (answer.revision !== revision) throw conflict("Unexpected " + kind + " answer");
     // The library shares the download when several layers use one sheet.
@@ -93,8 +102,7 @@ function pinned(io, info, current, onError, {capped} = {}) {
     Object.entries(pipe.pictures).map(([name, layers]) => [name, withImages(layers)]))}));
 
   async function getIcon(query) {
-    if (query.source !== undefined && query.source !== "enhanced") throw new TypeError("Unknown icon source");
-    return (await batch([{...query, kind: "icon", capped}]))[0].image;
+    return (await batch([{...iconQuery(query), kind: "icon", capped}]))[0].image;
   }
 
   async function listIcons(category) {
@@ -105,27 +113,33 @@ function pinned(io, info, current, onError, {capped} = {}) {
   // Legacy inventory explicitly asks for visible digests. Ordinary discovery
   // uses listIcons and never triggers preparation of the whole category.
   async function getInventory(categories) {
-    const entries = [];
+    const entries = [], incomplete = [];
     for (const category of new Set(categories)) {
       for (const row of uniqueIcons(await listIcons(category))) {
-        if (!row.gaps.length) entries.push(row);
+        (row.gaps.length ? incomplete : entries).push(row);
       }
     }
     const results = await batch(entries.map(({type, name}) => ({kind: "icon", type, name, digest: true, capped})),
       entries.map(entry => entry.category));
-    const inventory = [], icons = [];
+    const inventory = [], unidentified = [];
     for (const [index, {digest, gaps}] of results.entries()) {
       const {type, name, category, source} = entries[index];
       if (sha(digest)) inventory.push({type, name, category, source, digest});
-      else icons.push({type, name, category, gaps});
+      else unidentified.push({type, name, category, gaps});
     }
-    // Without a digest nobody can approve the icon. Report it, so it does not look absent.
-    if (icons.length) {
-      const names = icons.slice(0, 5).map(icon => icon.type + "/" + icon.name).join(", ");
-      onError(Object.assign(new Error("Inventory omits " + icons.length +
-        (icons.length === 1 ? " icon" : " icons") + " without a visual digest: " + names), {icons}));
-    }
+    reportOmitted(incomplete, "with missing layers");
+    // Without a digest nobody can approve the icon.
+    reportOmitted(unidentified, "without a visual digest");
     return inventory;
+  }
+
+  // An omitted icon would otherwise look as if the mod pack had lost the item.
+  function reportOmitted(rows, problem) {
+    if (!rows.length) return;
+    const icons = rows.map(({type, name, category, gaps}) => ({type, name, category, gaps}));
+    const names = icons.slice(0, 5).map(icon => icon.type + "/" + icon.name).join(", ");
+    report(revision, failure("INCOMPLETE_INVENTORY", "Inventory omits " + icons.length +
+      (icons.length === 1 ? " icon " : " icons ") + problem + ": " + names, {icons}));
   }
 
   async function isCurrent() {
@@ -135,60 +149,127 @@ function pinned(io, info, current, onError, {capped} = {}) {
   return Object.freeze({
     name, revision, identity: generation, packId, definitionIdentity: info.definitionIdentity,
     batch: queries => batch(queries), railProfile, getBelts, getPipes, getIcon, listIcons, getInventory, isCurrent,
-    async assertCurrent() { if (!await isCurrent()) throw new Error("Stale asset snapshot"); },
-    getSignalIcon: signal => getIcon(signalQuery(signal)),
+    async assertCurrent() { if (!await isCurrent()) throw failure("STALE", "Stale asset snapshot"); },
+    async getSignalIcon(signal) { return getIcon(signalQuery(signal)); },
     async getLayers(query) { return (await batch([{...query, kind: "sprite"}]))[0]; },
     async getOriginal(path) { return (await batch([{kind: "original", path}]))[0].image; },
   });
 }
 
+// Call a function of the program. Whatever it throws must not end the process or stop the checks.
+async function attempt(call, failed) {
+  try { await call(); } catch (error) { failed(error); }
+}
+
 // An unchanged revision can lose or regain a required file. Share a coverage
 // check across the session's subscribers instead of polling just the pointer.
-function monitor(status, pollMs, onError) {
+function monitor(status, pollMs, health, report) {
   const listeners = new Set();
   let last, busy = false;
+  // A busy listener gets the latest state when it is done. It never delays the others or the next check.
+  async function deliver(item, value) {
+    item.next = value;
+    if (item.busy) return;
+    item.busy = true;
+    while (item.next && listeners.has(item)) {
+      const next = structuredClone(item.next);
+      item.next = undefined;
+      await attempt(() => item.listener(next), error => { if (listeners.has(item)) report(error); });
+    }
+    item.busy = false;
+  }
   async function poll() {
     if (busy || !listeners.size) return;
     busy = true;
     try {
       const value = await status();
-      const key = JSON.stringify([value.generation, value.revision, value.phase, value.requirementsKey,
-        value.missing, value.gaps, value.error]);
-      if (last !== undefined && last !== key) {
-        await Promise.all([...listeners].map(async item => {
-          try { if (listeners.has(item)) await item.listener(structuredClone(value)); }
-          catch (error) { if (listeners.has(item)) onError(error); }
-        }));
-      }
-      last = key;
+      if (listeners.size) announce(value);
     } catch (error) {
-      if (listeners.size) onError(error);
+      if (listeners.size) health.failed(error);
     } finally { busy = false; }
+  }
+  function announce(value) {
+    health.answered();
+    const key = JSON.stringify([value.generation, value.revision, value.phase, value.requirementsKey,
+      value.missing, value.gaps, value.error]);
+    const changed = last !== undefined && last !== key;
+    last = key;
+    if (changed) for (const item of [...listeners]) void deliver(item, value);
   }
   const timer = setInterval(poll, pollMs);
   timer.unref();
   return {listeners, poll, close() { clearInterval(timer); listeners.clear(); }};
 }
 
+/** @type {Set<import("../index.js").AssetErrorCode>} */
+const outage = new Set(["UNREACHABLE", "TIMEOUT", "SERVICE_UNAVAILABLE"]);
+
+// Every subscribed selection notices the same outage at each check. Announce it once, and once when all answer again.
+function failures(report, onRestored) {
+  // Nobody checks a selection after its last listener left. What it reported stays open until the next answer.
+  const failing = new Map(), left = new Set();
+  return name => ({
+    failed(error) {
+      const kind = outage.has(error.code) ? "outage" : error.code;
+      const known = left.delete(kind) || [...failing.values()].includes(kind);
+      failing.set(name, kind);
+      if (!known) report(error);
+    },
+    answered() {
+      const open = failing.delete(name) || left.size > 0;
+      left.clear();
+      if (open && !failing.size) onRestored();
+    },
+    forget() {
+      if (failing.has(name)) left.add(failing.get(name));
+      failing.delete(name);
+    },
+  });
+}
+
 // A direct service session has no controller dependencies. A pinned read
 // remains valid across selection changes. Freshness is an explicit round trip.
+/**
+ * @param {import("./remote.js").ServiceOptions} options
+ * @returns {import("./remote.js").AssetService}
+ */
 export function connectService(options) {
-  const {pollMs = 5000, onError = () => {}} = options;
-  if (!Number.isSafeInteger(pollMs) || pollMs <= 0) throw new Error("Invalid poll interval");
+  const {pollMs = 5000, onError = () => {}, onRestored = () => {}} = options;
+  if (!Number.isSafeInteger(pollMs) || pollMs <= 0) {
+    throw failure("INVALID_ARGUMENT", "Invalid poll interval. pollMs needs a whole number above 0.");
+  };
   const io = transport(options);
-  const subscriptions = new Map();
+  const report = error => void attempt(() => onError(error),
+    failure => process.emitWarning(format("Asset Library: onError failed. %s", failure)));
+  const subscriptions = new Map(), healthOf = failures(report, () => void attempt(onRestored, report));
   const selection = name => "selections/" + segment(name);
   const application = name => "applications/" + segment(name);
-  const pointer = name => io.request(selection(name));
+  const pointer = name => describe(selection(name));
+  const reported = new Set();
+
+  async function describe(path) {
+    const answer = await io.request(path);
+    if (!answer || typeof answer !== "object") throw conflict("Unexpected selection answer");
+    return answer;
+  }
+
+  // The same icons of a revision stay broken. Say it once, not at every refresh.
+  function reportOnce(revision, error) {
+    const key = digest(JSON.stringify([revision, error.message, error.icons]));
+    if (reported.has(key)) return;
+    reported.add(key);
+    report(error);
+  }
 
   function forPack(name) {
     io.check();
-    const status = () => io.request(selection(name) + "/status");
-    const snapshot = async options => pinned(io, await pointer(name), () => pointer(name), onError, options);
+    const status = () => describe(selection(name) + "/status");
+    const snapshot = async options => pinned(io, await pointer(name), () => pointer(name), reportOnce, options);
     const read = method => async query => (await snapshot())[method](query);
     function onChange(listener) {
       io.check();
-      if (!subscriptions.has(name)) subscriptions.set(name, monitor(status, pollMs, onError));
+      const health = healthOf(name);
+      if (!subscriptions.has(name)) subscriptions.set(name, monitor(status, pollMs, health, report));
       const group = subscriptions.get(name);
       const item = {listener};
       group.listeners.add(item);
@@ -197,6 +278,7 @@ export function connectService(options) {
         if (!group.listeners.delete(item) || group.listeners.size) return;
         group.close();
         subscriptions.delete(name);
+        health.forget();
       };
     }
     return Object.freeze({status, snapshot, onChange,
@@ -210,8 +292,9 @@ export function connectService(options) {
     // A revision never changes, so it stays readable after its selection moved on.
     // It has no selection, so there is nothing to compare for freshness or a rail profile.
     openRevision(revision, options) {
+      if (!sha(revision)) throw conflict("Asset selection unavailable", "INVALID_ARGUMENT");
       const {batch, getIcon, getSignalIcon, listIcons, getInventory, getLayers, getOriginal} =
-        pinned(io, {revision, generation: revision, iconLimits: true}, undefined, onError, options);
+        pinned(io, {revision, generation: revision, iconLimits: true}, undefined, reportOnce, options);
       return Object.freeze({revision, batch, getIcon, getSignalIcon, listIcons, getInventory, getLayers, getOriginal});
     },
     list: () => io.request("selections"),
@@ -222,11 +305,11 @@ export function connectService(options) {
       io.request("account", "POST", {version, edition, username, token}),
     listSources: () => io.request("sources"),
     async listArtwork(id, {search = "", offset = 0, limit = 100} = {}) {
-      if (!sha(id)) throw new Error("Invalid source identity");
-      const query = new URLSearchParams({search, offset, limit});
+      if (!sha(id)) throw failure("INVALID_ARGUMENT", "Invalid source identity");
+      const query = new URLSearchParams({search, offset: String(offset), limit: String(limit)});
       const page = await io.request("sources/" + id + "/artwork?" + query);
       if (page.id !== id || page.offset !== offset || !Array.isArray(page.files) || page.files.length > limit) {
-        throw new Error("Unexpected artwork page");
+        throw failure("INVALID_RESPONSE", "Unexpected artwork page");
       }
       return page;
     },
@@ -234,7 +317,8 @@ export function connectService(options) {
     declare: (name, value) => value === null ? io.request(application(name), "DELETE") :
       io.request(application(name), "PUT", value),
     inspect: spec => io.request("inspect", "POST", spec),
-    select: (name, spec, {packId, expected} = {}) => io.request(selection(name), "POST", {spec, packId, expected}),
+    select: (name, spec, options) =>
+      io.request(selection(name), "POST", {spec, packId: options?.packId, expected: options?.expected}),
     retry: (name, generation) => io.request(selection(name) + "/retry", "POST", {generation}),
     remove: (name, expected) => io.request(selection(name) +
       (expected === undefined ? "" : "?" + new URLSearchParams({expected})), "DELETE"),

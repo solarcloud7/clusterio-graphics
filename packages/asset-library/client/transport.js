@@ -1,20 +1,46 @@
+import {Readable} from "node:stream";
 import {digest} from "../reader/internal.js";
+import {coded, failure, hasCode, invalid, networkCode, statusCode} from "../errors.js";
 import {fromPNG} from "../images/image.js";
 
 export const sha = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 
 export function segment(value) {
-  if (typeof value !== "string" || !value || value === "." || value === "..") throw new Error("Invalid asset identifier");
+  if (typeof value !== "string" || !value || value === "." || value === "..") {
+    throw failure("INVALID_ARGUMENT", "Invalid asset identifier");
+  }
   return encodeURIComponent(value);
 }
 
-export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 1024 ** 2}) {
-  const endpoint = new URL(url);
-  if (!["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password
-    || endpoint.search || endpoint.hash || typeof token !== "string" || !/^[!-~]{1,1024}$/.test(token)
-    || !Number.isSafeInteger(cacheBytes) || cacheBytes < 0 || !Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) {
-    throw new Error("Invalid Asset Library connection");
+// Name the wrong option, but never repeat it. An address can contain a password too.
+function validateOptions({url, token, timeoutMs, cacheBytes}) {
+  const wrong = problem => failure("INVALID_ARGUMENT", "Invalid Asset Library connection. " + problem);
+  const endpoint = URL.parse(url);
+  if (!endpoint) throw wrong("Invalid URL. url needs a complete http or https address.");
+  const {protocol, username, password, search, hash} = endpoint;
+  if (!["http:", "https:"].includes(protocol)) throw wrong("url needs an http or https address.");
+  if (username || password || search || hash) throw wrong("url can't have a user name, password, query or fragment.");
+  if (typeof token !== "string" || !/^[!-~]{1,1024}$/.test(token)) {
+    throw wrong("token needs 1 to 1024 visible ASCII characters without spaces.");
   }
+  if (!Number.isSafeInteger(cacheBytes) || cacheBytes < 0) throw wrong("cacheBytes needs a whole number of 0 or more.");
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) throw wrong("timeoutMs needs a whole number above 0.");
+  return endpoint;
+}
+
+// Our own errors have a code already. The rest come from the network or from an answer that is not JSON.
+function explain(error, closed) {
+  if (hasCode(error)) return error;
+  if (closed) return coded("CLOSED", error);
+  return coded(error instanceof SyntaxError ? "INVALID_RESPONSE" : networkCode(error) ?? "UNREACHABLE", error);
+}
+
+function encoded(value) {
+  try { return JSON.stringify(value); } catch (error) { throw coded("INVALID_ARGUMENT", error); }
+}
+
+export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 1024 ** 2}) {
+  const endpoint = validateOptions({url, token, timeoutMs, cacheBytes});
   const base = endpoint.href.replace(/\/$/, "") + "/v1/";
   const shutdown = new AbortController();
   const cache = new Map(), pending = new Map();
@@ -24,31 +50,44 @@ export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 10
   const next = () => ++turn;
 
   function check() {
-    if (shutdown.signal.aborted) throw new Error("Asset Library connection closed");
+    if (shutdown.signal.aborted) throw failure("CLOSED", "Asset Library connection closed");
   }
 
-  async function request(path, method = "GET", value, binary = false, metadata) {
+  async function request(...args) {
     check();
+    try { return await exchange(...args); } catch (error) { throw explain(error, shutdown.signal.aborted); }
+  }
+
+  async function exchange(path, method = "GET", value, binary = false, metadata) {
     const headers = {authorization: "Bearer " + token};
+    /** @type {RequestInit} */
     const options = {method, headers, redirect: "error", signal: AbortSignal.any([
       shutdown.signal, AbortSignal.timeout(timeoutMs)])};
+    if (binary && method !== "GET" && value == null) throw invalid("There is no file to send");
     if (value !== undefined) {
       headers["content-type"] = binary ? "application/zip" : "application/json";
-      options.body = binary ? value : JSON.stringify(value);
+      if (binary && Readable.isDisturbed(value)) throw invalid("The stream was already read or closed");
+      options.body = binary ? value : encoded(value);
       if (binary) options.duplex = "half";
+      // The upload reports an unreadable file. Without a listener it would also end the process.
+      if (binary) value.on?.("error", () => {});
     }
     stats.requests++;
-    const response = await fetch(base + path, options);
+    const response = await fetch(base + path, options).catch(error => {
+      // An unreadable file also makes `fetch` fail, but it says nothing about the service.
+      throw value?.errored && error.cause === value.errored ? coded("INVALID_ARGUMENT", error) : error;
+    });
     if (!response.ok) {
+      /** @type {any} */
       const reason = await response.json().catch(() => undefined);
       const message = typeof reason?.error === "string" && reason.error;
-      throw Object.assign(new Error(message || "Asset service request failed"), {status: response.status});
+      throw failure(statusCode(response.status), message || "Asset service request failed", {status: response.status});
     }
     const isImage = binary && method === "GET";
     const type = isImage ? "image/png" : "application/json";
     if (response.headers.get("content-type")?.split(";")[0] !== type) {
       await response.body?.cancel();
-      throw new Error("Unexpected asset response");
+      throw failure("INVALID_RESPONSE", "Unexpected asset response");
     }
     if (metadata) {
       const raw = response.headers.get("x-asset-work");
@@ -60,28 +99,34 @@ export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 10
     }
     const chunks = [];
     let size = 0;
-    for await (const chunk of response.body) {
+    for await (const chunk of response.body ?? []) {
       size += chunk.length;
-      if (size > 64 * 1024 ** 2) throw new Error("Asset response too large");
+      if (size > 64 * 1024 ** 2) throw failure("INVALID_RESPONSE", "Asset response too large");
       chunks.push(chunk);
     }
     const bytes = Buffer.concat(chunks);
-    return isImage ? bytes : JSON.parse(bytes);
+    return isImage ? bytes : JSON.parse(bytes.toString());
   }
 
-  function validate({sha256, width, height, size}) {
+  /** @param {any} descriptor @param {import("../index.js").AssetErrorCode} [code] */
+  function validate({sha256, width, height, size}, code = "INVALID_RESPONSE") {
     if (!sha(sha256) || ![width, height, size].every(n => Number.isSafeInteger(n) && n > 0)
-      || width * height > 8192 ** 2 || size > 64 * 1024 ** 2) throw new Error("Invalid image descriptor");
+      || width * height > 8192 ** 2 || size > 64 * 1024 ** 2) throw failure(code, "Invalid image descriptor");
+  }
+
+  // The bytes have the promised digest, but they can still be no usable PNG.
+  async function decoded(read) {
+    try { return await read(); } catch (error) { throw coded("INVALID_RESPONSE", error); }
   }
 
   async function verified(path, descriptor, metadata) {
     const bytes = await request(path, "GET", undefined, true, metadata);
     if (digest(bytes) !== descriptor.sha256 || descriptor.size !== bytes.length) {
-      throw new Error("Asset image identity mismatch");
+      throw failure("INVALID_RESPONSE", "Asset image identity mismatch");
     }
-    const result = fromPNG(bytes);
+    const result = await decoded(() => fromPNG(bytes));
     if (result.width !== descriptor.width || result.height !== descriptor.height) {
-      throw new Error("Asset image dimensions mismatch");
+      throw failure("INVALID_RESPONSE", "Asset image dimensions mismatch");
     }
     stats.downloads++;
     stats.imageBytes += bytes.length;
@@ -90,8 +135,8 @@ export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 10
 
   // Recheck retention and the exact manifest association on every diagnostic read.
   async function getSourceOriginal(id, entry) {
-    if (!sha(id) || !entry?.path) throw new Error("Invalid original identifier");
-    validate(entry);
+    if (!sha(id) || !entry?.path) throw failure("INVALID_ARGUMENT", "Invalid original identifier");
+    validate(entry, "INVALID_ARGUMENT");
     const path = "sources/" + id + "/originals/" + entry.sha256 + "?" +
       new URLSearchParams({path: entry.path, size: entry.size});
     const metadata = {};
@@ -146,12 +191,15 @@ export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 10
         if (other && !find()) result = await other.task.catch(() => undefined);
         result ??= await (find() ?? start()).task;
       }
-      if (result.width !== width || result.height !== height) throw new Error("Asset image dimensions mismatch");
+      if (result.width !== width || result.height !== height) throw failure("INVALID_RESPONSE", "Asset image dimensions mismatch");
       return result;
     }
     return Object.freeze({sha256, width, height, source,
       async toPNG() { return (await load()).toPNG(); },
-      async toRGBA() { return (await load()).toRGBA(); }});
+      async toRGBA() {
+        const result = await load();
+        return decoded(result.toRGBA);
+      }});
   }
 
   function close() {

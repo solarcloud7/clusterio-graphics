@@ -36,7 +36,7 @@ async function boundedRead(path, limit) {
 
 async function verifiedPng(path, sha256, size) {
   const png = await boundedRead(path, 128 * 1024);
-  if (validSheetHeader(png) && png.readUInt32BE(16) === size && png.readUInt32BE(20) === size
+  if (png && validSheetHeader(png) && png.readUInt32BE(16) === size && png.readUInt32BE(20) === size
     && digest(png) === sha256) return png;
 }
 

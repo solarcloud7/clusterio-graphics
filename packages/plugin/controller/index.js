@@ -396,5 +396,7 @@ export default async function setupController({controller, plugin, logger: outpu
     },
     // The caller learns from its own error first. The other listeners hear about the withdrawal afterwards.
     openSnapshot: value => openSnapshot(value, error => setImmediate(announce, reject(error))),
+    // Other plugins find the library by this property, whatever this plugin is called.
+    get assetLibraryProvider() { return this; },
   };
 }

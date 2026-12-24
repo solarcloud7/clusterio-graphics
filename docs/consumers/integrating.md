@@ -49,10 +49,91 @@ export async function watchCluster(context, refresh) {
 
 Create a connection once at plugin startup and share it across requests. Use IDs from the controller’s authorized packs and instances. The connection retains a small record for each ID it reads until shutdown so it can distinguish removal from restoration. Use `principal()` for cluster-wide access. A scoped `forInstance(id)` resolves the configured assignment and inherits the default when unset. A running game may still require a restart. Both `forInstance(id)` and `forPack(id)` return no icons for an explicit non-default selection. Check `snapshot.definitionIdentity` for the resolved game, enabled mod versions and input checksums.
 
-- The library discovers the optional `asset_library` provider through the plugin registry. Without a provider or publication, icon lookups return `undefined` and inventories are empty.
+- The library [finds the plugin by what it offers](#how-the-library-finds-the-plugin). It stays optional. Without a provider or publication, icon lookups return `undefined` and inventories are empty. `await pack.status()` [says why](#say-why-there-is-no-artwork).
 - `onChange` signals a refresh when the effective selection changes, including loss and restoration. Unsubscribe when a view closes. Connection shutdown detaches hooks.
 - `snapshot.identity` identifies the current selection. Treat it as opaque and scoped to the open pack. A stale read or `assertCurrent()` throws. Discard late work and start again with a new snapshot. An image already selected keeps its own pixels.
 - Missing artwork returns `undefined`. Corrupt files or a failed integrity check can reject the operation. Keep an ordinary label available while waiting for valid art.
+
+## Say why there is no artwork
+
+An empty inventory looks the same whether nothing was published, the service is loading or something failed. Ask the pack for its state.
+
+```js
+export async function explainArtwork(pack) {
+  // Test doubles and plugins from before this method have no status.
+  const status = await pack.status?.();
+  if (!status || status.available) return;
+  return status.reason ?? status.state;
+}
+```
+
+| State | Meaning |
+| --- | --- |
+| `unavailable` | No plugin or service is set up, or this pack is not the controller's default |
+| `checking`, `resolving` | The plugins are still loading, or the first check or the preparation has not finished |
+| `acquiring` | The service waits for a Factorio client or for mods. `reason` names them |
+| `waiting` | The service can't be reached or a file is missing. The plugin tries again by itself |
+| `resolved`, `ready`, `incomplete` | Icons can be read. `resolved` means that no application declared what it needs, and `incomplete` that some of it is missing |
+| `failed` | `reason` says what to repair |
+| `incompatible` | Upgrade the service |
+| `unknown` | The plugin is too old to say, or its state is newer than your copy of this library. `reason` can still help |
+
+`available` tells whether icons can be read now. Artwork that was already published stays available during an outage, so `waiting` and `available` can be true together. `packStates` lists all states, and TypeScript users can import `PackState`.
+
+When artwork changes or goes away, `snapshot.assertCurrent()` throws from then on and `onChange` calls your listener. In a listener, `available` is always current. `state` and `reason` describe the last check, so they can still be the earlier ones while a new version or mod pack is being checked. The call that found the failure rejects with its own error, or with `STALE` if the artwork was replaced meanwhile.
+
+One damaged icon does not withdraw a pack. It is missing from `getInventory`, and the connection that reads the service reports it once with the code `INCOMPLETE_INVENTORY`, so it does not look as if a mod removed the item. A direct connection passes that error to `onError`. In a controller plugin it appears in the log of the Asset Library plugin.
+
+## Tell errors apart
+
+Each error of a service or controller connection has a `code`. Compare the code, not the message, because the wording can change.
+
+```js
+import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+
+export async function readIcon(options, query) {
+  const client = AssetLibrary.connectService(options);
+  try {
+    const image = await client.forPack("clusterio.default").getIcon(query);
+    return image && await image.toPNG();
+  } catch (error) {
+    if (error.code === "SELECTION_UNAVAILABLE") return {phase: error.phase, reason: error.reason};
+    if (["UNREACHABLE", "TIMEOUT", "SERVICE_UNAVAILABLE"].includes(error.code)) return {retry: true};
+    throw error;
+  } finally {
+    await client.close();
+  }
+}
+```
+
+| Code | Meaning |
+| --- | --- |
+| `INVALID_ARGUMENT` | An option, name, query or file of this call is wrong. The message says what, but never repeats a token |
+| `SELECTION_UNAVAILABLE` | The selection has no artwork yet. `phase` is `unselected`, `acquiring`, `resolving` or `failed`. `reason` explains it, and `missing` lists files it waits for |
+| `STALE` | Newer artwork replaced this snapshot, or its artwork was withdrawn. Take a new snapshot |
+| `CONFLICT` | The selection changed in the meantime |
+| `UNREACHABLE`, `TIMEOUT` | The request did not get through, or took longer than `timeoutMs`. `cause` has the network error |
+| `SERVICE_UNAVAILABLE` | The service can't answer right now, or the Asset Library plugin is connecting to it again. Try again later |
+| `SERVICE_FAILED` | The service failed. Its log says why |
+| `UNAUTHORIZED`, `FORBIDDEN` | The token is unknown, or does not allow this |
+| `NOT_FOUND`, `REQUEST_REFUSED` | The service does not know this, or refused it. The message says why |
+| `INCOMPATIBLE_SERVICE` | The service is too old for this request |
+| `INVALID_RESPONSE` | An answer or image is damaged, or does not belong to the request |
+| `CLOSED` | The connection was closed |
+| `INCOMPLETE_INVENTORY` | Only for `onError`. `icons` lists what `getInventory` left out |
+
+A refused request also has the HTTP `status`. Some other errors have an invented `status` of 409 for older programs, so new code should compare `code` only. File readers and offline builds throw ordinary errors without these codes. TypeScript users can import `AssetError` and `AssetErrorCode`.
+
+## How the library finds the plugin
+
+The Asset Library plugin offers its interface as the property `assetLibraryProvider` of the object that it returns to Clusterio. `AssetLibrary.connect(context)` accepts that offer from a plugin with any name, so a new name can't break your program. Pass the `controller`, `plugins` and `logger` that Clusterio gave you. If you also pass `plugin`, your own plugin is never asked.
+
+1. The enabled plugin with the name `asset_library`, or otherwise the one with its earlier name `graphics`, is asked first. `connect` waits until it has loaded, so its artwork is there at once. These two also work without the property. If loading takes longer than 30 seconds, `connect` returns, and `onChange` calls your listener when the artwork is there.
+2. If it can't be used, `connect` returns and the library asks every other enabled controller plugin in the background. When one offers the library, `onChange` calls your listener. `connect` can't wait for that during startup, because plugins that wait for each other hold up the controller. After startup it does wait, and the artwork is there at once.
+
+The search ends 10 minutes after `connect`. A library that takes even longer to load is found after the next restart of the controller. Until the search ends, the state is `checking`.
+
+If a plugin was found but can't be used, the log names it and says what is wrong, such as `Asset Library: Catalog provider unavailable. The plugin graphics lacks openSnapshot.` The [status](#say-why-there-is-no-artwork) of each pack gives the same reason. If two plugins offer the library, the first one that has loaded is used and the log names both. Without any such plugin nothing is logged, because the library is optional.
 
 ## Select an image
 
@@ -78,6 +159,49 @@ These [four test cases](../../test/selection.test.js) use `await pack.getIcon({c
 | `image.source` | `enhanced` for icons or `original` for textures |
 | `await image.toPNG()` | Fresh PNG Buffer. Its `length` is the encoded byte count. Original textures retain the exact file bytes. |
 | `await image.toRGBA()` | Fresh row-major, straight-alpha RGBA Buffer of `width × height × 4` bytes |
+
+## Test your program
+
+Use the test kit instead of a library that you write yourself. It runs the code of this package with generated pictures, so your tests notice when something you use changes. Its answers and errors are [compared with the real plugin and service](../../test/contracts/kit.test.js). It needs no Clusterio, service or Factorio. This test covers the [controller example above](#read-from-a-controller-plugin):
+
+```js
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {createTestLibrary} from "@solarcloud7/clusterio-asset-library/testing";
+import {watchCluster} from "./watch-cluster.js";
+
+test("the preview follows the artwork", async () => {
+  const library = createTestLibrary({icons: [{type: "planet", name: "nauvis"}]});
+  let changes = 0;
+  const cluster = await watchCluster(library.context, () => { changes++; });
+  assert.equal((await cluster.preview("nauvis")).width, 128);
+
+  library.publish([{type: "planet", name: "nauvis", color: [200, 60, 20, 255]}]);
+  assert.equal(changes, 1);
+
+  library.interrupt();
+  await assert.rejects(cluster.preview("nauvis"), {code: "UNREACHABLE"});
+  library.restore();
+
+  library.withdraw({reason: "The service refused the token."});
+  assert.equal(await cluster.preview("nauvis"), undefined);
+  assert.equal(changes, 2);
+  await cluster.close();
+});
+```
+
+| `createTestLibrary({icons, packId})` returns | |
+| --- | --- |
+| `context` | What Clusterio passes to a controller plugin. Give it to `AssetLibrary.connect`, or add what your own plugin needs |
+| `plugin` | What the Asset Library plugin returns, for tests that have their own list of plugins |
+| `publish(icons)` | Replaces all icons, as after a change of the default mod pack |
+| `withdraw({state, reason})` | Takes all icons away. `pack.status()` then gives this state and reason |
+| `interrupt(error)` | Lets every read fail, by default as during an outage. The icons stay published, and pixels that were downloaded before stay readable. An error with the `status` 403 is a refusal of the service, so the next read takes all icons away |
+| `restore()` | Ends that. Icons that a refusal took away are published again |
+| `warnings` | What reached the log |
+| `stop()` | Stops the controller, which closes your connection |
+
+An icon needs a `type` and a `name`. Set `category` for a type such as `tool`, which belongs to `item`. `size` and `color` are optional, and without them the picture follows from the name. For a program with its own connection to the service, test against a [local service](../service.md).
 
 ## Try a lookup without Factorio
 

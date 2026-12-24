@@ -23,6 +23,7 @@
     "client/remote.d.ts",
     "client/remote.js",
     "client/transport.js",
+    "errors.js",
     "images/core.js",
     "images/image.js",
     "images/layers.js",
@@ -31,12 +32,14 @@
     "offline/cache.js",
     "offline/definitions.js",
     "offline/exporter.js",
+    "offline/index.d.ts",
     "offline/index.js",
     "offline/render.js",
     "offline/sources.js",
     "offline/textures.js",
     "pipes/index.d.ts",
     "pipes/index.js",
+    "provider.d.ts",
     "provider.js",
     "rails/elevated.d.ts",
     "rails/elevated.js",
@@ -46,7 +49,9 @@
     "rails/signals.js",
     "reader/catalog.js",
     "reader/internal.js",
-    "reader/selection.js"
+    "reader/selection.js",
+    "testing.d.ts",
+    "testing.js"
   ],
   "exports": {
     ".": "./index.js",
@@ -54,6 +59,7 @@
     "./offline": "./offline/index.js",
     "./belts": "./belts/index.js",
     "./pipes": "./pipes/index.js",
+    "./testing": "./testing.js",
     "./rails": "./rails/index.js",
     "./rails/elevated": "./rails/elevated.js",
     "./rails/signals": "./rails/signals.js"
