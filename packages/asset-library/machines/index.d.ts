@@ -42,9 +42,9 @@ export interface MapPart {
   readonly y: number;
 }
 /**
- * Sorts the parts of a map from back to front: `parts.sort(drawingOrder)`. It compares the render layer, then the
- * position with the south and then the east in front, and then the secondary order. Equal parts keep their order.
- * It is for ordinary artwork. Where the game draws shadows and lights isn't documented.
+ * Sorts the parts of a map from back to front: `parts.sort(drawingOrder)`. It compares the render layer, the y of the
+ * entity plus `depth`, its x, and the secondary order. Equal parts keep their order. It is for ordinary artwork.
+ * The README says which of these steps are certain.
  */
 export function drawingOrder(a: MapPart, b: MapPart): number;
 
@@ -124,8 +124,8 @@ export interface MachineLayer extends LayerStyle {
   renderLayer: RenderLayer;
   secondaryDrawOrder: number;
   /**
-   * Only with the option `connections`. How far south of the entity's centre the game sorts this layer, in tiles.
-   * A pipe cover stands on the next tile. Everything else has 0. `drawingOrder` uses it.
+   * Only with the option `connections`. What `drawingOrder` adds to the y of the entity, in tiles. A pipe cover
+   * has the y of its own tile, and everything else has 0. The x is always that of the entity.
    */
   depth?: number;
   /** The `path` of the connection that this pipe end or cover belongs to. */
@@ -155,4 +155,6 @@ export interface MachinePicture {
   connections?: MachineConnection[];
 }
 
+/** The space that these layers take. Use it after leaving out some of them. */
+export declare function pictureBounds(layers: readonly Pick<MachineLayer, "x" | "y" | "width" | "height">[]): MachinePicture["bounds"];
 export declare function machinePicture(prototype: Record<string, unknown>, options?: MachineOptions): MachinePicture;

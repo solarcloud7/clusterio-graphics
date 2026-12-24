@@ -76,7 +76,7 @@ test("a mirrored machine swaps left and right as seen in the direction it faces"
   }
   assert.ok(files(draw(machine({pipe_picture: each("pipe")}), "connected", {flipped: true})).includes("pipe-north"), "The ordinary picture is used when there is no other");
   // Left and right change places, also as the side that a connection leads to.
-  const beside = {fluid_box: {pipe_connections: [{direction: 4, position: [1, 0]}]}};
+  const beside = {type: "storage-tank", fluid_box: {pipe_connections: [{direction: 4, position: [1, 0]}]}};
   assert.deepEqual([0, 4, 8, 12].map(direction => {
     const [{side, target}] = machinePicture(beside, {direction, flipped: true, connections: {}}).connections;
     return [side, target];
@@ -85,10 +85,15 @@ test("a mirrored machine swaps left and right as seen in the direction it faces"
   assert.ok(files(draw(own, "connected", {flipped: true})).includes("own"));
 });
 
+test("a single position wins over a list of positions, and turns with the entity", () => {
+  const valve = {type: "valve", fluid_box: {pipe_connections: [{direction: 0, position: [1, 0], positions: [[5, 5], [6, 6], [7, 7], [8, 8]]}]}};
+  assert.deepEqual([0, 4, 8, 12].map(direction => machinePicture(valve, {direction, connections: {}}).connections[0].position), [[1, 0], [0, 1], [-1, 0], [0, -1]]);
+});
+
 test("a connection with a position for each direction uses the one it lists, also when it is mirrored", () => {
   // These four aren't turns of each other.
   const box = {pipe_covers: covers, pipe_connections: [{direction: 0, positions: [[-1, -1], [1, 0], {x: 0, y: 1}, [-1, 1]]}]};
-  const place = options => machinePicture({fluid_box: box}, {...options, connections: {}}).connections.map(({side, position}) => [side, position])[0];
+  const place = options => machinePicture({type: "valve", fluid_box: box}, {...options, connections: {}}).connections.map(({side, position}) => [side, position])[0];
   assert.deepEqual(sides.map((_, i) => place({direction: i * 4})), [["north", [-1, -1]], ["east", [1, 0]], ["south", [0, 1]], ["west", [-1, 1]]]);
   assert.deepEqual(sides.map((_, i) => place({direction: i * 4, flipped: true})), [["north", [1, -1]], ["east", [1, 0]], ["south", [0, 1]], ["west", [-1, -1]]]);
 });
@@ -185,6 +190,29 @@ test("a connected plasma inlet adds its part, and an open one doesn't", () => {
   assert.deepEqual(machinePicture(generator).excluded, [{path: "graphics_set.north_graphics_set.fluid_input_graphics", reason: "connections"}]);
   const reactor = {type: "fusion-reactor", graphics_set: {structure: art("body"), connections_graphics: [{pictures: art("joint")}]}};
   assert.deepEqual(machinePicture(reactor, {connections: {}}).gaps, [{path: "graphics_set.connections_graphics", reason: "unsupported-connection"}]);
+});
+
+test("fluid boxes that Factorio doesn't read for a type are excluded, and get no covers", () => {
+  const box = tank.fluid_box, left = {type: "assembling-machine", graphics_set: {animation: art("body")}, input_fluid_box: box, energy_source: {type: "electric", fluid_box: box}};
+  const {layers, gaps, excluded, connections} = machinePicture(left, {connections: {}});
+  assert.deepEqual([files({layers}), gaps, connections], [["body"], [], []]);
+  assert.deepEqual(excluded, ["input_fluid_box", "energy_source.fluid_box"].map(path => ({path, reason: "ignored"})));
+  assert.deepEqual(machinePicture(left, {connections: {[at(0, "input_fluid_box")]: "open"}}).gaps, [{path: at(0, "input_fluid_box"), reason: "missing-connection"}]);
+  const place = prototype => machinePicture(prototype, {connections: {}}).connections.map(({path}) => path);
+  assert.deepEqual(place({...left, energy_source: {type: "fluid", fluid_box: box}}), [0, 1].map(i => at(i, "energy_source.fluid_box")));
+  assert.deepEqual(place({...left, type: "storage-tank", energy_source: {type: "fluid", fluid_box: box}}), [], "A tank has no energy source");
+  assert.equal(place({...left, type: "mining-drill"}).length, 2);
+  // Only an assembling machine has this flag.
+  const always = {...machine({always_draw_covers: true}, {fluid_boxes_off_when_no_fluid_recipe: true}), type: "furnace"};
+  assert.deepEqual(files(draw(always, "unused")), ["cover-north", "body", "cover-south"]);
+});
+
+test("the names in a request cost time by their length and number, and nothing more", () => {
+  // Searching the names again for each other one takes far longer than this limit, for either of the two.
+  const states = {...Object.fromEntries(Array.from({length: 200000}, (_, i) => ["a" + i, "open"])), [".".repeat(2000000)]: "open"};
+  const start = performance.now(), {gaps} = machinePicture(tank, {connections: states});
+  assert.ok(performance.now() - start < 10000);
+  assert.equal(gaps.filter(({reason}) => reason === "missing-connection").length, 200001);
 });
 
 test("a pipe keeps its own open ends and gets no covers", () => {

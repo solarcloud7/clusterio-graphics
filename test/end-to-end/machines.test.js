@@ -3,7 +3,7 @@ import {writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import test from "node:test";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
-import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
+import {machinePicture, pictureBounds} from "@solarcloud7/clusterio-asset-library/machines";
 import {listen, openService} from "../../packages/service/src/index.js";
 import {emitDump, image} from "../fixtures/installation.mjs";
 import {prototypes, scenario} from "../fixtures/lifecycle.mjs";
@@ -58,6 +58,9 @@ test("a missing file or frame and an unknown machine are gaps beside what works"
   for (const [picture, reason] of [[lost, "missing-file"], [beyond, "invalid-geometry"]]) {
     assert.deepEqual(picture.gaps, [{path: "fluid_box.pipe_covers.north", reason}]);
     assert.deepEqual(await Promise.all(picture.layers.map(({image, region}) => redAt(image, region))), [1, 20]);
+    // The space of the cover that is left out isn't counted.
+    assert.deepEqual(picture.bounds, pictureBounds(picture.layers));
+    assert.notDeepEqual(picture.bounds, machinePicture(tanks[picture.name], {connections}).bounds);
   }
   assert.deepEqual([none.layers, none.bounds, none.gaps], [[], null, [{path: "storage-tank.none", reason: "missing-prototype"}]]);
   assert.equal(type.gaps[0].reason, "missing-prototype");
@@ -70,6 +73,19 @@ test("any number of machines is asked for in groups, and keeps its order", async
   assert.deepEqual(answers.map(({name, connections: [{side}]}) => [name, side]), queries.map(({name}, i) => [name, ["north", "east", "south", "west"][i % 4]]));
   assert.deepEqual(await snapshot.getMachines([]), []);
   await assert.rejects(snapshot.getMachines({}), {code: "INVALID_ARGUMENT"});
+});
+
+test("one request takes 1 to 256 machines, and lets others have their turn", async t => {
+  const {service, snapshot: {revision}} = await setup(t), many = count => Array.from({length: count}, () => query("tank"));
+  for (const queries of [[], many(257), {}, null]) await assert.rejects(service.machines(revision, queries), {status: 400, message: "Invalid batch size"});
+  for (const wrong of [{type: "storage-tank"}, {...query("tank"), name: "n".repeat(513)}, query("tank", [])]) {
+    await assert.rejects(service.machines(revision, [wrong]), {status: 400});
+  }
+  let turns = 0, done = false;
+  (function other() { turns++; if (!done) setImmediate(other); })();
+  assert.equal((await service.machines(revision, many(256))).rows.length, 256);
+  done = true;
+  assert.ok(turns >= 256);
 });
 
 test("an older service and an answer to another question are told apart", async t => {

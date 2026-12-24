@@ -1,9 +1,8 @@
-import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
+import {setImmediate as pause} from "node:timers/promises";
+import {machinePicture, pictureBounds} from "@solarcloud7/clusterio-asset-library/machines";
 import {accept} from "../refusal.js";
-import {checkRegion, sourceFile} from "./selection.js";
+import {checkRegion, sourceFile, validateBatch, validName} from "./selection.js";
 import {own} from "./sprites.js";
-
-const name = value => typeof value === "string" && value.length >= 1 && value.length <= 512;
 
 // The file and region of a layer, or why the pack doesn't have it.
 function sheet(pack, {filename, region}) {
@@ -22,16 +21,22 @@ function machine(pack, {type, name, options}) {
     if (typeof source === "string") gaps.push({path: layer.path, reason: source});
     else layers.push({...layer, source});
   }
-  return {type, name, ...picture, layers, gaps};
+  return {type, name, ...picture, layers, bounds: pictureBounds(layers), gaps};
 }
 
 // The answers of `machinePicture`, each layer with its original sheet. Nothing is decoded or cut.
-export function machinePictures(pack, queries) {
-  accept(Array.isArray(queries) && queries.length >= 1 && queries.length <= 256, "Invalid batch size");
+export async function machinePictures(pack, queries) {
+  validateBatch(queries);
   for (const query of queries) {
-    accept(name(query?.type) && name(query.name), "Expected a type and a name");
+    accept(validName(query?.type) && validName(query.name), "Expected a type and a name");
     accept(query.options === undefined || query.options && typeof query.options === "object" && !Array.isArray(query.options),
       "Invalid machine options");
   }
-  return {revision: pack.revision, rows: queries.map(query => machine(pack, query))};
+  const rows = [];
+  for (const query of queries) {
+    rows.push(machine(pack, query));
+    // Other requests get their turn between two machines.
+    await pause();
+  }
+  return {revision: pack.revision, rows};
 }

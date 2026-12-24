@@ -1,4 +1,6 @@
 // The picture of a pipe for each combination of connected sides. The names are Factorio's own.
+export const pipeTypes = Object.freeze(["pipe", "infinity-pipe"]);
+
 export const pipeRuleVersion = 1;
 
 // What a layer is. A body is ordinary artwork. So is a glow, which the game then draws once more as a light.

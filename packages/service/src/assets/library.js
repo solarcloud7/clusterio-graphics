@@ -4,7 +4,7 @@ import {identity} from "../storage/store.js";
 import {forEachLimit, limitConcurrency} from "../concurrency.js";
 import {original} from "../processing/images.js";
 import {railway} from "./sprites.js";
-import {expand, members, planAsset, sourceFile, validateQuery} from "./selection.js";
+import {expand, members, planAsset, sourceFile, validateBatch, validateQuery} from "./selection.js";
 
 function publicLayer({entry, path, ...properties}, image) {
   return {...properties, source: {path, sha256: entry.sha256, ...entry.png}, image};
@@ -87,7 +87,7 @@ export function assets(store, engine) {
   }
 
   async function batch(pack, queries) {
-    accept(Array.isArray(queries) && queries.length >= 1 && queries.length <= 256, "Invalid batch size");
+    validateBatch(queries);
     const checked = new Map(), jobs = new Map();
     const ordered = queries.map(query => {
       validateQuery(query);

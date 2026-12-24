@@ -8,6 +8,9 @@ import {uniqueIcons} from "../images/core.js";
 import {failure, invalid} from "../errors.js";
 import {segment, sha, transport} from "./transport.js";
 
+// The most that the service answers in one request.
+const batchSize = 256;
+
 // The service contradicts the pinned selection or the request. This counts as the conflict it can report itself.
 /** @type {(message: string, code?: import("../index.js").AssetErrorCode, details?: object) => Error} */
 const conflict = (message, code = "INVALID_RESPONSE", details) => failure(code, message, {status: 409, ...details});
@@ -50,8 +53,8 @@ function pinned(io, info, current, report, options) {
   async function batch(queries, categories = []) {
     if (!Array.isArray(queries)) throw invalid("Expected an asset batch");
     const output = [];
-    for (let i = 0; i < queries.length; i += 256) {
-      const slice = queries.slice(i, i + 256);
+    for (let i = 0; i < queries.length; i += batchSize) {
+      const slice = queries.slice(i, i + batchSize);
       const rows = await io.request(base + "/batch", "POST", slice);
       if (!Array.isArray(rows) || rows.length !== slice.length
         || !rows.every((row, index) => isAnswer(row, revision, slice[index]))) throw conflict("Unexpected asset response");
@@ -107,8 +110,8 @@ function pinned(io, info, current, report, options) {
   async function getMachines(queries) {
     if (!Array.isArray(queries)) throw invalid("Expected a list of machines");
     const output = [];
-    for (let i = 0; i < queries.length; i += 256) {
-      const slice = queries.slice(i, i + 256), answer = await ask("machines", "POST", slice);
+    for (let i = 0; i < queries.length; i += batchSize) {
+      const slice = queries.slice(i, i + batchSize), answer = await ask("machines", "POST", slice);
       if (answer.revision !== revision || answer.rows?.length !== slice.length
         || !slice.every(({type, name}, index) => answer.rows[index].type === type && answer.rows[index].name === name)) {
         throw conflict("Unexpected machines answer");

@@ -42,7 +42,7 @@ const indirect = new Map([
   ["fluid_boxes", "connections"], ["integration_patch", "ground-effect"], ["frozen_patch", "frozen"],
 ]);
 
-function bounds(layers) {
+export function pictureBounds(layers) {
   if (!layers.length) return null;
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for (const {x, y, width, height} of layers) {
@@ -58,14 +58,20 @@ export function machinePicture(prototype, options = {}) {
   const layers = [], gaps = optionGaps(options), excluded = [];
   // Without the option, the answer has no connections.
   const asked = options?.connections !== undefined;
-  /** @type {{found: any[], visuals: Set<string>, draw: () => void}} */
-  let joins = {found: [], visuals: new Set(), draw() {}};
-  const result = () => ({layers: entityOrder(layers), bounds: bounds(layers), gaps, excluded,
+  /** @type {{found: any[], missing: {path: string, reason: string}[], visuals: Set<string>, draw: () => void}} */
+  let joins = {found: [], missing: [], visuals: new Set(), draw() {}};
+  const result = () => ({layers: entityOrder(layers), bounds: pictureBounds(layers), gaps: gaps.concat(joins.missing), excluded,
     ...(asked ? {connections: joins.found} : {})});
   if (gaps.length) return result();
   const {direction = 0, frame = 0, pixelsPerTile = 64, waypoint = 0, roles = ["body", "glow"]} = options;
   // Two connections on one side share a cover, so the same part can come up twice.
-  const once = list => (path, reason) => { if (!list.some(part => part.path === path && part.reason === reason)) list.push({path, reason}); };
+  function once(list) {
+    const seen = new Set();
+    return (path, reason) => {
+      const {size} = seen;
+      if (seen.add(reason + " " + path).size > size) list.push({path, reason});
+    };
+  }
   const gap = once(gaps), exclude = once(excluded);
   const upright = options.wet ? "wet_mining_graphics_set" : "graphics_set";
   // Factorio mirrors the connections of a machine that has no flipped set, but not its picture.

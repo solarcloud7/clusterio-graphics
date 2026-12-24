@@ -151,7 +151,7 @@ const body = options => set({animation: sprite(options)});
 const drawn = visual => set({animation: sprite(), working_visualisations: [{always_draw: true, animation: sprite(), ...visual}]});
 const silo = fields => [{type: "rocket-silo", base_day_sprite: sprite(), ...fields}];
 const beacon = (...styles) => [{type: "beacon", graphics_set: {animation_list: [{animation: sprite()}], module_visualisations: styles}}];
-const joined = connection => [{fluid_box: {pipe_covers: sprite(), pipe_connections: [connection]}}, {connections: {}}];
+const joined = connection => [{type: "valve", fluid_box: {pipe_covers: sprite(), pipe_connections: [connection]}}, {connections: {}}];
 // Only the service knows whether a prototype exists.
 const serviceReasons = ["missing-prototype"];
 const reasons = {

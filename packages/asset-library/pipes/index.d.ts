@@ -21,6 +21,8 @@ export interface LayerStyle {
   readonly blend: string;
 }
 
+/** The types of prototypes that are pipes. */
+export const pipeTypes: readonly ["pipe", "infinity-pipe"];
 export const pipeRuleVersion: 1;
 export const pipePictures: readonly PipePicture[];
 /** The picture for a pipe that is connected on the sides that are true. */
