@@ -136,6 +136,8 @@ for (const {layer: {region, shift, scale, tint, blend}, position, image, color} 
 
 - The result is the same as [without a service](../../packages/asset-library/README.md#locomotives-and-wagons-offline), also what isn't known yet. That page explains the options, the layers and the gaps.
 - `files` has every original sheet that the vehicle can need, once. Download it when a layer first uses it, or all of them at the start. Vehicles that share a file share its download.
+- One picture outside of a file makes that whole file unusable for the vehicle. `gaps` then names every definition that uses it.
+- The status of a pack doesn't check these files by itself, as for belts and machines. Declare the ones you can't do without as `{kind: "original", path}`.
 - `vehicleCells(prototype)` lists every picture once, for a sheet that is built ahead of time.
 - A page in a browser can get `prototype` from your own server and run the same rule. Send it the address of each file instead of `image`.
 - `gaps` beside `rows` lists vehicles that the service couldn't read at all, such as one with more than 100,000 pictures.

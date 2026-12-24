@@ -17,7 +17,7 @@ const wagon = more => ({joint_distance: 4, wheels: {rotated: sheet("wheel", 8), 
     sloped: sheet("ramp", 32), slope_angle_between_frames: 10}, ...more});
 const vehicles = {
   locomotive: {plain: wagon(), lost: wagon({wheels: {rotated: sheet("gone", 8)}}), beyond: wagon({wheels: {rotated: sheet("wheel", 9)}, pictures: {rotated: {layers: [sheet("body", 8), sheet("wheel", 8)]}}}),
-    bare: {joint_distance: 4}, huge: wagon({pictures: {rotated: sheet("body", 100_000)}})},
+    short: wagon({wheels: {rotated: sheet("wheel", 8, {filename: undefined, filenames: ["__base__/wheel.png"], lines_per_file: 1})}}), bare: {joint_distance: 4}, huge: wagon({pictures: {rotated: sheet("body", 100_000)}})},
   // A mod's vehicle with its own artwork, and with artwork that the rule doesn't know.
   "cargo-wagon": {modded: {joint_distance: 6, pictures: {rotated: {filename: art, size: 1, direction_count: 1, back_equals_front: true}}, plow: sheet("body", 8)}},
   "fluid-wagon": {}, "artillery-wagon": {gun: wagon({cannon_base_pictures: {rotated: sheet("body", 8)}, cannon_base_height: 1})},
@@ -44,7 +44,7 @@ const redAt = async (picture, {left, top}) => (await picture.toRGBA())[(top * pi
 
 test("the service hands out the input of the rule, so its pictures are those without a service", async t => {
   const {service, snapshot} = await setup(t), answer = await snapshot.getVehicles(), found = byName(answer);
-  assert.deepEqual(answer.rows.map(({type, name}) => type + "/" + name), ["locomotive/plain", "locomotive/lost", "locomotive/beyond", "locomotive/bare",
+  assert.deepEqual(answer.rows.map(({type, name}) => type + "/" + name), ["locomotive/plain", "locomotive/lost", "locomotive/beyond", "locomotive/short", "locomotive/bare",
     "cargo-wagon/modded", "artillery-wagon/gun", "infinity-cargo-wagon/endless"]);
   for (const {type, name, prototype} of answer.rows) {
     assert.ok(vehicleTypes.includes(type));
@@ -57,7 +57,7 @@ test("the service hands out the input of the rule, so its pictures are those wit
   // Facing east, the wheels show their pictures 6 and 2, and the body its picture 2, once more as the mask.
   const {prototype, files} = found.plain, {layers} = vehiclePicture(prototype, {orientation: 0.25});
   assert.deepEqual(await Promise.all(layers.map(({filename, region}) => redAt(files[filename].image, region))), [106, 102, 2, 2]);
-  assert.deepEqual(found.modded.files[art].source.path, art);
+  assert.deepEqual([found.modded.files[art].source.path, found.modded.files[art].image.source], [art, "original"]);
   assert.deepEqual(vehiclePicture(found.modded.prototype).gaps, [{path: "plow", reason: "unsupported-artwork"}]);
   const {decodes, crops, encodes} = service.stats().processing;
   assert.deepEqual([decodes, crops, encodes], [0, 0, 0]);
@@ -76,12 +76,15 @@ test("a thousand moving trains need one request, and one download for each file"
 });
 
 test("a definition without its file, or with a picture outside of it, is named beside what works", async t => {
-  const {snapshot} = await setup(t), answer = await snapshot.getVehicles(), {plain, lost, beyond, bare} = byName(answer);
+  const {snapshot} = await setup(t), answer = await snapshot.getVehicles(), {plain, lost, beyond, short, bare} = byName(answer);
   assert.deepEqual([plain.gaps, Object.keys(plain.files)], [[], ["__base__/wheel.png", "__base__/ramp.png", "__base__/body.png"]]);
   assert.deepEqual([lost.gaps, Object.keys(lost.files)], [[{path: "wheels.rotated", reason: "missing-file"}], ["__base__/body.png", "__base__/ramp.png"]]);
   // The second layer is cut from the same file as the wheels, so it is named too and nothing disappears without a word.
   assert.deepEqual(beyond.gaps, [{path: "wheels.rotated", reason: "invalid-geometry"}, {path: "pictures.rotated.layers[1]", reason: "invalid-geometry"}]);
   assert.deepEqual(Object.keys(beyond.files), ["__base__/body.png"]);
+  // Half of the pictures have no file in the definition, so the other half has a layer. It isn't dropped without a word.
+  assert.deepEqual([short.gaps, Object.keys(short.files)], [[{path: "wheels.rotated", reason: "missing-file"}], ["__base__/body.png", "__base__/ramp.png"]]);
+  assert.ok(vehiclePicture(short.prototype, {orientation: 0.25}).layers.some(({filename}) => !short.files[filename]));
   assert.deepEqual([bare.gaps, bare.files, vehiclePicture(bare.prototype).gaps], [[], {}, [{path: "pictures", reason: "missing-graphics"}]]);
   assert.deepEqual(answer.gaps, [{type: "locomotive", name: "huge", reason: "Too many pictures"}]);
 });
@@ -90,7 +93,7 @@ test("many vehicles let other requests have their turn", async t => {
   const {service, snapshot: {revision}} = await setup(t, Object.fromEntries(Array.from({length: 200}, (_, i) => ["more-" + i, wagon()])));
   let turns = 0, done = false;
   (function other() { turns++; if (!done) setImmediate(other); })();
-  try { assert.equal((await service.vehicles(revision)).rows.length, 207); }
+  try { assert.equal((await service.vehicles(revision)).rows.length, 208); }
   finally { done = true; }
   assert.ok(turns >= 200, String(turns));
 });
@@ -101,7 +104,8 @@ test("the answer is what the contract says", async t => {
   const ajv = new Ajv({strictRequired: false, allowUnionTypes: true}).addSchema(schema, "api"), allows = ajv.getSchema("api#/definitions/vehicles");
   const reply = await fetch(http.url + "/v1/revisions/" + revision + "/vehicles", {headers: {authorization: "Bearer read"}});
   const answer = await reply.json();
-  assert.equal(answer.rows.length, 7);
+  assert.equal(answer.rows.length, 8);
+  assert.deepEqual(schema.definitions.vehicles.properties.rows.items.properties.type.enum, vehicleTypes);
   assert.ok(allows(answer), ajv.errorsText(allows.errors));
 });
 

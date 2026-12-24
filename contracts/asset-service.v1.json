@@ -146,9 +146,7 @@
           "properties": {
             "type": {"enum": ["locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon", "infinity-cargo-wagon"]}, "name": {"$ref": "#/definitions/name"},
             "prototype": {"type": "object"}, "files": {"type": "array", "items": {"$ref": "#/definitions/sheet"}},
-            "gaps": {"type": "array", "items": {
-              "type": "object", "required": ["path", "reason"], "properties": {"path": {"type": "string"}, "reason": {"enum": ["missing-file", "invalid-geometry"]}}
-            }}
+            "gaps": {"$ref": "#/definitions/machineNotes"}
           }
         }}
       }

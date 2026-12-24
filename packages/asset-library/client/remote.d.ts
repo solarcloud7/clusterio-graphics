@@ -3,7 +3,7 @@ import type {MachineLayer, MachineOptions, MachinePicture} from "../machines/ind
 import type {LayerStyle, PipePicture, Region} from "../pipes/index.js";
 import type {Columns1, Dir16, RailProfile} from "../rails/index.js";
 import type {AssetErrorCode, AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, ServicePart, Signal} from "../index.js";
-import type {VehicleType} from "../vehicles/index.js";
+import type {VehicleGapReason, VehicleType} from "../vehicles/index.js";
 import type {Readable} from "node:stream";
 
 export interface ServiceOptions {
@@ -173,8 +173,9 @@ export interface Vehicle {
   readonly prototype: Readonly<Record<string, unknown>>;
   /** Each usable file under the `filename` of a layer. A layer without one here can't be drawn, and `gaps` says why. */
   readonly files: Readonly<Record<string, WithSheet>>;
-  /** Which definitions lack a file, or have a picture outside of it. What `vehiclePicture` names itself isn't repeated. */
-  readonly gaps: readonly {readonly path: string; readonly reason: "missing-file" | "invalid-geometry"}[];
+  /** Which definitions lack a file, have a picture outside of it, or can't be read. Some depend on the heading and slope,
+   *  and only `vehiclePicture` names those. */
+  readonly gaps: readonly {readonly path: string; readonly reason: VehicleGapReason}[];
 }
 
 export interface MachineQuery { type: string; name: string; options?: MachineOptions }

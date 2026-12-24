@@ -11,7 +11,8 @@ const directions = value => !value || typeof value !== "object" ? 0
 // What `vehiclePicture` needs, and the original files of all pictures that it can choose.
 function vehicle(pack, prototype) {
   check(directions(prototype) <= mostPictures, "Too many pictures");
-  const {sheets} = vehicleCells(prototype), files = new Map(), problems = new Map(), gaps = [];
+  // A sheet that can't be read completely has no files here, even if some of its pictures could be found.
+  const {sheets, gaps} = vehicleCells(prototype), files = new Map(), problems = new Map();
   for (const {cells} of sheets) for (const cell of cells) {
     if (problems.has(cell.filename)) continue;
     const source = sheet(pack, cell);
