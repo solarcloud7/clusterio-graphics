@@ -139,6 +139,71 @@ gap, because the game places its parts in three dimensions.
 In a browser without a bundler, serve `machines/`, `images/layers.js` and
 `pipes/index.js` from the same folders as in this package.
 
+## Locomotives and wagons offline
+
+`@solarcloud7/clusterio-asset-library/vehicles` does the same for locomotives and
+for cargo, fluid and artillery wagons, also those of mods. You know where a train
+is. The library knows which pictures it has there and where its wheels and its
+cannon go.
+
+```js
+import {rampWheels, vehiclePicture} from "@solarcloud7/clusterio-asset-library/vehicles";
+
+// `draw` is `LuaEntity.draw_data` of the vehicle. `drawLayer` is yours, as for machines, and so is `color`.
+export function drawVehicle(prototype, {position, orientation, slope, height}, elevated, color, drawLayer) {
+  const wheels = slope ? rampWheels(prototype, {orientation, slope, height}) : undefined;
+  const {layers, gaps} = vehiclePicture(prototype, {orientation, slope, wheels, elevated});
+  for (const {path, reason} of gaps) console.warn("Missing in the picture:", path, reason);
+  for (const layer of layers) {
+    drawLayer(layer, position.x * 64 + layer.x, position.y * 64 + layer.y, layer.runtimeTint ? color : undefined);
+  }
+}
+```
+
+`layers`, `excluded`, `gaps`, `bounds` and the colors are as for machines. `bounds`
+and all positions belong to `draw_data.position`. The game has already moved that
+position up by the height of the track, and along the track by an amount that depends
+on `vertical_selection_shift`. So don't use the position of the entity instead.
+`vehicleGapReasons` lists all reasons for a gap.
+
+Each layer also says what it is in `part`: `wheels`, `body`, `mask` for the part that
+gets the color of the train, `cannon-barrel`, `cannon-base` or `lights`.
+
+| Option | Meaning |
+| --- | --- |
+| `orientation` | Where the front points, from 0 to 1: 0 north, 0.25 east |
+| `slope` | The height that the vehicle gains for each tile, positive when its front is higher. The default is 0 |
+| `wheels` | The slope and height of the front and then the back wheels. Without them, a vehicle on a slope has no wheels and a gap |
+| `elevated` | `true` for the raised level. It changes only `renderLayer` |
+| `pixelsPerTile`, `roles` | As for machines |
+
+`rampWheels` calculates `wheels` for the game's rail ramp. For another track,
+give your own. A height alone never changes a picture.
+
+A thousand locomotives use the same pictures. `vehicleCells(prototype)` lists each of
+them once, so you can prepare them all. The layer shows
+`cells[layer.picture.index]` of the sheet with the same `path`.
+
+Draw the wheels of the whole train before its bodies. They have an earlier
+`renderLayer`, because the wheels of one wagon reach below the next one.
+
+Not everything is known:
+
+- Factorio doesn't say in which layers it draws a train. `renderLayer` and
+  `secondaryDrawOrder` come from pictures of the game.
+- Between two of the four main directions, the wheels and the cannon follow a
+  calculated curve. It was checked in one picture of the game, for the wheels.
+- On a ramp, a train can only point in the four main directions.
+- Shadows on a ramp or on the raised level are gaps.
+- The cannon is at rest and points forward, and the doors of a wagon are closed.
+
+`rotatedCell(sprite, direction, frame)` finds one picture in any sheet with
+directions, also in several files or stripes. Cars, tanks and turrets have such
+sheets too. `vehiclePicture` doesn't draw those.
+
+In a browser without a bundler, serve `vehicles/`, `machines/`, `images/layers.js` and
+`pipes/index.js` from the same folders as in this package.
+
 ## Ground rail bodies
 
 Use a direct service snapshot to build a static rail catalog. The first explicit

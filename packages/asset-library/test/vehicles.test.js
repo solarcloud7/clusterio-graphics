@@ -44,6 +44,7 @@ test("the next picture begins exactly at its own direction", () => {
   for (const [orientation, index] of [[0, 0], [0.1249, 0], [0.125, 1], [0.2499, 1], [0.25, 2], [0.8749, 6], [0.875, 7], [0.9999, 7], [1, 0]]) {
     assert.equal(at(orientation, flat), index, "unprojected " + orientation);
   }
+  for (let i = 0; i < 100; i++) assert.equal(at(i / 100, {...flat, direction_count: 100}), i);
   // An eighth of the sheet is where the tangent on the map is the square root of 2.
   const border = Math.atan(Math.SQRT2) / (2 * Math.PI);
   assert.deepEqual([border - 1e-4, border + 1e-4, 0.25 - 1e-4, 0.25, 0.5, 0.75, 0.75 - 1e-4, 1 - 1e-4, 1].map(o => at(o)), [0, 1, 1, 2, 4, 6, 5, 7, 0]);
@@ -152,7 +153,7 @@ test("a missing or unusable part is named, and the others are still drawn", () =
     [train({wheels: {rotated: {layers: [7, sheet("a", 8)]}}}), [["wheels.rotated.layers[0]", "unsupported-layer"]], 3],
     [train({pictures: {rotated: sheet("body", undefined)}}), [["pictures.rotated", "invalid-geometry"]], 2],
     [train({pictures: {rotated: sheet("body", 8, {counterclockwise: true})}}), [["pictures.rotated", "unsupported-layout"]], 2],
-    [train({pictures: {rotated: sheet("body", 8, {stripes: [{filename: "a.png", width_in_frames: 1}]})}}), [["pictures.rotated", "unsupported-layout"]], 2],
+    [train({pictures: {rotated: sheet("body", 8, {filename: undefined, stripes: [{filename: "a.png", width_in_frames: 1}]})}}), [["pictures.rotated", "unsupported-layout"]], 2],
     [train({pictures: {rotated: sheet("body", 8, {blend_mode: "additive"})}}), [["pictures.rotated", "unsupported-effect"]], 2],
     [train({pictures: {rotated: sheet("body", 8, {shift: ["a", 0]})}}), [["pictures.rotated", "invalid-transform"]], 2],
     [train({pictures: {rotated: sheet("body", 8, {tint: {r: "red"}})}}), [["pictures.rotated", "invalid-tint"]], 2],

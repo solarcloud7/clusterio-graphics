@@ -54,6 +54,7 @@ export function rotatedCell(sprite, direction, frame = 0) {
 export function facing({direction_count: directions, back_equals_front: half, apply_projection: projected = true}, orientation) {
   const angle = 2 * Math.PI * orientation;
   const turn = projected ? Math.atan2(Math.sin(angle) * camera, Math.cos(angle)) / (2 * Math.PI) + 1 : orientation;
-  // A sheet whose back looks like its front has the pictures of half a turn. The small part keeps 90 degrees at 90.
+  // A sheet whose back looks like its front has the pictures of half a turn. The small part undoes
+  // rounding, such as 0.29 * 100 being less than 29.
   return Math.floor(turn % 1 * directions * (half ? 2 : 1) + 1e-6) % directions;
 }
