@@ -1,7 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {join} from "node:path";
 import {once} from "../concurrency.js";
-import {Refusal, accept, answer, passing} from "../refusal.js";
+import {Refusal, accept, answer, describe, passing} from "../refusal.js";
 import {identity, readRecord, writeRecord} from "../storage/store.js";
 import {validateQuery} from "../assets/selection.js";
 import {inventory, parseSpec} from "./spec.js";
@@ -31,7 +31,7 @@ function requirements(value) {
 
 // Serialize just the durable pointer updates. Resolution and reading are
 // independent. A slow completion may publish its revision, never a newer pointer.
-export async function selections(store, sources, definitions, assets, downloads) {
+export async function selections(store, sources, definitions, assets, downloads, {log = console.error} = {}) {
   const file = join(store.root, "assignments.json");
   let state = {selections: {}, applications: {}, prepared: {}, ...await readRecord(file)};
   let tail = Promise.resolve();
@@ -201,7 +201,9 @@ export async function selections(store, sources, definitions, assets, downloads)
     const prior = new Map(keys.map(key => [key, identity(applicationsFor(key))]));
     await update("applications", name, () => result);
     for (const key of keys) {
-      if (get(key)?.revision && prior.get(key) !== identity(applicationsFor(key))) await status(key);
+      if (!get(key)?.revision || prior.get(key) === identity(applicationsFor(key))) continue;
+      // The declaration is saved. One selection that can't be read doesn't stop the others.
+      await status(key).catch(error => log("The artwork of selection " + key + " couldn't be checked. " + describe(error)));
     }
     return {application: name, installed: !!result};
   }

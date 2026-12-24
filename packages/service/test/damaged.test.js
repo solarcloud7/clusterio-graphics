@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import {copyFile, readFile, rm, writeFile} from "node:fs/promises";
+import {join} from "node:path";
+import test from "node:test";
+import {openService} from "../src/index.js";
+import {item, scenario, settings} from "../../../test/fixtures/lifecycle.mjs";
+
+async function setup(t) {
+  const f = await scenario(t), lines = [];
+  const open = async () => {
+    const service = await openService({...f.options, log: line => lines.push(line)});
+    t.after(() => service.close());
+    return service;
+  };
+  const service = await open(), at = (...path) => join(f.options.directory, ...path);
+  const installed = await service.importInstallation(f.registration), paint = await service.importMod(f.paint, [f.bytes]);
+  const quiet = () => assert(!lines.join().includes(f.dir) && !lines.join().includes("private"), "A log line gives something away: " + lines);
+  return {...f, service, open, at, installed, paint, lines, quiet};
+}
+
+// Damage a file like a full disk, a bad sector or an editor.
+const damages = [text => text.slice(0, text.length >> 1), text => text.replace("sha256\":\"", "sha256\":\"0"), () => "",
+  () => "{\"value\":\"C:\\private\""];
+const damage = async (file, change) => {
+  const text = await readFile(file, "utf8");
+  await rm(file);
+  await writeFile(file, change(text));
+};
+
+test("a damaged installation record is skipped at the start, and the other versions keep working", async t => {
+  const f = await setup(t), {at, lines} = f, broken = at("installations", "2.0.1.json");
+  await f.service.close();
+  for (const change of damages) {
+    lines.length = 0;
+    await copyFile(at("installations", f.game + ".json"), broken);
+    await damage(broken, change);
+    const service = await f.open();
+    assert.deepEqual(service.dashboard().clients.map(({version}) => version), ["2.1.25"]);
+    assert.equal((await service.select("default", f.spec)).phase, "resolved");
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /installations\/2\.0\.1\.json/);
+    f.quiet();
+    await service.close();
+  }
+  // Only what it names is gone. The record can be written again.
+  await damage(at("installations", "2.1.25.json"), damages[0]);
+  const service = await f.open();
+  assert.deepEqual(service.dashboard().clients, []);
+  await service.importInstallation(f.registration);
+  assert.equal((await service.select("other", f.spec)).phase, "resolved");
+});
+
+test("a damaged source is left out of the list, logged once, and the others stay", async t => {
+  const f = await setup(t), {at, lines} = f;
+  await f.service.close();
+  await damage(at("manifests", f.paint.id + ".json"), damages[0]);
+  const service = await f.open();
+  for (let i = 0; i < 3; i++) assert.deepEqual((await service.listSources()).map(({id}) => id), [f.installed.id]);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], new RegExp("manifests/" + f.paint.id));
+  f.quiet();
+  await assert.rejects(service.listArtwork(f.paint.id), /Damaged/);
+  // Sending the mod again repairs it.
+  await service.importMod(f.paint, [f.bytes]);
+  assert.equal((await service.listSources()).length, 2);
+});
+
+test("a selection that can't be read doesn't stop the check of the others", async t => {
+  const f = await setup(t), {at, lines} = f;
+  const good = await f.service.select("b", f.spec), bad = await f.service.select("a", {...f.spec, settings: settings(1)});
+  await f.service.close();
+  await damage(at("revisions", bad.revision + ".json"), damages[1]);
+  const service = await f.open();
+  assert.deepEqual(await service.declare("chat", {required: [item]}), {application: "chat", installed: true});
+  assert.match(lines.join(), /selection a couldn't be checked/i);
+  f.quiet();
+  await assert.rejects(service.status("a"), /Damaged/);
+  const status = await service.status("b");
+  assert.deepEqual([status.phase, status.revision], ["ready", good.revision]);
+});
+
+test("a damaged list of assignments stops the start, because a guess could show wrong artwork", async t => {
+  const f = await setup(t);
+  await f.service.select("default", f.spec);
+  await f.service.close();
+  await damage(f.at("assignments.json"), damages[1]);
+  await assert.rejects(f.open(), /Damaged.*assignments\.json/);
+});

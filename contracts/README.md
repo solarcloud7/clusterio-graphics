@@ -17,7 +17,7 @@ All paths below follow `/v1/`. Authenticate with a bearer token. JSON requests u
 | DELETE | `selections/{name}?expected=…` | Withdraw an assignment, optionally checking the generation |
 | POST | `inspect` | Verify inventory for a pack specification without launching Factorio |
 | PUT | `archives/{sha1}?name=…&version=…` | Stream a pinned ZIP, returning the verified archive and manifest identities |
-| GET | `sources` | Retained mod and installation manifests, versions and PNG counts |
+| GET | `sources` | Retained mod and installation manifests, versions and PNG counts. A damaged one is left out and named in the log |
 | GET | `sources/{id}/artwork?search=…&offset=…&limit=…` | Relative PNG paths and descriptors in manifest order. Case-insensitive search, zero-based offset, default page size 100, maximum 200 |
 | GET | `sources/{id}/originals/{sha256}?path=…&size=…` | Freshly verified original PNG from that manifest |
 | PUT / DELETE | `applications/{name}` | Install or withdraw requirements |

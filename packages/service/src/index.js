@@ -46,7 +46,7 @@ async function initialize(store, options) {
   const images = processor(store, options);
   const library = assets(store, images);
   const clients = await downloads(options, original.registry);
-  const assignments = await selections(store, original, resolver, library, clients);
+  const assignments = await selections(store, original, resolver, library, clients, options);
   const api = Object.freeze({
     downloadClient: clients.start,
     checkAccount: clients.checkAccount,

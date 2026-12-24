@@ -3,7 +3,7 @@ import {lstat, readFile, readdir, realpath} from "node:fs/promises";
 import {basename, join, resolve} from "node:path";
 import {setTimeout as wait} from "node:timers/promises";
 import {accept, describe, passing} from "../refusal.js";
-import {check, digest, identity, maxTexture, readRecord, stamp, writeRecord} from "../storage/store.js";
+import {check, digest, identity, maxTexture, readRecord, skip, stamp, writeRecord} from "../storage/store.js";
 import {exact, program} from "./paths.js";
 import {forEachLimit, once} from "../concurrency.js";
 
@@ -69,16 +69,19 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
   }
 
   async function discover() {
-    const old = await readRecord(registry) ?? [];
+    const old = await readRecord(registry).catch(error => {
+      // An intact list that only can't be read must not be replaced below.
+      if (error.code) throw error;
+      skip("clients.json", error, log);
+    }) ?? [];
     for (const item of old) records.set(item.id, {...item, verification: "missing", reason: "Client is not mounted."});
     const dir = join(store.root, "installations");
     for (const entry of await readdir(dir).catch(e => { if (e.code !== "ENOENT") throw e; return []; })) {
       if (!entry.endsWith(".json")) continue;
-      const source = await load((await readRecord(join(dir, entry))).id);
-      if (!source.external) {
-        const row = registered(source);
-        row.verifiedAt = null;
-      }
+      try {
+        const source = await load((await readRecord(join(dir, entry))).id);
+        if (!source.external) registered(source).verifiedAt = null;
+      } catch (error) { skip("installations/" + entry, error, log); }
     }
     if (!clientRoot) return;
     const root = resolve(clientRoot);

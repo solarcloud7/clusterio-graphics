@@ -1,12 +1,12 @@
 import {createHash, hash, randomUUID} from "node:crypto";
 import {createReadStream, createWriteStream} from "node:fs";
 import {chmod, link, lstat, mkdir, readFile, realpath, rename, rm, writeFile} from "node:fs/promises";
-import {dirname, join, resolve} from "node:path";
+import {basename, dirname, join, resolve} from "node:path";
 import {Transform} from "node:stream";
 import {pipeline} from "node:stream/promises";
 import {crc32} from "node:zlib";
 import {once} from "../concurrency.js";
-import {Refusal, passing} from "../refusal.js";
+import {Refusal, describe, passing} from "../refusal.js";
 import {count} from "../work.js";
 
 export const digest = data => hash("sha256", data);
@@ -39,10 +39,18 @@ export async function readRecord(file, expected) {
     if (error.code === "ENOENT") return undefined;
     throw error;
   }
-  const {value, sha256} = JSON.parse(raw);
-  check(isDigest(sha256) && identity(value) === sha256 && (!expected || sha256 === expected),
-    "Damaged source or cache record");
-  return value;
+  let record;
+  // The message of a syntax error quotes the file, which can contain folders.
+  try { record = JSON.parse(raw); } catch {}
+  check(isDigest(record?.sha256) && identity(record.value) === record.sha256 && (!expected || record.sha256 === expected),
+    "Damaged source or cache record " + basename(file));
+  return record.value;
+}
+
+// Continue without one damaged file, so it doesn't hide the others. A busy system says nothing about the file.
+export function skip(file, error, log) {
+  if (passing(error)) throw error;
+  log("Skipped the damaged file " + file + ". " + describe(error));
 }
 
 export const writeRecord = (file, value) => atomic(file, JSON.stringify({value, sha256: identity(value)}));

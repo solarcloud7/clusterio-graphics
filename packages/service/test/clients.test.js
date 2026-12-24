@@ -259,3 +259,25 @@ test("a changed client recovers every time its files are right again, without a 
   assert.equal(await missing(), 1);
   assert.equal(state(), "changed");
 });
+
+test("a damaged list of clients is made again from the client folder, and the start names the file", async t => {
+  const f = await mounted(t), lines = [], options = {...f.options, log: line => lines.push(line)};
+  const first = await openService(options);
+  t.after(() => first.close());
+  const {revision} = await first.select(selection, spec, {packId: 1});
+  await first.close();
+  const file = join(f.options.directory, "clients.json"), text = await readFile(file, "utf8");
+  for (const damaged of [text.slice(0, 40), text.replace("renamed", "another"), ""]) {
+    lines.length = 0;
+    await writeFile(file, damaged);
+    const api = await openService({...options, run: assert.fail});
+    t.after(() => api.close());
+    assert.equal(api.dashboard().clients[0].verification, "verified");
+    assert.equal((await api.select(selection, spec, {packId: 1})).revision, revision);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /clients\.json/);
+    assert(!lines[0].includes(f.options.clientRoot));
+    await api.close();
+    assert.equal(await readFile(file, "utf8").then(raw => JSON.parse(raw).value.length), 1);
+  }
+});
