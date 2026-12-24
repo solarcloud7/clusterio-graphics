@@ -137,6 +137,7 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
   async function receive(url, file, job) {
     for (let failures = 0;;) {
       const offset = (await present(file))?.size ?? 0;
+      // A connection can die without closing. Every piece that arrives starts this limit again.
       const stalled = new AbortController();
       const timer = setTimeout(() => stalled.abort(), stallMs);
       const signal = AbortSignal.any([closing.signal, stalled.signal]);
@@ -167,6 +168,7 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
       } catch (error) {
         if (error instanceof Unavailable || error.code === "ENOSPC" || closing.signal.aborted) throw error;
         if (++failures >= attempts) refuse("The download kept being interrupted. Try again to continue it.");
+        // Somebody else's website can't say when it works again.
         await wait(retryMs, undefined, {signal: closing.signal});
       } finally { clearTimeout(timer); }
     }

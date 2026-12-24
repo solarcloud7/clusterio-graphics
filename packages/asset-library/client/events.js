@@ -9,6 +9,7 @@ const everything = Object.freeze({parts: serviceParts});
 // The service gives a sign of life every two seconds. One that froze or vanished closes nothing, so without this
 // limit its silence would look like a service where nothing changes.
 const silenceMs = 5_000;
+// The wait before another attempt starts with this and doubles, up to `pollMs`.
 const firstWaitMs = 100;
 
 // An unknown part belongs to a newer service. What can't be understood could mean anything, so it counts for everything.
@@ -48,7 +49,8 @@ export function follow(io, pollMs) {
       if (end !== "closed") tell(everything);
       const lasted = performance.now() - started;
       if (lasted >= pollMs) failures = 0;
-      // An older service refuses, so it is asked every `pollMs` instead. Otherwise wait longer after each failure.
+      // Nobody can announce that a service is back, so try again. Wait longer after each failure, but a service that
+      // refuses is probably an older one, and that is asked every `pollMs` as before.
       const waitMs = end === "refused" ? pollMs : Math.min(pollMs, firstWaitMs * 2 ** failures++);
       await delay(Math.max(0, waitMs - lasted), undefined, {signal, ref: false}).catch(() => {});
     }
