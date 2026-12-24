@@ -1,3 +1,5 @@
+import {beltRuleVersion} from "../belts/index.js";
+import {pipeRuleVersion} from "../pipes/index.js";
 import {isDeepStrictEqual} from "node:util";
 import {profileGap} from "../rails/index.js";
 import {limits} from "../reader/internal.js";
@@ -21,11 +23,14 @@ function isAnswer(row, revision, {kind, type, name, path, state}) {
   return row.name === name && (type === undefined || row.type === type);
 }
 
-// An older service ignores a size limit and returns the full image.
-function requireIconLimits(supported) {
-  if (!supported) throw Object.assign(new Error("Upgrade the Asset Library service. It does not support icon size limits"),
-    {code: "INCOMPATIBLE_SERVICE"});
+const incompatible = message => Object.assign(new Error(message), {code: "INCOMPATIBLE_SERVICE"});
+
+function requireSupport(supported, feature) {
+  if (!supported) throw incompatible("Upgrade the Asset Library service. It does not support " + feature);
 }
+
+// An older service ignores a size limit and returns the full image.
+const requireIconLimits = supported => requireSupport(supported, "icon size limits");
 
 function pinned(io, info, current, onError, {capped} = {}) {
   const {name, revision, generation, packId} = info;
@@ -69,6 +74,24 @@ function pinned(io, info, current, onError, {capped} = {}) {
     return {...profile, definitionIdentity: structuredClone(pinned)};
   }
 
+  async function table(kind, ruleVersion, attach) {
+    const {rows, gaps, ...answer} = await io.request(base + "/" + kind).catch(error => {
+      // An unknown revision is a 404 too, but only an older service doesn't know the address.
+      requireSupport(!(error.status === 404 && error.message === "Unknown service request"), kind);
+      throw error;
+    });
+    if (answer.ruleVersion !== ruleVersion) throw incompatible("The Asset Library service has other rules for " + kind
+      + " than this package. Use the same version of both");
+    if (answer.revision !== revision) throw conflict("Unexpected " + kind + " answer");
+    // The library shares the download when several layers use one sheet.
+    const withImages = layers => layers.map(({source: {path, ...source}, ...layer}) => ({...layer, source: {path, ...source},
+      image: io.image(selection, {...source, original: path}, "original")}));
+    return {rows: rows.map(row => attach(row, withImages)), gaps};
+  }
+  const getBelts = () => table("belts", beltRuleVersion, (belt, withImages) => ({...belt, layers: withImages(belt.layers)}));
+  const getPipes = () => table("pipes", pipeRuleVersion, (pipe, withImages) => ({...pipe, pictures: Object.fromEntries(
+    Object.entries(pipe.pictures).map(([name, layers]) => [name, withImages(layers)]))}));
+
   async function getIcon(query) {
     if (query.source !== undefined && query.source !== "enhanced") throw new TypeError("Unknown icon source");
     return (await batch([{...query, kind: "icon", capped}]))[0].image;
@@ -111,7 +134,7 @@ function pinned(io, info, current, onError, {capped} = {}) {
   }
   return Object.freeze({
     name, revision, identity: generation, packId, definitionIdentity: info.definitionIdentity,
-    batch: queries => batch(queries), railProfile, getIcon, listIcons, getInventory, isCurrent,
+    batch: queries => batch(queries), railProfile, getBelts, getPipes, getIcon, listIcons, getInventory, isCurrent,
     async assertCurrent() { if (!await isCurrent()) throw new Error("Stale asset snapshot"); },
     getSignalIcon: signal => getIcon(signalQuery(signal)),
     async getLayers(query) { return (await batch([{...query, kind: "sprite"}]))[0]; },

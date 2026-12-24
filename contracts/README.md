@@ -23,6 +23,8 @@ All paths below follow `/v1/`. Authenticate with a bearer token. JSON requests u
 | PUT / DELETE | `applications/{name}` | Install or withdraw requirements |
 | POST | `revisions/{revision}/batch` | One to 256 asset requests, results in request order |
 | GET | `revisions/{revision}/icons/{category}` | Names, types, input identities and gaps without rendering. `?capped=true` plans each icon at its limited size |
+| GET | `revisions/{revision}/belts` | Every kind of belt with its original sheet, the row of each direction, curve and end, and its animation |
+| GET | `revisions/{revision}/pipes` | Every kind of pipe with a named picture for each combination of connected sides |
 | GET | `revisions/{revision}/images/{sha256}` | Exact prepared PNG. Include `?original=…` for the verified source path of an original |
 | GET | `stats` | Administrative counters for this process |
 

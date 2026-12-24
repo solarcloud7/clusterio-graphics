@@ -1,3 +1,5 @@
+import type {BeltLayer, BeltTable} from "../belts/index.js";
+import type {LayerStyle, PipePicture, Region} from "../pipes/index.js";
 import type {Columns1, Dir16, RailProfile} from "../rails/index.js";
 import type {AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, Signal} from "../index.js";
 import type {Readable} from "node:stream";
@@ -138,12 +140,24 @@ export interface ServiceReader extends AssetReader {
   listIcons(category: string): Promise<readonly (IconEntry & {inputs: string; gaps: readonly AssetGap[]})[]>;
 }
 
+export interface TableGap { type: string; name: string; reason: string }
+export interface OriginalSheet { path: string; sha256: string; size: number; width: number; height: number }
+/** The game's own file. Layers of one sheet share its download. */
+export interface WithSheet { readonly source: OriginalSheet; readonly image: ServiceImage }
+export type Belt = BeltTable<BeltLayer & WithSheet>;
+export interface PipeLayer extends LayerStyle, WithSheet { readonly region: Region }
+export interface Pipe { readonly type: string; readonly name: string; readonly pictures: Readonly<Record<PipePicture, readonly PipeLayer[]>> }
+
 export interface ServiceSnapshot extends ServiceReader {
   readonly name: string;
   readonly identity: string;
   readonly revision: string;
   readonly packId?: number;
   readonly definitionIdentity: DefinitionIdentity;
+  /** Every kind of belt with its original sheet. Pass a row to `beltParts` from the `belts` entry point. */
+  getBelts(): Promise<{rows: readonly Belt[]; gaps: readonly TableGap[]}>;
+  /** Every kind of pipe with a named picture for each combination of sides. `pipePicture` names it. */
+  getPipes(): Promise<{rows: readonly Pipe[]; gaps: readonly TableGap[]}>;
   /** Explicitly request ground rail data. The first request may run a private measurement. */
   railProfile(): Promise<RailProfile & {definitionIdentity: DefinitionIdentity}>;
   /** Both checks contact the service. A failed connection rejects. */
