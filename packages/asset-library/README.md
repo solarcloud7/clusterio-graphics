@@ -57,68 +57,60 @@ Original textures keep their full frame layout. Request dimensions or PNG bytes 
 
 ## Machine bodies offline
 
-`@solarcloud7/clusterio-asset-library/machines` works offline in Node and
-browsers. Serve the whole `machines/` directory together when using static
-ES modules. Pass a resolved machine prototype from the same pack as
-your textures. Selection reads no files, decodes no images and uses no entity
-names. It returns a drawing plan for one pose.
+`@solarcloud7/clusterio-asset-library/machines` says which rectangles of which
+original files make up a machine, and where they go. It works in Node and in
+browsers, reads no files and knows no machine by its name. Give it a resolved
+prototype from the same pack as your textures.
 
 ```js
 import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
 
-const picture = machinePicture(prototype, {direction: 4, resolution: 2, frame: 0});
-for (const {path, reason} of picture.gaps) console.warn(path, reason);
-if (picture.bounds) {
-  const {anchorX, anchorY} = picture.bounds;
-  for (const part of picture.layers) {
-    const {filename, rect, x, y, width, height} = part;
-    // Queue the source crop and its destination inside a tightly packed sprite.
-    queueLayer(filename, rect, {x: anchorX + x, y: anchorY + y, width, height}, part);
-  }
+// `drawLayer` is yours: cut `rect` out of `filename`, multiply it by `tint`, and draw it at x and y,
+// `width` by `height` pixels large.
+export function drawMachine(prototype, drawLayer) {
+  const {layers, gaps, bounds} = machinePicture(prototype, {direction: 4});
+  for (const {path, reason} of gaps) console.warn("Missing in the picture:", path, reason);
+  if (!bounds) return;
+  for (const layer of layers) drawLayer(layer, bounds.anchorX + layer.x, bounds.anchorY + layer.y);
+  return {width: bounds.width, height: bounds.height};
 }
 ```
 
-- `direction` is 0, 4, 8 or 12, starting at north. Four-way animations can
-  reuse north. A direction-specific working visual only applies on its side.
-  Set `flipped: true` to select `graphics_set_flipped` or, with `wet: true`,
-  `wet_mining_graphics_set_flipped`. An absent set returns a gap.
-- The selector reads structure, picture, base visualisation, base animation
-  and matching `always_draw` parts. A standalone top-level picture works
-  without a graphics set. `state` defaults to the first declared visual state.
-  `active: true` switches the base from idle to active where available and
-  respects `always_draw_idle_animation`. The caller chooses both inputs.
-  Pass `enabledVisuals` as an array of visual names to include optional
-  `enabled_by_name` parts. These come from the pack's working visuals.
-- `frame` defaults to zero and stops at each layer's last sequence entry or
-  cell. Authored sequence values start at one. The returned frame is zero-based
-  across sheets or stripes and `rect` is local to the selected file. The caller controls
-  timing. Drills use a stopped `waypoint` (zero by default). Set `wet: true`
-  to request the wet graphics set explicitly.
-- `shift` combines authored positions in tiles. Output coordinates already
-  include scale and shift at `32 * resolution` pixels per tile (default 64).
-  For a world draw, add `x` and `y` directly to the entity centre. For a
-  packed image, use the bounds and anchor as above.
-- Layers retain source order and carry render layer, secondary draw order,
-  shadow and tint inputs. The application supplies runtime colours, recipe,
-  activity and connectivity, orders the draws and composites the crops.
-  Shadows are opt-in with `includeShadows: true`.
+To draw on a map, add `x` and `y` to the centre of the entity instead.
 
-The selector also reads lab and generator animations, boiler patches,
-reactor bases, empty beacon sockets, directional fusion generators, pump
-glass, thruster backing, collector underbodies and parked silo assemblies.
-It honours explicit generator directions before reusing the opposite view
-on two-direction generators. Silo launch and delivery parts stay parked
-at frame zero. Tower bases remain usable with an explicit crane geometry
-gap. The application determines visibility of lower collector art at the
-platform edge and supplies occupied modules and moving machinery.
+Every texture of the prototype ends up in exactly one place:
 
-`excluded` identifies parts outside the selected pose, such as lights,
-reflections, ground effects and transition-only visuals. Pipe covers and
-connections are outside the body. `gaps` identifies unsupported or malformed
-parts, including unknown prototype art, unsupported rotations and effects. Usable
-siblings remain available. Bounds are null when no layer was selected.
-There is no icon fallback. Validate the crops against the actual sheets when
-loading the images.
+- `layers` are drawn. Each has a `role`, a word from the same list as for belts
+  and pipes. Only `body` is returned unless you ask for others, such as
+  `roles: ["body", "shadow"]`. Draw a `glow` or `light` with its `blend`.
+- `excluded` are known parts that this picture doesn't show, such as a frozen
+  patch, another direction or a pipe connection.
+- `gaps` are parts that couldn't be selected, also unknown ones from a mod. The
+  layers beside them stay usable. The picture is complete when `gaps` is empty.
+
+Each entry has the `path` in the prototype and a `reason`. `exclusionReasons`
+and `gapReasons` list all reasons. An invalid option, or a graphics set that
+doesn't exist, returns no layers, and `gaps` only says why.
+
+| Option | Meaning |
+| --- | --- |
+| `direction` | 0 north (default), 4 east, 8 south or 12 west |
+| `resolution` | Pixels for each tile, divided by 32. The default is 2 |
+| `frame` | Steps since the start of the animation, from 0. Each layer starts over after its own `frames` steps and moves `speed` steps for each tick at normal speed |
+| `active` | `true` shows the running instead of the idle animation. Effects such as smoke and fire stay excluded |
+| `state`, `waypoint` | A visual state by its name, and a stop of a drill's head. The default is the first one |
+| `wet`, `flipped` | `true` selects the graphics set that the prototype has for it |
+| `enabledVisuals` | Names of optional parts to show, such as the pipes of a foundry |
+
+Layers are in the order of the prototype. Sort them by `renderLayer`, and within
+one by `secondaryDrawOrder`, when other things are drawn between them. Colors that
+depend on the game stay yours: `runtimeTint`, `recipeTint`, `applyTint` and
+`tintAsOverlay` say where one is used. Machines are at rest: the doors of a silo are
+closed and the slots of a beacon are empty. The crane of an agricultural tower is a
+gap, because the game places its parts in three dimensions.
+
+In a browser without a bundler, serve `machines/`, `images/layers.js` and
+`pipes/index.js` from the same folders as in this package.
 
 ## Ground rail bodies
 
