@@ -30,7 +30,7 @@ async function archive(path, mod) {
     await new Promise((ok, fail) => {
       zip.on("error", fail).once("end", ok).on("entry", entry => {
         const [root, ...parts] = entry.fileName.split("/");
-        if (isModRoot(root, mod) && entry.fileName.endsWith(".png")) {
+        if (isModRoot(root, mod) && /\.png$/i.test(entry.fileName)) {
           if (selectedRoot && selectedRoot !== root) return fail(new Error("Multiple mod roots"));
           selectedRoot = root;
           const key = parts.join("/");

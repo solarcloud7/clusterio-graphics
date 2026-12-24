@@ -146,24 +146,28 @@ export function planAsset(pack, query, match) {
   return plan;
 }
 
+// Every asset a requirement stands for. A member with a `reason` can't be drawn, and says nothing about the rest.
 export function* expand(pack, query) {
   if (query.kind === "original") {
-    yield query;
+    yield {query};
     return;
   }
   const found = [...members(pack, query)];
   if (query.name && found.length !== 1) {
-    yield query;
+    yield {query};
     return;
   }
   check(found.length, "Empty family");
   for (const {type, name, prototype} of found) {
-    const states = query.kind === "sprite" && query.state === undefined ? coverageStates(prototype) : [query.state];
-    let present = false;
-    for (const state of states) {
-      present = true;
-      yield {kind: query.kind, type, name, state, capped: query.capped};
+    const member = {kind: query.kind, type, name, capped: query.capped};
+    let states = [query.state];
+    try {
+      if (query.kind === "sprite" && query.state === undefined) states = [...coverageStates(prototype)];
+      check(states.length, "Unsupported or empty state set");
+    } catch (error) {
+      yield {query: member, reason: error.message + " for " + name};
+      continue;
     }
-    check(present, "Unsupported or empty state set for " + name);
+    for (const state of states) yield {query: {...member, state}};
   }
 }

@@ -1,5 +1,7 @@
 import {digest, identity} from "../storage/store.js";
 
+// The selection of a controller that names none, here and in its credential.
+export const controllerDefault = "clusterio.default";
 export const inScope = (scope, name) => name === scope || name.startsWith(scope + ":");
 
 const empty = {state: "untested", checked: 0, requiredGaps: 0, optionalGaps: 0};
@@ -17,7 +19,7 @@ export function requestKey({game, mods, settings}) {
 export function dashboard(state, registry, applicationsFor, scope, downloads) {
   const clients = structuredClone(registry.list());
   const missing = new Map();
-  const exports = [], main = scope ?? "clusterio.default";
+  const exports = [], main = scope ?? controllerDefault;
   let selected = null, key = null;
   for (const [selection, value] of Object.entries(state.selections)) {
     if (scope && !inScope(scope, selection)) continue;
@@ -51,7 +53,7 @@ export function dashboard(state, registry, applicationsFor, scope, downloads) {
       reason = "Waiting for " + missingMods.length + " mod archive(s).";
     } else if (value.phase === "failed") {
       phase = "failed";
-      reason = "Pack resolution failed. Check the client, mod pins and startup settings.";
+      reason = client.reason ?? "Pack resolution failed. Check the client, mod pins and startup settings.";
     } else if (value.phase === "resolving") phase = "resolving";
     else if (phase === "incomplete") reason = "Required artwork is missing.";
     else if (phase === "resolved") reason = "Definitions resolved. No application artwork has been checked.";
