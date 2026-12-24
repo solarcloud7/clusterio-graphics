@@ -1,4 +1,5 @@
 import type {DefinitionIdentity, ModPin, ResolvedDefinitions} from "../index.js";
+import type {LayerRole, Region} from "../pipes/index.js";
 
 // Types marked as internal only describe the functions below. Their names can change.
 
@@ -81,6 +82,15 @@ export interface DefinitionRequest extends RunRequest {
   defines: {prototypes: Prototypes};
   schedule?: <T>(run: () => Promise<T>) => Promise<T>;
 }
+
+/** What a sprite is for, from its `draw_as_` flags. @internal */
+export function layerRole(sprite: object): LayerRole;
+/** @internal */
+export interface Sheet {x: number; y: number; width: number; height: number}
+/** Where the first cell of a sprite is in its file, and the size of each cell. @internal */
+export function sheetOf(sprite: object): Sheet;
+/** The rectangle of a cell, counted from 0. @internal */
+export function sheetCell(sheet: Sheet, index: number, columns: number): Region;
 
 /** Create a map with private inputs and return the verified log. */
 export function createVerified(options: {
