@@ -674,8 +674,8 @@ test("a repair keeps partial artwork through an outage and follows the same reje
   await f.wait(1);
   await f.service.declare("chat", {required: [item]});
   const id = sha(image([77]));
-  const damage = () => rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
-  await damage();
+  await rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  const paint = await readFile(f.roots.paint);
   const publication = f.provider.catalog(1);
   const {fetch} = globalThis;
   const upload = answer => (url, options) => options.method === "PUT" ? answer(url, options) : fetch(url, options);
@@ -706,13 +706,12 @@ test("a repair keeps partial artwork through an outage and follows the same reje
     await interrupt(t, f, upload(answer), state);
     assert.equal(changed.mock.callCount(), 0);
     detach();
-    // The next answer begins with a published pack that has the same damage.
+    // A missing local file by itself leaves the other artwork usable.
+    await rm(f.roots.paint);
     await f.command({action: "rebuild", packId: 1});
-    await f.wait(1, "ready");
-    await damage();
-    await f.command({action: "rebuild", packId: 1});
-    await f.wait(1, "ready");
-    await damage();
+    await f.wait(1, "incomplete");
+    assert.equal(f.provider.status(1).available, true);
+    await writeFile(f.roots.paint, paint);
   }
 });
 
@@ -1507,7 +1506,7 @@ test("a download that another publication started fails only for that publicatio
   }
 });
 
-test("a repair after a reader's rejection stays hidden until it succeeds", async t => {
+test("artwork that a reader was refused comes back once the library accepts a repair, even if a mod file is bad", async t => {
   const f = await environment(t);
   await f.wait(1);
   await f.service.declare("chat", {required: [item]});
@@ -1526,22 +1525,23 @@ test("a repair after a reader's rejection stays hidden until it succeeds", async
   const {fetch} = globalThis;
   await interrupt(t, f, (url, options) => options.method === "PUT" ? respond(403)() : fetch(url, options), "failed");
   assert.equal(changed.mock.callCount(), 0);
-  // The library accepts the controller again, but the controller lacks a good file for the repair.
+  // The library accepts the controller again, but the controller lacks a good file for the repair. That hides
+  // nothing else, and further attempts don't take the artwork away again.
   const paint = await readFile(f.roots.paint);
   for (const [spoil, reason] of [[() => rm(f.roots.paint), "missing"], [() => writeFile(f.roots.paint, "not a mod"), "damaged"]]) {
     await spoil();
     for (let i = 0; i < 2; i++) {
       await f.command({action: "rebuild", packId: 1});
-      await f.wait(1, "waiting");
-      assert.equal(f.provider.status(1).detail, "The mod file paint 1.0.0 is " + reason + ".");
-      assert.equal(f.provider.status(1).available, false);
+      await f.wait(1, "incomplete");
+      await t.waitFor(() => assert.equal(f.provider.status(1).detail, "The mod file paint 1.0.0 is " + reason + "."));
+      assert.equal(f.provider.status(1).available, true);
+      assert.equal(changed.mock.callCount(), 1);
     }
   }
-  assert.equal(changed.mock.callCount(), 0);
   await writeFile(f.roots.paint, paint);
   await f.command({action: "rebuild", packId: 1});
   await f.wait(1, "ready");
-  assert.equal(changed.mock.callCount(), 1);
+  assert.equal(changed.mock.callCount(), 2);
 });
 
 test("a rejection while an archive is being opened stops its upload and closes the file", async t => {

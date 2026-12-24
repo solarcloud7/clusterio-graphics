@@ -140,7 +140,7 @@ export default async function setupController({controller, plugin, logger: outpu
   }
 
   // Withdraw the publication for a synchronization or a reader alike. Replacing the job stops a pending
-  // synchronization. The next one holds back partial artwork.
+  // synchronization. The next one holds back partial artwork until it is over.
   function reject(error) {
     current = {...current, busy: false, held: true, state: failureState(error), detail: explain(error), error};
     schedule();
@@ -201,11 +201,12 @@ export default async function setupController({controller, plugin, logger: outpu
       publication: {revision, fingerprint: revision, open: async () => client.openRevision(revision, {capped: true})}};
   }
 
-  // A repair can still fail while other layers are already usable. After a refusal nothing comes back before the
-  // repair has succeeded, or every retry would publish and withdraw it again.
+  // A repair can still fail while other layers are already usable. After a refusal they wait for the end of the
+  // attempt, because the library could refuse the rest of it as well.
   function offer(job, result) {
     if (!result.revision || !result.missing?.length) return;
-    if (!job.held) publish(job, result);
+    if (job.held) job.partial = result;
+    else publish(job, result);
   }
 
   // An earlier change can still be on its way to the library, so its answer to the next one is a conflict. Read the
@@ -266,6 +267,9 @@ export default async function setupController({controller, plugin, logger: outpu
     failures.failed("synchronization", error);
     if (!error.local && !isOutage(error)) return announce(reject(error));
     // The inputs are unchanged, or refresh would have revoked them. Keep the last verified publication.
+    // If only this controller lacks a good file, the rest of the selection stays usable. One file that never
+    // comes back must not hide the whole pack.
+    if (error.local && job.partial) publish(job, job.partial);
     if (!error.local || !publication) job.state = "waiting";
     job.detail = explain(error);
     job.error = error;
