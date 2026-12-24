@@ -1,5 +1,6 @@
 import {open} from "node:fs/promises";
 import {join} from "node:path";
+import {isOutage} from "./failures.js";
 
 const label = ({name, version}) => name + " " + version;
 // One sentence for one file or for several.
@@ -19,9 +20,8 @@ function unavailable(files) {
   const reason = Object.entries(flaws).map(([flaw, explain]) => explain(files.filter(file => file.flaw === flaw)))
     .filter(Boolean).join(" ");
   const causes = files.filter(({cause}) => cause).map(file => label(file) + ": " + file.cause + ".");
-  // The library refused a damaged file, which counts like any other refusal. The rest is a problem of this controller only.
-  return Object.assign(new Error(["Mod files unavailable.", reason, ...causes].join(" ")),
-    files.some(({flaw}) => flaw === "damaged") ? {reason, status: 400} : {reason, local: true});
+  // Only the files of this controller are bad. That says nothing about the published artwork, as long as the pack is the same.
+  return Object.assign(new Error(["Mod files unavailable.", reason, ...causes].join(" ")), {reason, local: true});
 }
 
 // Reading a little shows whether the content can be read. Some systems open even a folder.
@@ -59,15 +59,17 @@ export async function supplyMods({client, store, missing = [], mods, live}) {
       continue;
     }
     const stream = file.createReadStream();
-    // The upload reports a read failure. A lost connection can leave the stream unread.
-    stream.on("error", () => {});
+    let broken;
+    // A lost connection can leave the stream unread.
+    stream.on("error", error => { broken = error; });
     try {
       await client.upload(pin, stream);
       supplied = true;
     } catch (error) {
-      // A refused file says nothing about the next one.
-      if (error.status !== 400) throw error;
-      failed.push({name, version, flaw: "damaged", cause: error.message});
+      // A disk that fails while the file is sent looks like a failed request. Neither says anything about the next file.
+      if (broken?.syscall === "read" && !isOutage(error)) failed.push({name, version, flaw: "unreadable", cause: broken.code});
+      else if (error.status === 400) failed.push({name, version, flaw: "damaged", cause: error.message});
+      else throw error;
     } finally { stream.destroy(); }
     if (!live()) return {};
   }

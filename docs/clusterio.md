@@ -105,7 +105,7 @@ A waiting controller retries after a connection or archive failure. The same rul
 | Failure | Publication |
 | --- | --- |
 | Connection failure, timeout, HTTP 408, 429 or 5xx | Kept while the pack inputs are unchanged |
-| Repair archive missing from the controller store | Kept. The other artwork stays usable |
+| Repair archive missing, unreadable or damaged in the controller store | Kept. The other artwork stays usable |
 | Changed or deleted pack, another service or selection | Withdrawn |
 | HTTP 401, 403 or 409, or an answer about another selection, generation, revision or icon | Withdrawn, also when a consumer's own read finds it |
 | Service without icon size limits | Withdrawn. The state is `incompatible` until the service is upgraded |

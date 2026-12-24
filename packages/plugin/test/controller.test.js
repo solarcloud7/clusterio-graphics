@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {hash} from "node:crypto";
+import {once} from "node:events";
 import fs from "node:fs";
 import {chmod, mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {syncBuiltinESMExports} from "node:module";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {Readable} from "node:stream";
 import {AsyncHook, ModPack, ModStore} from "@clusterio/lib";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {validateIndex} from "@solarcloud7/clusterio-asset-library/provider";
@@ -676,13 +678,24 @@ test("a repair keeps partial artwork through an outage and follows the same reje
   const paint = await readFile(f.roots.paint);
   const publication = f.provider.catalog(1);
   const {fetch} = globalThis;
-  const upload = answer => (url, options) => options.method === "PUT" ? answer() : fetch(url, options);
-  for (const answer of [fail("ECONNREFUSED"), respond(408), respond(429), respond(503)]) {
+  const upload = answer => (url, options) => options.method === "PUT" ? answer(url, options) : fetch(url, options);
+  // A lost connection also breaks off the reading of the file, which is fine.
+  const lost = async (url, {body}) => {
+    const cause = Object.assign(new Error("read ECONNRESET"), {code: "ECONNRESET", syscall: "read"}), closed = once(body, "close");
+    body.on("error", () => {}).destroy(cause);
+    await closed.catch(() => {});
+    throw new TypeError("fetch failed", {cause});
+  };
+  for (const answer of [fail("ECONNREFUSED"), lost, respond(408), respond(429), respond(503)]) {
     await interrupt(t, f, upload(answer), "waiting");
     assert.equal(f.provider.catalog(1), publication);
     assert.equal(f.provider.status(1).coverage, "incomplete");
   }
-  for (const [answer, state = "waiting"] of [[respond(401)], [respond(403), "failed"], [respond(409)], [respond(400)],
+  // The library refuses the file. The pack is still the same, so the published artwork is, too.
+  await interrupt(t, f, upload(respond(400)), "incomplete");
+  await t.waitFor(() => assert.equal(f.provider.status(1).detail, "The mod file paint 1.0.0 is damaged."));
+  assert.equal(f.provider.catalog(1), publication);
+  for (const [answer, state = "waiting"] of [[respond(401)], [respond(403), "failed"], [respond(409)],
     [respond(404)], [fail("CERT_HAS_EXPIRED")]]) {
     await interrupt(t, f, upload(answer), state);
     assert.equal(f.provider.catalog(1), undefined);
@@ -700,6 +713,50 @@ test("a repair keeps partial artwork through an outage and follows the same reje
     assert.equal(f.provider.status(1).available, true);
     await writeFile(f.roots.paint, paint);
   }
+});
+
+test("bad mod files during a repair are named, and the published artwork stays", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  await f.service.declare("chat", {required: [item]});
+  const id = sha(image([77])), publication = f.provider.catalog(1);
+  const damage = () => rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  await damage();
+  const paint = await readFile(f.roots.paint), {open} = fs.promises;
+  const says = async detail => {
+    await f.command({action: "rebuild", packId: 1});
+    await t.waitFor(() => assert.equal(f.provider.status(1).detail, detail), {timeout: 5000});
+    assert.equal(f.provider.catalog(1), publication);
+    assert.equal(f.provider.status(1).coverage, "incomplete");
+  };
+  // The disk fails in the middle of the file.
+  const {mock} = t.mock.method(fs.promises, "open", async (...args) => {
+    const file = await open(...args);
+    if (!String(args[0]).endsWith("paint_1.0.0.zip")) return file;
+    await file.close();
+    return {read: async () => {}, close: async () => {}, createReadStream: () => Readable.from((async function* () {
+      yield paint.subarray(0, 10);
+      throw Object.assign(new Error("EIO: i/o error, read"), {code: "EIO", syscall: "read"});
+    })())};
+  });
+  syncBuiltinESMExports();
+  try { await says("The controller can't read the mod file paint 1.0.0."); }
+  finally {
+    mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.match(f.warnings.at(-1), /paint 1\.0\.0: EIO\./);
+  await writeFile(f.roots.paint, "not a mod");
+  await says("The mod file paint 1.0.0 is damaged.");
+  await writeFile(f.roots.paint, paint);
+  await f.command({action: "rebuild", packId: 1});
+  await f.wait(1, "ready");
+  // Another checksum makes it another pack.
+  const changed = {...f.paint, sha1: "1".repeat(40)};
+  f.controller.modStore.files.set("paint_1.0.0.zip", changed);
+  f.packs.get(1).mods.set("paint", {...changed, enabled: true});
+  await f.hooks.modPacksUpdated.invoke([f.packs.get(1)]);
+  assert.equal(f.provider.catalog(1), undefined);
 });
 
 test("a failed upload closes an archive that was never read", async t => {
