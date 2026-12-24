@@ -1,4 +1,4 @@
-import {color} from "@solarcloud7/clusterio-asset-library/offline";
+import {color, layerRole, sheetCell, sheetOf} from "@solarcloud7/clusterio-asset-library/offline";
 import {check} from "../storage/store.js";
 
 const compass = ["north", "north-northeast", "northeast", "east-northeast",
@@ -55,10 +55,8 @@ export function railPicture(pictures, type, requested) {
 export function frame(sprite, state, options) {
   check(sprite?.filename && !sprite.stripes && !sprite.filenames && !sprite.apply_runtime_tint,
     "Unsupported sprite definition");
-  const width = sprite.width ?? (Array.isArray(sprite.size) ? sprite.size[0] : sprite.size);
-  const height = sprite.height ?? (Array.isArray(sprite.size) ? sprite.size[1] : sprite.size);
-  // Factorio reads `position` only when both `x` and `y` are 0.
-  const [x, y] = sprite.x || sprite.y ? [sprite.x ?? 0, sprite.y ?? 0] : pair(sprite.position);
+  const sheet = sheetOf(sprite);
+  check([sheet.x, sheet.y].every(Number.isFinite), "Invalid sprite vector");
   const frames = sprite.frame_count ?? 1;
   const directions = sprite.direction_count ?? 1;
   const variations = sprite.variation_count ?? 1;
@@ -75,8 +73,7 @@ export function frame(sprite, state, options) {
   const length = sprite.line_length || (variations > 1 ? variations * frames : frames);
   check(Number.isSafeInteger(length) && length > 0, "Invalid sprite line length");
   const ordinal = (row * variations + variant) * frames + position;
-  const region = {left: x + (ordinal % length) * width,
-    top: y + Math.floor(ordinal / length) * height, width, height};
+  const region = sheetCell(sheet, ordinal, length);
   const [sx, sy] = pair(sprite.shift);
   const [dx, dy] = pair(options.shift);
   const scale = sprite.scale ?? 1;
@@ -113,7 +110,7 @@ export function spriteLayers(prototype, state, layer, gap, type = prototype.type
     const layers = source?.layers ? Object.values(source.layers) : [source];
     check(layers.length && (count += layers.length) <= 256, "Invalid sprite layer count");
     for (const sprite of layers) {
-      const part = sprite?.draw_as_shadow ? "shadow" : sprite?.draw_as_light ? "light" : role;
+      const kind = layerRole(sprite ?? {}), part = kind === "shadow" || kind === "light" ? kind : role;
       try {
         const transform = frame(sprite, state, typeof options === "function" ? options(sprite) : options);
         layer(part, sprite.filename, {...transform, section: role});

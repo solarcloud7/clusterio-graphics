@@ -1,0 +1,26 @@
+// What an application may ask for. A wrong or misspelled option is refused, because ignoring it would give another picture.
+import {layerRoles} from "../pipes/index.js";
+import {natural} from "./frames.js";
+
+const flag = value => typeof value === "boolean";
+const allowed = {
+  direction: [value => [0, 4, 8, 12].includes(value), "invalid-direction"],
+  pixelsPerTile: [value => Number.isFinite(value) && value > 0, "invalid-pixels-per-tile"],
+  frame: [natural, "invalid-frame"],
+  waypoint: [natural, "invalid-waypoint"],
+  state: [value => typeof value === "string", "invalid-state"],
+  active: [flag, "invalid-flag"],
+  wet: [flag, "invalid-flag"],
+  flipped: [flag, "invalid-flag"],
+  enabledVisuals: [value => Array.isArray(value) && value.every(name => typeof name === "string" && name), "invalid-visuals"],
+  roles: [value => Array.isArray(value) && value.every(role => layerRoles.includes(role)), "invalid-roles"],
+};
+
+export function optionGaps(options) {
+  if (options === null || typeof options !== "object" || Array.isArray(options)) return [{path: "options", reason: "invalid-options"}];
+  return Object.entries(options).flatMap(([path, value]) => {
+    if (!Object.hasOwn(allowed, path)) return [{path, reason: "unknown-option"}];
+    const [valid, reason] = allowed[path];
+    return value === undefined || valid(value) ? [] : [{path, reason}];
+  });
+}
