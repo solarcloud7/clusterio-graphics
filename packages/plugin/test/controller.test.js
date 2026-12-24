@@ -20,7 +20,7 @@ import setupController from "../controller/index.js";
 import {explain, failureLog, isOutage, isRejection, tidy} from "../controller/failures.js";
 import {describePack} from "../controller/pack.js";
 import {recorder} from "./artwork-fixture.mjs";
-import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, ExportRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
+import {AccountCheckRequest, ArtworkChangedEvent, ArtworkRequest, ClientDownloadRequest, ExportRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
 
 const game = "2.1.25";
 const base = {name: "base", version: game, enabled: true};
@@ -301,9 +301,12 @@ test("a repair under the same revision replaces the publication once so consumer
   await t.waitFor(() => assert.equal(f.warnings.filter(text => /unavailable/.test(text)).length, 2));
   assert.equal(partial.identity, before.identity);
   assert.equal(changed.mock.callCount(), 0);
+  const {mock: sent} = t.mock.method(f.controller.subscriptions, "broadcast");
   for (const [name, mod] of saved) files.set(name, mod);
   await f.command({action: "rebuild", packId: 1});
   await f.wait(1, "ready");
+  const told = sent.calls.flatMap(({arguments: [event]}) => event instanceof ArtworkChangedEvent ? event.updates : []);
+  assert.deepEqual(told.map(({id}) => id), ["items"], "An open page doesn't list the restored icon");
   assert.equal(f.provider.catalog(1).revision, revision);
   assert.equal(f.provider.catalog(1).fingerprint, fingerprint);
   assert.throws(partial.assertCurrent, /Stale/);

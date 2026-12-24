@@ -30,7 +30,7 @@ export async function artworkFixture(t, {run = assert.fail, register, modPacks =
   const port = Number(new URL(http.url).port);
   const {open, denied, handlers, controller: links} = cluster(), {control, link, status} = open();
   const fields = {"asset_library.service_url": http.url, ...extra};
-  const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "shutdown"]
+  const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "modsUpdated", "shutdown"]
     .map(key => [key, new AsyncHook()]));
   const controller = {
     ...links, hooks, config: {get: key => fields[key]}, modPacks, modStore,

@@ -2,6 +2,7 @@ import {randomUUID} from "node:crypto";
 import {ArtworkRequest} from "../index.js";
 import {pairKey} from "./exports.js";
 import {explain, isTimeout, isUnanswered} from "./failures.js";
+import {busy} from "./items.js";
 
 // Bound each control message. Retain a verified response only while it is
 // crossing the link. Subsequent chunks never cause another service read.
@@ -52,7 +53,10 @@ export function attachArtwork(controller, failures, current, items, setup, unlis
         return send(transfer, state);
       }
       if (action === "sources") result = {sources: await client.listSources()};
-      else if (listing) result = await items.handle(request, src, answered);
+      else if (listing) {
+        result = await items.handle(request, src, answered);
+        if (action === "items" && result === busy) unlisted();
+      }
       else if (action === "list") result = await client.listArtwork(id, request);
       else {
         let occupied = pending;

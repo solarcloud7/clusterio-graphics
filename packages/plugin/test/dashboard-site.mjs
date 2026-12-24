@@ -20,7 +20,7 @@ const webUi = dirname(createRequire(import.meta.url).resolve("@clusterio/web_ui/
 const entry = "src/dashboard-host.jsx";
 const host = `
 import "./style.css";
-import React from "react";
+import React, {useEffect, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {BrowserRouter} from "react-router-dom";
 import {ConfigProvider, theme} from "antd";
@@ -50,8 +50,13 @@ const roles = permissions => [{id: 1, name: "Viewer", permissions}];
 const asJson = value => JSON.parse(JSON.stringify(value));
 window.connection = {
   receive(name, data) { const {Event, handler} = handlers.get(name); handler(Event.fromJSON(data)); },
-  change(event) { connector.valid = event === "connect"; for (const listener of listeners[event]) listener(); },
-  allow(permissions) { control.accountRoles = roles(permissions); for (const listener of accountListeners) listener({name: control.accountName, roles: control.accountRoles}); },
+  // Clusterio only knows the account while it is connected.
+  change(event) {
+    connector.valid = event === "connect";
+    window.connection.allow(connector.valid ? window.permissions : null);
+    for (const listener of [...listeners[event]]) listener();
+  },
+  allow(permissions) { control.accountRoles = permissions && roles(permissions); for (const listener of accountListeners) listener({name: control.accountName, roles: control.accountRoles}); },
 };
 window.cluster = {instances: store(lib.InstanceDetails, window.clusterRows?.instances), modPacks: store(lib.ModPack, window.clusterRows?.modPacks)};
 const control = {
@@ -66,9 +71,18 @@ const control = {
 };
 await lib.PluginLoader.load({type: "web", context: {control}, logger: lib.logger, installed: [plugin], load: [plugin]});
 control.pages = (await control.hooks.pages.collectEntries()).flatMap(([, pages]) => pages);
+// Clusterio's App replaces every page when a session ended, and shows it again after the next connection.
+function App() {
+  const [connected, setConnected] = useState(true);
+  useEffect(() => {
+    connector.on("connect", () => setConnected(true));
+    connector.on("close", () => setConnected(false));
+  }, []);
+  return connected ? <SiteLayout/> : <h1>Connecting</h1>;
+}
 createRoot(document.getElementById("root")).render(
   <ConfigProvider theme={{algorithm: theme.darkAlgorithm}}>
-    <ControlContext.Provider value={control}><BrowserRouter><SiteLayout/></BrowserRouter></ControlContext.Provider>
+    <ControlContext.Provider value={control}><BrowserRouter><App/></BrowserRouter></ControlContext.Provider>
   </ConfigProvider>);
 `;
 

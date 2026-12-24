@@ -43,6 +43,7 @@ function scripted(t, {reply = answer, account} = {}) {
 const never = {busy: 3_600_000, idle: 3_600_000};
 // A busy computer can take much longer than usual.
 const until = (t, check) => t.waitFor(check, {timeout: 10_000});
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const settle = async () => { for (let i = 0; i < 5; i++) await turn(); };
 
 test("a page gets the whole status once and then only the parts that changed", async t => {
@@ -107,7 +108,7 @@ test("a page that opens during a read hears at once what is known, and then the 
   assert.deepEqual(late.all(), first.all());
 });
 
-test("a change right after a page subscribed isn't undone by the answer to its subscription", async t => {
+test("a change made while a page subscribes reaches it, and so does a second one in the same millisecond", async t => {
   // Even two changes in the same millisecond are both seen.
   t.mock.timers.enable({apis: ["Date"], now: 1_000_000});
   const {open, controller} = cluster(), events = announcer(controller, LibraryStatusEvent, () => {});
@@ -237,7 +238,7 @@ test("a page that lost its connection catches up, and a resumed one asks only fo
   assert.deepEqual([page.rows.synced, page.value("choices")], [true, s.choices]);
   // Somebody who comes back to the page has everything but the last change.
   page.leave();
-  await new Promise(resolve => setTimeout(resolve, 5));
+  await wait(5);
   await settle();
   const other = watch(s.open());
   s.choices = [];
@@ -249,7 +250,7 @@ test("a page that lost its connection catches up, and a resumed one asks only fo
   assert.deepEqual([page.events[0], page.all()], [["choices"], other.all()]);
 });
 
-test("a new account is tested once its token is saved, never with the old token", async t => {
+test("a new account is tested as a whole, also when only its name changes", async t => {
   const f = await artworkFixture(t, {fields: {"controller.factorio_username": "old", "controller.factorio_token": "old-token"}, readMs: never});
   const checks = [], {fetch} = globalThis;
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -265,13 +266,18 @@ test("a new account is tested once its token is saved, never with the old token"
   const page = watch(f), set = async (field, value) => {
     f.fields[field] = value;
     await f.hooks.controllerConfigFieldChanged.invoke(field);
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await wait(100);
   };
   await until(t, () => assert.ok(page.value("downloads")?.accountTestedAt));
   await set("controller.factorio_username", "new");
+  // Something else happens between the two.
+  await set("asset_library.instance_artwork", {});
   await set("controller.factorio_token", "new-token");
   await until(t, () => assert.deepEqual([page.value("downloads").username, !!page.value("downloads").accountTestedAt], ["new", true]));
   assert.deepEqual(checks, ["old old-token", "new new-token"]);
+  await set("controller.factorio_username", "corrected");
+  await until(t, () => assert.deepEqual([page.value("downloads").username, !!page.value("downloads").accountTestedAt], ["corrected", true]));
+  assert.deepEqual(checks.slice(2), ["corrected new-token"]);
 });
 
 const items = {item: {item: ["iron-plate"]}, fluid: {fluid: ["water"]}, recipe: {recipe: ["iron-plate"]}};
@@ -325,7 +331,7 @@ test("the items are announced for each publication and problem, and not for a re
     await act();
     await until(t, () => assert.ok(page.stamp("items") > stamp));
   };
-  await new Promise(resolve => setTimeout(resolve, 200));
+  await wait(200);
   await next(() => f.choose(null));
   await next(() => f.choose(1));
   await f.available();
@@ -334,23 +340,111 @@ test("the items are announced for each publication and problem, and not for a re
   const stamp = page.stamp("items");
   await f.control.send(new LibraryCommand("rebuild", 1));
   await until(t, () => assert.equal(f.provider.status(1).state, "resolved"));
-  await new Promise(resolve => setTimeout(resolve, 200));
+  await wait(200);
   assert.equal(page.stamp("items"), stamp);
 });
 
-test("a list that failed is announced again as soon as the library answers", async t => {
-  const f = await packFixture(t, {items, readMs: {busy: 100, idle: 100}});
+test("lists that failed or were too many are announced again, once for each answer of the library", async t => {
+  const f = await packFixture(t, {items, readMs: never});
   await f.available();
   const page = watch(f, ArtworkChangedEvent);
   await until(t, () => assert.ok(page.stamp("files")));
-  // Only the list of items fails, so nothing else tells the controller about it.
+  // The controller looks again, and finds the same as before.
+  async function look() {
+    await wait(200);
+    page.events.length = 0;
+    await f.hooks.modPacksUpdated.invoke([]);
+    await wait(200);
+    return page.events.splice(0);
+  }
+  assert.deepEqual(await look(), []);
+  const ask = data => f.control.send(new ArtworkRequest(data)), list = {action: "items", search: "", offset: 0, limit: 10};
   const {fetch} = globalThis;
-  const {mock} = t.mock.method(globalThis, "fetch", async (url, options) => url.includes("/snapshot") || url.includes("/revisions/")
-    ? Response.json({error: "Busy"}, {status: 503}) : fetch(url, options));
-  const before = page.stamp("items");
-  const list = () => f.control.send(new ArtworkRequest({action: "items", search: "", offset: 0, limit: 10}));
-  assert.ok((await list()).error);
-  mock.restore();
-  await until(t, () => assert.ok(page.stamp("items") > before));
-  assert.equal((await list()).total, 3);
+  for (const [data, address] of [[{action: "sources"}, "/sources"], [list, "/revisions/"]]) {
+    // Only the request of the page fails, so nothing else tells the controller about it.
+    const {mock} = t.mock.method(globalThis, "fetch", async (url, options) => url.includes(address)
+      ? Response.json({error: "Not now"}, {status: 503}) : fetch(url, options));
+    for (let i = 0; i < 3; i++) assert.ok((await ask(data)).error);
+    mock.restore();
+    assert.deepEqual([await look(), await look()], [[["files", "items"]], []], data.action);
+    assert.equal((await ask(data)).error, undefined);
+  }
+  // More at once than one page may have.
+  const replies = await Promise.all(Array.from({length: 9}, () => ask(list)));
+  assert.equal(replies.filter(({error}) => /busy/.test(error)).length, 5);
+  assert.deepEqual([await look(), await look()], [[["files", "items"]], []]);
+});
+
+test("a mod file that stays missing is announced once, and not at every new attempt", async t => {
+  const f = await packFixture(t, {items, readMs: never}), missing = "The mod file lost 1.0.0 is missing.";
+  await f.available();
+  // Clusterio's administrators have the status and the lists without any permission of this plugin.
+  const tab = f.open({permissions: ["core.admin"]}), page = watch(tab), lists = watch(tab, ArtworkChangedEvent), shown = [];
+  const list = async () => shown.push((await tab.control.send(new ArtworkRequest({action: "items", search: "", offset: 0, limit: 10}))).error);
+  await until(t, () => assert.ok(page.value("library") && lists.stamp("files")));
+  lists.rows.subscribe(event => event && list());
+  await settle();
+  f.pack.mods.set("lost", {name: "lost", version: "1.0.0", sha1: "1".repeat(40), enabled: true});
+  await f.hooks.modPacksUpdated.invoke([f.pack]);
+  await until(t, () => assert.deepEqual([page.value("selected").state, page.value("selected").reason], ["failed", missing]));
+  await until(t, () => assert.equal(shown.at(-1), missing));
+  await wait(200);
+  page.events.length = lists.events.length = 0;
+  for (let i = 0; i < 3; i++) {
+    await f.control.send(new LibraryCommand("rebuild", 1));
+    await until(t, () => assert.equal(f.provider.status(1).state, "waiting"));
+    await wait(100);
+  }
+  assert.deepEqual([page.events, lists.events, f.denied], [[], [], []]);
+});
+
+test("an export is announced when it starts, ends and fails, and when another mod file changes its pack", {timeout: 60_000}, async t => {
+  let held = Promise.resolve();
+  const release = Promise.withResolvers();
+  // The service waits for Factorio before it closes, also after a failed check.
+  t.after(() => release.resolve());
+  const f = await packFixture(t, {items, readMs: never, hold: () => held}), page = watch(f), pack = f.packs.get(2);
+  await f.available();
+  const row = () => page.value("exports")?.find(({packId}) => packId === 2);
+  const start = async () => assert.deepEqual(await f.control.send(new ExportRequest({packId: 2, version: "2.1.25"})), {});
+  // Only the second pack has the paint, and takes it as the controller has it.
+  f.pack.mods.delete("paint");
+  await f.hooks.modPacksUpdated.invoke([f.pack]);
+  await until(t, () => assert.equal(f.provider.status(1).state, "resolved"));
+  delete pack.mods.get("paint").sha1;
+  pack.settings.startup.set("option", {value: 1});
+  held = release.promise;
+  await start();
+  await until(t, () => assert.equal(row()?.state, "working"));
+  release.resolve();
+  await until(t, () => assert.equal(row().state, "ready"));
+  f.controller.modStore.files.set("paint_1.0.0.zip", {...f.controller.modStore.files.get("paint_1.0.0.zip"), sha1: "2".repeat(40)});
+  await f.hooks.modsUpdated.invoke([]);
+  await until(t, () => assert.equal(row().state, "changed"));
+  pack.mods.set("lost", {name: "lost", version: "1.0.0", sha1: "1".repeat(40), enabled: true});
+  await start();
+  await until(t, () => assert.deepEqual([row().state, /lost 1\.0\.0/.test(row().reason)], ["failed", true]));
+});
+
+test("a tab that lost the permission no longer counts, and a stopped controller asks and says nothing", async t => {
+  const f = await packFixture(t, {items, readMs: {busy: 50, idle: 50}});
+  await f.available();
+  const asked = [], {fetch} = globalThis;
+  t.mock.method(globalThis, "fetch", (url, options) => {
+    asked.push(new URL(url).pathname.split("/").at(-1));
+    return fetch(url, options);
+  });
+  const tab = f.open(), page = watch(tab), lists = watch(tab, ArtworkChangedEvent);
+  await until(t, () => assert.ok(page.value("library") && lists.stamp("files")));
+  tab.allow(["asset_library.browse"]);
+  await wait(200);
+  asked.length = 0;
+  await until(t, () => assert.ok(asked.filter(name => name === "sources").length > 2));
+  assert.ok(!asked.includes("dashboard"), "Nobody may see the status now");
+  const other = watch(f);
+  await until(t, () => assert.ok(other.value("library")));
+  other.events.length = lists.events.length = 0;
+  await f.hooks.shutdown.invoke();
+  await wait(300);
+  assert.deepEqual([other.events, lists.events], [[], []]);
 });

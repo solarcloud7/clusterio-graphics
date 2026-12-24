@@ -68,10 +68,10 @@ const withoutProgress = downloads => downloads?.current ? {...downloads, current
 
 const same = account => account && hash("sha256", JSON.stringify([account.username, account.token]));
 
-// `folder` checks a new place for Factorio versions, if this controller decides that. `setup` says what the connection still needs. `target` names the release an account is tested with,
+// `folder` checks a new place for Factorio versions, if this controller decides that. `setup` says what the connection still needs. `target` names the release an account is tested with, `saving` says that the saved account is only half of a new one,
 // and `inputKey` identifies a pack as it is now with one Factorio version.
 export function attachStatus(controller, failures, current, account = () => undefined, {setup = () => undefined, audit = () => {}, target = async () => undefined,
-  inputKey = () => undefined, jobs = () => [], jobOf = () => undefined, choices = () => [],
+  saving = () => false, inputKey = () => undefined, jobs = () => [], jobOf = () => undefined, choices = () => [],
   folder = () => undefined, retestMs = 5 * 60_000, readMs = defaultReadMs} = {}) {
   let tested, testing;
   const events = announcer(controller, LibraryStatusEvent, () => changed());
@@ -119,7 +119,7 @@ export function attachStatus(controller, failures, current, account = () => unde
   function testSaved(client, saved) {
     const key = same(saved);
     const unanswered = tested?.error && !tested.refused && Date.now() - Date.parse(tested.at) > retestMs;
-    if (!key || tested?.key === key && !unanswered || testing === key) return;
+    if (!key || saving() || tested?.key === key && !unanswered || testing === key) return;
     testing = key;
     void test(client, saved).finally(() => {
       if (testing === key) testing = undefined;
@@ -142,7 +142,7 @@ export function attachStatus(controller, failures, current, account = () => unde
         testSaved(client, saved);
         const known = tested && tested.key === same(saved) ? tested : undefined;
         Object.assign(snapshot.downloads, {account: !!saved, username: saved?.username ?? null, movable: !!folder(),
-          accountTestedAt: known?.at ?? null, accountError: known?.error ?? null, accountRefused: !!known?.refused, accountChecking: !known && !!testing});
+          accountTestedAt: known?.at ?? null, accountError: known?.error ?? null, accountRefused: !!known?.refused, accountChecking: !known && (!!testing || saving())});
       }
       const rows = exportStates(snapshot, inputKey, jobOf, pair => pair.packId === pack?.id && pair.version === job?.spec?.game, !!job?.busy);
       if (problem && job.spec) {

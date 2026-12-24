@@ -36,9 +36,9 @@ export function announcer(controller, Event, onWatch) {
       });
       controller.subscriptions.broadcast(new Event(updates));
     },
-    // Clusterio doesn't say when a tab was closed, but its connection is gone then.
+    // Clusterio doesn't say when a tab was closed or lost the permission. This throws then.
     watched() {
-      for (const id of pages) if (!controller.wsServer?.controlConnections.has(id)) pages.delete(id);
+      for (const id of pages) try { controller.wsServer.controlConnections.get(id).user.checkPermission(Event.permission); } catch { pages.delete(id); }
       return pages.size > 0;
     },
     forget() { rows.clear(); },

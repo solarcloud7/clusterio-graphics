@@ -7,6 +7,8 @@ const perConnection = 4, inTotal = 32;
 const maxPicture = 80 * 1024;
 
 export const words = text => text.toLowerCase().split(/[\s_-]+/).filter(Boolean);
+// Only for a moment, so whoever gets this for a list is told when to ask again.
+export const busy = Object.freeze({error: "The library is busy. Try again shortly."});
 const changed = () => ({state: "changed", error: "The selected pack changed. Load its items again."});
 const key = ({type, name}) => JSON.stringify([type, name]);
 const isName = value => typeof value === "string" && value.length > 0 && value.length <= 512;
@@ -119,7 +121,7 @@ export function itemReader(current, openSnapshot, limits = {active: new Map(), t
     has: id => view?.id === id,
     async handle(request, src, answered = () => {}) {
       const own = active.get(src.id) ?? 0;
-      if (own >= perConnection || limits.total >= inTotal) return {error: "The library is busy. Try again shortly."};
+      if (own >= perConnection || limits.total >= inTotal) return busy;
       active.set(src.id, own + 1);
       limits.total++;
       try { return await (request.action === "items" ? list(request, answered) : pictures(request, answered)); }
