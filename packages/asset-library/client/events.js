@@ -31,7 +31,7 @@ export function follow(io, pollMs) {
 
   function tell(change) {
     told = true;
-    for (const listener of [...listeners]) listener(change);
+    for (const listener of listeners) listener(change);
   }
 
   async function run(signal) {

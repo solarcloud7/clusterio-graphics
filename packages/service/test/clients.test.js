@@ -584,6 +584,8 @@ test("a client that breaks and is repaired is announced, and an unchanged one ne
   await api.status(selection);
   await new Promise(done => { setImmediate(done); });
   seen.length = 0;
+  // Another wrong file is read again, with the same result.
+  await writeFile(f.file, image([7]));
   await api.status(selection);
   await new Promise(done => { setImmediate(done); });
   assert.deepEqual(seen, []);

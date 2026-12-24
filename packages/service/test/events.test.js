@@ -45,6 +45,8 @@ test("everything that changes in the service is announced by name and never by c
   assert.deepEqual(await during(() => service.importInstallation(f.registration)), [["dashboard", "selections", "sources"], "all"]);
   assert.deepEqual(await during(retry), [both, ["default"]], "It misses only the mod now");
   assert.deepEqual(await during(retry), [[], []], "It still misses the mod");
+  assert.deepEqual(await during(() => service.declare("early", {required: [signal]})), [both, ["default"]]);
+  await service.declare("early", null);
   assert.deepEqual(await during(() => service.importMod(f.paint, [f.bytes])), [["sources"], []]);
   assert.deepEqual(await during(() => service.importMod(f.paint, [f.bytes])), [[], []]);
   assert.deepEqual(await during(retry), [both, ["default"]]);
