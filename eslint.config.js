@@ -24,7 +24,7 @@ export default [
   },
   {
     // The dashboard tests also pass functions to a browser.
-    files: ["packages/plugin/web/**", "packages/plugin/test/*dashboard.mjs"],
+    files: ["packages/plugin/web/**", "packages/plugin/test/*dashboard.browser.mjs"],
     languageOptions: {globals: readable(["document", "window", "getComputedStyle", "innerHeight", "innerWidth",
       "location", "history", "Image", "IntersectionObserver", "ResizeObserver", "requestAnimationFrame",
       "cancelAnimationFrame"])},
@@ -36,7 +36,7 @@ export default [
   },
   {
     // Found when this check was added, and still to be fixed there. Remove each line with its fix.
-    files: ["packages/service/src/acquisition/clients.js", "packages/plugin/test/status-dashboard.mjs",
+    files: ["packages/service/src/acquisition/clients.js", "packages/plugin/test/status-dashboard.browser.mjs",
       "packages/plugin/web/instances-view.js"],
     rules: {"no-unused-vars": ["warn", unused], "no-fallthrough": "warn"},
   },

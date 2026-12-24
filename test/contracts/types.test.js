@@ -8,6 +8,7 @@ import {buildFixture} from "../fixtures/open-chat-relay.mjs";
 import {item, scenario, settings, signal, strip} from "../fixtures/lifecycle.mjs";
 import {tracks} from "../fixtures/rails.mjs";
 import {problems} from "./compile.mjs";
+import {openBelts} from "./setup.mjs";
 
 const name = "@solarcloud7/clusterio-asset-library";
 const manifest = JSON.parse(await readFile(new URL("../../packages/asset-library/package.json", import.meta.url)));
@@ -84,6 +85,13 @@ test("a rail profile matches its type", async t => {
   const profile = await (await client.principal().snapshot()).railProfile();
   assert.ok(profile.rows.length);
   assert.deepEqual(problems([["Awaited<ReturnType<library.ServiceSnapshot[\"railProfile\"]>>", profile]]), []);
+});
+
+test("belts and pipes match their types", async t => {
+  const snapshot = await openBelts(t), belts = await snapshot.getBelts(), pipes = await snapshot.getPipes();
+  assert.ok(belts.rows.length && belts.gaps.length && pipes.rows.length);
+  assert.deepEqual(problems([["Awaited<ReturnType<library.ServiceSnapshot[\"getBelts\"]>>", belts],
+    ["Awaited<ReturnType<library.ServiceSnapshot[\"getPipes\"]>>", pipes]]), []);
 });
 
 test("the objects of a controller connection and the file readers match their types", async t => {

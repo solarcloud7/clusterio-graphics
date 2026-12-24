@@ -177,3 +177,23 @@ export async function kit() {
   await library.stop();
   return [connection, library.plugin.assetLibrary, library.warnings];
 }
+
+import {beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";
+import {pipePicture} from "@solarcloud7/clusterio-asset-library/pipes";
+async function beltsAndPipes() {
+  const snapshot = await AssetLibrary.connectService({url: "http://localhost", token: "x"}).forPack("default").snapshot();
+  const [belt] = (await snapshot.getBelts()).rows;
+  const {parts, unknown} = beltParts(belt, {direction: 4, shape: "left", frame: beltFrame(belt, {tick: 3, x: 1, y: 2})});
+  const [{image, region: {left}}] = parts[0].layers, end: "start" | "end" | undefined = unknown[0];
+  if (parts[0].role === "body") await image.toPNG();
+  const [pipe] = (await snapshot.getPipes()).rows;
+  const [layer] = pipe.pictures[pipePicture({north: true, east: false, south: false, west: true})];
+  const png: Buffer | undefined = layer.role === "shadow" ? undefined : await layer.image.toPNG();
+  // @ts-expect-error A misspelled value is found before it runs.
+  if (layer.role === "shade") return;
+  // @ts-expect-error A belt leads in one of four directions.
+  beltParts(belt, {direction: 2});
+  // @ts-expect-error All four sides must be known.
+  pipePicture({north: true});
+  return {left, end, png};
+}

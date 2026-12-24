@@ -2,7 +2,8 @@ export function color(value) {
   if (!value) return [1, 1, 1, 1];
   const rgba = Array.isArray(value) ? value : [value.r, value.g, value.b, value.a];
   const unit = rgba.some(v => v > 1) ? 255 : 1;
-  return [0, 1, 2, 3].map(i => Math.max(0, Math.min(1, (rgba[i] ?? unit) / unit)));
+  // Factorio's defaults: no color and full opacity.
+  return [0, 0, 0, unit].map((missing, i) => Math.max(0, Math.min(1, (rgba[i] ?? missing) / unit)));
 }
 
 export function composite(output, data, side, left, top, tint) {

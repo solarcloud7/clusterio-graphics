@@ -12,7 +12,7 @@ import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import setupController from "../controller/index.js";
 import {describePack} from "../controller/pack.js";
 import {listen, openService} from "../../service/src/index.js";
-import {ArtworkRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
+import {LibraryCommand, plugin} from "../index.js";
 import {sample, sampleArchive, startupKey} from "../../../test/fixtures/startup.mjs";
 
 const [dataDir, staged] = process.argv.slice(2);
@@ -56,7 +56,7 @@ const controller = {config, hooks, modPacks: packs, instances: new Map(),
   modStore: new ModStore(modsDir, new Map(list.map(pin => [pin.name + "_" + pin.version + ".zip", pin]))),
   handle(type, handle) {
     if (type === LibraryCommand) command = handle;
-    else assert.ok(type === ArtworkRequest || type === LibraryStatusRequest);
+    else assert.ok(plugin.messages.includes(type), type.name);
   },
   sendTo() { throw new Error("Unexpected host access"); },
 };

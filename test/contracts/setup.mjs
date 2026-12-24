@@ -3,10 +3,12 @@ import {hash} from "node:crypto";
 import {readFile, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+import {pipePictures} from "@solarcloud7/clusterio-asset-library/pipes";
 import setupController from "../../packages/plugin/controller/index.js";
 import {listen, openService} from "../../packages/service/src/index.js";
 import {fixtureSources} from "../fixtures/open-chat-relay.mjs";
-import {emitDump, installation} from "../fixtures/installation.mjs";
+import {emitDump, image, installation} from "../fixtures/installation.mjs";
+import {prototypes, scenario} from "../fixtures/lifecycle.mjs";
 
 // A service with the generated mod of the Chat Relay contract.
 export async function open(t, options) {
@@ -56,4 +58,21 @@ export async function openController(t, {dir, game, mods: [base], sample, http},
   const plugins = {checkEnabled: key => key === name, waitFor: async key => key === name ? provider : undefined};
   const context = {controller, plugins, logger: {warn: t.diagnostic.bind(t)}};
   return {connection: await AssetLibrary.connect(context), context, provider, fields, rebuild: () => handlers.get("LibraryCommand")({action: "rebuild", packId: 1})};
+}
+
+// A service snapshot with one belt and one pipe. Both use the same generated sheet.
+export async function openBelts(t) {
+  const f = await scenario(t), filename = "__base__/belt.png";
+  await writeFile(join(f.client, "data/base/belt.png"), image(Array.from({length: 40}, (_, i) => i), 2));
+  const pictures = Object.fromEntries(pipePictures.map((name, x) => [name, {filename, size: 1, x: x % 2, y: x >> 1}]));
+  const animation = {filename, size: 1, frame_count: 2, direction_count: 20};
+  const service = await openService({...f.options, run: (binary, args, {cwd}) => emitDump(cwd, {...prototypes(), pipe: {pipe: {pictures}},
+    "transport-belt": {"turbo-transport-belt": {speed: 0.125, belt_animation_set: {animation_set: animation}}, bare: {speed: 1}}})});
+  const http = await listen(service, {readToken: "read"});
+  const client = AssetLibrary.connectService({url: http.url, token: "read"});
+  t.after(async () => { await client.close(); await http.close(); await service.close(); });
+  await service.importInstallation(f.registration);
+  await service.importMod(f.paint, [f.bytes]);
+  await service.select("default", f.spec);
+  return client.principal().snapshot();
 }

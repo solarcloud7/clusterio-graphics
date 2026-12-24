@@ -8,12 +8,12 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "pnpm run lint && pnpm run test:types && pnpm run test:javascript && pnpm run test:standalone && pnpm run test:controller",
+    "test": "pnpm run lint && pnpm run test:types && pnpm run test:standalone && pnpm run test:controller",
     "lint": "eslint .",
     "test:standalone": "node --import ./test/fixtures/standalone.mjs --test test/*.test.js test/contracts/*.test.js test/end-to-end/*.test.js packages/service/test/*.test.js packages/asset-library/test/*.test.js",
     "test:controller": "node --test packages/plugin/test/*.test.js",
-    "test:types": "tsc --noEmit --strict --target es2024 --module nodenext test/types/consumer.mts",
-    "test:javascript": "tsc -p packages/asset-library/tsconfig.json",
+    "test:browser": "node --test packages/*/test/*.browser.mjs",
+    "test:types": "tsc --noEmit --strict --target es2024 --module nodenext test/types/consumer.mts && tsc -p packages/asset-library/tsconfig.json",
     "test:package": "pnpm --filter @solarcloud7/clusterio-asset-library-plugin build && node ci/package.mjs",
     "test:relay": "pnpm run test:package --relay",
     "test:principal": "node packages/plugin/test/real-principal.mjs",

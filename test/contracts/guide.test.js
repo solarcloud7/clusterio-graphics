@@ -8,6 +8,7 @@ import {listen, openService} from "../../packages/service/src/index.js";
 import {buildFixture} from "../fixtures/open-chat-relay.mjs";
 import {emitDump} from "../fixtures/installation.mjs";
 import {prototypes, scenario} from "../fixtures/lifecycle.mjs";
+import {openBelts} from "./setup.mjs";
 
 const docs = new URL("../../docs/", import.meta.url);
 const read = page => readFile(new URL(page, docs), "utf8").then(text => text.replaceAll("\r\n", "\n"));
@@ -29,7 +30,7 @@ async function run(code, scope = {}, modules = {}) {
   return exported;
 }
 
-const covered = {"consumers/integrating.md": 6, "consumers/service.md": 5, "consumers/blueprints.md": 2, "chat-relay.md": 1};
+const covered = {"consumers/atlas.md": 1, "consumers/integrating.md": 6, "consumers/service.md": 5, "consumers/blueprints.md": 2, "chat-relay.md": 1};
 
 test("no page of the consumer guide has an example without a test", async () => {
   const pages = (await readdir(new URL("consumers/", docs))).map(page => "consumers/" + page);
@@ -102,6 +103,16 @@ test("the Chat Relay example reviews one snapshot", async () => {
   const {identity, rows} = await review((await AssetLibrary.connect(kit.context)).principal());
   assert.match(identity, /^[a-f0-9]{64}$/);
   assert.deepEqual(rows.map(row => row.name), ["iron-plate", "legendary"]);
+});
+
+test("the example for belts and pipes draws them from the game's own sheets", async t => {
+  const [example] = await examples("consumers/atlas.md"), draw = t.mock.fn(), found = [];
+  await run(example + "found.push(unknown, sheet.length, layers.map(layer => layer.role));",
+    {snapshot: await openBelts(t), draw, tick: 0, x: 5, y: 7, found});
+  // An open start reaches onto the tile before the belt.
+  assert.deepEqual(draw.mock.calls.map(({arguments: [, , {x, y}]}) => [x, y]), [[4, 7], [5, 7]]);
+  assert.deepEqual([found[0], found[2]], [[], ["body"]]);
+  assert.ok(found[1] > 0);
 });
 
 test("the examples for a direct connection run against a real service", async t => {

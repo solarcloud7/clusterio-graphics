@@ -17,6 +17,8 @@
   },
   "files": [
     "README.md",
+    "belts/index.d.ts",
+    "belts/index.js",
     "client/connection.js",
     "client/remote.d.ts",
     "client/remote.js",
@@ -35,6 +37,8 @@
     "offline/render.js",
     "offline/sources.js",
     "offline/textures.js",
+    "pipes/index.d.ts",
+    "pipes/index.js",
     "provider.d.ts",
     "provider.js",
     "rails/elevated.d.ts",
@@ -53,6 +57,8 @@
     ".": "./index.js",
     "./provider": "./provider.js",
     "./offline": "./offline/index.js",
+    "./belts": "./belts/index.js",
+    "./pipes": "./pipes/index.js",
     "./rails": "./rails/index.js",
     "./rails/elevated": "./rails/elevated.js",
     "./rails/signals": "./rails/signals.js"
