@@ -164,3 +164,16 @@ export function explain(error: AssetError) {
 export const double: AssetPack = {snapshot: async () => { throw new Error("empty"); }, onChange: () => () => {},
   getIcon: async () => undefined, getSignalIcon: async () => undefined, listIcons: async () => [], getInventory: async () => []};
 export const why = async (pack: AssetPack) => (await pack.status?.())?.reason;
+
+import {createTestLibrary, type TestIcon} from "@solarcloud7/clusterio-asset-library";
+
+export async function kit() {
+  const icon: TestIcon = {type: "tool", name: "science", category: "item", color: [1, 2, 3, 255]};
+  const library = createTestLibrary({icons: [icon]});
+  library.context.controller.instances.set(20, {config: {get: () => undefined}});
+  const connection = await AssetLibrary.connect(library.context);
+  library.withdraw({state: "failed", reason: "example"});
+  await library.context.controller.hooks.modPacksUpdated.invoke([]);
+  await library.stop();
+  return [connection, library.plugin.assetLibrary, library.warnings];
+}

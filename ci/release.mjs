@@ -38,6 +38,8 @@ const files = [
   "reader/catalog.js",
   "reader/internal.js",
   "reader/selection.js",
+  "testing.d.ts",
+  "testing.js",
 ];
 
 // pnpm uses the build OS in byte 9 of its gzip header. Standardize on the

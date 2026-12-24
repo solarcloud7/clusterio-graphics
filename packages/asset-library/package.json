@@ -45,7 +45,9 @@
     "rails/signals.js",
     "reader/catalog.js",
     "reader/internal.js",
-    "reader/selection.js"
+    "reader/selection.js",
+    "testing.d.ts",
+    "testing.js"
   ],
   "exports": {
     ".": "./index.js",

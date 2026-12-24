@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import type {AssetService, ServiceOptions} from "./client/remote.js";
 export type * from "./client/remote.js";
+export {createTestLibrary, type TestIcon, type TestLibrary} from "./testing.js";
 
 export type IconSource = "enhanced";
 export type IconQuery = {name: string; source?: IconSource} & (
@@ -141,6 +142,9 @@ export interface AssetContext {
     modPacks: {get(id: number): unknown};
     instances: {get(id: number): unknown};
     config: {get(field: string): unknown};
+    /** Lets the library find a plugin by its `assetLibrary` property, whatever the plugin is called. */
+    pluginInfos?: readonly {name: string; controllerEntrypoint?: string}[];
+    loadedPlugins?: {has(info: unknown): boolean};
   };
   plugins?: {checkEnabled(name: string): boolean; waitFor(name: string): Promise<unknown>};
 }

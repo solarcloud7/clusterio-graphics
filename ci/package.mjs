@@ -62,7 +62,7 @@ try {
   }
 
   for (const path of ["asset-library/index.d.ts", "asset-library/provider.js", "asset-library/provider.d.ts",
-    "asset-library/offline/index.d.ts", "plugin/controller/index.js",
+    "asset-library/offline/index.d.ts", "asset-library/testing.js", "asset-library/testing.d.ts", "plugin/controller/index.js",
     "asset-library/client/remote.js", "asset-library/rails/index.js", "asset-library/rails/index.d.ts",
     "asset-library/rails/elevated.js", "asset-library/rails/elevated.d.ts",
     "asset-library/rails/signals.js", "asset-library/rails/signals.d.ts",
@@ -88,10 +88,12 @@ try {
     "test/end-to-end/artwork.test.js", "packages/plugin/test/artwork.test.js", "packages/plugin/test/status.test.js",
     "packages/plugin/test/items.test.js",
     "packages/service/test/clients.test.js", "packages/asset-library/test/client.test.js", "test/contracts/chat-relay.test.js",
-    "test/contracts/types.test.js",
+    "test/contracts/types.test.js", "test/contracts/compat.test.js", "packages/asset-library/test/testing.test.js",
     "packages/plugin/test/load.test.js", "packages/plugin/test/controller.test.js"];
   for (const path of [...tests, "contracts/asset-service.v1.json", "test/types/consumer.mts", "test/fixtures/chat-relay-v1.json",
     "test/fixtures/installation.mjs", "test/fixtures/lifecycle.mjs", "test/fixtures/rails.mjs", "test/fixtures/startup.mjs",
+    "test/contracts/setup.mjs", "test/contracts/compile.mjs", "test/contracts/released/consumer-0.8.0.mjs",
+    ...["index", "client/remote", "rails/index", "rails/elevated", "rails/signals"].map(name => `test/contracts/released/types/${name}.d.ts`),
     "test/fixtures/open-chat-relay.mjs", "packages/plugin/test/artwork-fixture.mjs", "packages/plugin/test/status-fixtures.mjs"]) await copy(path);
   pnpm(workspace, ["run", "test:types"]);
   execFileSync(process.execPath, ["--test", ...tests], {cwd: workspace, stdio: "inherit"});

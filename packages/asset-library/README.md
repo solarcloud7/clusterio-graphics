@@ -55,6 +55,14 @@ The optional controller plugin connects to the service. It no longer builds cata
 
 Original textures keep their full frame layout. Request dimensions or PNG bytes without decoding the image. Only `toRGBA()` inflates the texture, which can require hundreds of MiB for large sprites. The resolver accepts original PNGs up to 64 MiB, 16,384 pixels per side and 67,108,864 pixels total.
 
+## Errors, missing artwork and tests
+
+Each error of a connection has a stable `code`, such as `SELECTION_UNAVAILABLE` with the `phase` and `reason`. On a controller connection, `await pack.status()` says why a pack has no artwork. `onError` hears of an outage once, and `onRestored` when it is over. The [consumer guide](https://github.com/solarcloud7/clusterio-graphics/blob/main/docs/consumers/integrating.md) lists the codes and states.
+
+`AssetLibrary.connect(context)` finds the Asset Library plugin by its `assetLibrary` property, whatever the plugin is called.
+
+Test your program with `createTestLibrary({icons})`. It runs the library's own code with generated pictures, so you need no double that you write yourself. The guide has [a complete test](https://github.com/solarcloud7/clusterio-graphics/blob/main/docs/consumers/integrating.md#test-your-program).
+
 ## Ground rail bodies
 
 Use a direct service snapshot to build a static rail catalog. The first explicit

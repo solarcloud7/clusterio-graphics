@@ -8,6 +8,7 @@ import {openSources} from "./offline/textures.js";
 import {openSources as openFiles} from "./offline/sources.js";
 
 export {errorCodes} from "./errors.js";
+export {createTestLibrary} from "./testing.js";
 export {packStates};
 export {pixelDigestV1} from "./images/core.js";
 

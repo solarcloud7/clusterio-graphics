@@ -49,7 +49,7 @@ export async function watchCluster(context, refresh) {
 
 Create a connection once at plugin startup and share it across requests. Use IDs from the controller’s authorized packs and instances. The connection retains a small record for each ID it reads until shutdown so it can distinguish removal from restoration. Use `principal()` for cluster-wide access. A scoped `forInstance(id)` resolves the configured assignment and inherits the default when unset. A running game may still require a restart. Both `forInstance(id)` and `forPack(id)` return no icons for an explicit non-default selection. Check `snapshot.definitionIdentity` for the resolved game, enabled mod versions and input checksums.
 
-- The library discovers the optional `asset_library` provider through the plugin registry. Without a provider or publication, icon lookups return `undefined` and inventories are empty. `await pack.status()` [says why](#say-why-there-is-no-artwork).
+- The library [finds the plugin by what it offers](#how-the-library-finds-the-plugin). It stays optional. Without a provider or publication, icon lookups return `undefined` and inventories are empty. `await pack.status()` [says why](#say-why-there-is-no-artwork).
 - `onChange` signals a refresh when the effective selection changes, including loss and restoration. Unsubscribe when a view closes. Connection shutdown detaches hooks.
 - `snapshot.identity` identifies the current selection. Treat it as opaque and scoped to the open pack. A stale read or `assertCurrent()` throws. Discard late work and start again with a new snapshot. An image already selected keeps its own pixels.
 - Missing artwork returns `undefined`. Corrupt files or a failed integrity check can reject the operation. Keep an ordinary label available while waiting for valid art.
@@ -124,6 +124,15 @@ export async function readIcon(options, query) {
 
 A refused request also has the HTTP `status`. File readers and offline builds throw ordinary errors without these codes. TypeScript users can import `AssetError` and `AssetErrorCode`.
 
+## How the library finds the plugin
+
+The Asset Library plugin offers its interface as the property `assetLibrary` of the object that it returns to Clusterio. `AssetLibrary.connect(context)` accepts that offer from a plugin with any name, so a new name can't break your program. Pass the `controller` and `plugins` that Clusterio gave you.
+
+1. A plugin with the name `asset_library`, or its earlier name `graphics`, is asked first. `connect` waits until it has loaded, so its artwork is there at once. These two also work without the property.
+2. If neither can be used, `connect` returns and the library asks every other enabled controller plugin in the background. When one offers the library, `onChange` calls your listener. `connect` can't wait for that during startup, because plugins that wait for each other hold up the controller. After startup it does wait, and the artwork is there at once.
+
+If a plugin was found but can't be used, the log names it and says what is wrong, such as `Asset Library: Catalog provider unavailable. The plugin graphics lacks openSnapshot.` The [status](#say-why-there-is-no-artwork) of each pack gives the same reason. Without any such plugin nothing is logged, because the library is optional.
+
 ## Select an image
 
 These [four test cases](../../test/selection.test.js) use `await pack.getIcon({category: "item", name})`. The library checks for a unique match within the catalog.
@@ -148,6 +157,48 @@ These [four test cases](../../test/selection.test.js) use `await pack.getIcon({c
 | `image.source` | `enhanced` for icons or `original` for textures |
 | `await image.toPNG()` | Fresh PNG Buffer. Its `length` is the encoded byte count. Original textures retain the exact file bytes. |
 | `await image.toRGBA()` | Fresh row-major, straight-alpha RGBA Buffer of `width × height × 4` bytes |
+
+## Test your program
+
+Use the test kit instead of a library that you write yourself. It runs the code of this package with generated pictures, so your tests notice when something you use changes. It needs no Clusterio, service or Factorio. This test covers the [controller example above](#read-from-a-controller-plugin):
+
+```js
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {createTestLibrary} from "@solarcloud7/clusterio-asset-library";
+import {watchCluster} from "./watch-cluster.js";
+
+test("the preview follows the artwork", async () => {
+  const library = createTestLibrary({icons: [{type: "planet", name: "nauvis"}]});
+  let changes = 0;
+  const cluster = await watchCluster(library.context, () => { changes++; });
+  assert.equal((await cluster.preview("nauvis")).width, 128);
+
+  library.publish([{type: "planet", name: "nauvis", color: [200, 60, 20, 255]}]);
+  assert.equal(changes, 1);
+
+  library.interrupt();
+  await assert.rejects(cluster.preview("nauvis"), {code: "UNREACHABLE"});
+  library.restore();
+
+  library.withdraw({reason: "The service refused the token."});
+  assert.equal(await cluster.preview("nauvis"), undefined);
+  assert.equal(changes, 2);
+  await cluster.close();
+});
+```
+
+| `createTestLibrary({icons, packId})` returns | |
+| --- | --- |
+| `context` | What Clusterio passes to a controller plugin. Give it to `AssetLibrary.connect`, or add what your own plugin needs |
+| `plugin` | What the Asset Library plugin returns, for tests that have their own list of plugins |
+| `publish(icons)` | Replaces all icons, as after a change of the default mod pack |
+| `withdraw({state, reason})` | Takes all icons away. `pack.status()` then gives this state and reason |
+| `interrupt(error)`, `restore()` | Lets every read fail while the icons stay published, as during an outage |
+| `warnings` | What reached the log |
+| `stop()` | Stops the controller, which closes your connection |
+
+An icon needs a `type` and a `name`. Set `category` for a type such as `tool`, which belongs to `item`. `size` and `color` are optional, and without them the picture follows from the name. For a program with its own connection to the service, test against a [local service](../service.md).
 
 ## Try a lookup without Factorio
 

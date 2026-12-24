@@ -1,37 +1,16 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {posix, resolve} from "node:path";
+import {posix} from "node:path";
 import test from "node:test";
-import ts from "typescript";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {listen, openService} from "../../packages/service/src/index.js";
 import {buildFixture} from "../fixtures/open-chat-relay.mjs";
 import {item, scenario, settings, signal, strip} from "../fixtures/lifecycle.mjs";
 import {tracks} from "../fixtures/rails.mjs";
+import {problems} from "./compile.mjs";
 
 const name = "@solarcloud7/clusterio-asset-library";
 const manifest = JSON.parse(await readFile(new URL("../../packages/asset-library/package.json", import.meta.url)));
-
-// Write a real value as TypeScript source. The compiler then reports each member that is missing, wrong or untyped.
-function literal(value) {
-  if (typeof value === "function" || Buffer.isBuffer(value)) return "null as any";
-  if (Array.isArray(value)) return "[" + value.map(literal).join(", ") + "]";
-  if (value === null || typeof value !== "object") return String(JSON.stringify(value));
-  return "{" + Object.entries(value).map(([key, item]) => JSON.stringify(key) + ": " + literal(item)).join(", ") + "}";
-}
-
-// Each row is the name of a type and a value that has to fit it.
-function problems(rows, imports = "import type * as library from " + JSON.stringify(name) + ";") {
-  const file = resolve("test/types/values.mts").replaceAll("\\", "/");
-  const source = [imports, ...rows.map(([type, value], i) => `export const value${i}: ${type} = ${literal(value)};`)].join("\n");
-  const options = {noEmit: true, strict: true, target: ts.ScriptTarget.ES2024, module: ts.ModuleKind.NodeNext, types: ["node"]};
-  const host = ts.createCompilerHost(options);
-  const {getSourceFile, fileExists} = host;
-  host.fileExists = path => path === file || fileExists(path);
-  host.getSourceFile = (path, ...rest) => path === file ? ts.createSourceFile(path, source, ...rest) : getSourceFile(path, ...rest);
-  return ts.getPreEmitDiagnostics(ts.createProgram([file], options, host)).map(({file, start, messageText}) =>
-    (rows[file?.getLineAndCharacterOfPosition(start).line - 1]?.[0] ?? file?.fileName) + ": " + ts.flattenDiagnosticMessageText(messageText, " "));
-}
 
 test("a value with a missing, wrong or untyped member is reported", () => {
   const pin = {name: "base", version: "2.1.25"};

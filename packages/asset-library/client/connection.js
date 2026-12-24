@@ -9,26 +9,19 @@ export const packStates = Object.freeze([
   "incompatible", "unknown",
 ]);
 
-// The plugin was called "graphics" before.
+// These two work without an offer. The plugin was called "graphics" before.
 const names = ["asset_library", "graphics"];
 
-async function discover(plugins, warn, refresh, detach) {
-  try {
-    const name = plugins && names.find(name => plugins.checkEnabled(name));
-    if (!name) return;
-    const api = await plugins.waitFor(name);
-    if (["catalog", "onCatalogChanged"].every(key => typeof api?.[key] === "function")
-      && (typeof api.openSnapshot === "function" || typeof api.openReader === "function")) {
-      const unsubscribe = api.onCatalogChanged(refresh);
-      if (typeof unsubscribe === "function") {
-        detach.push(unsubscribe);
-        return api;
-      }
-    }
-    warn("Catalog provider unavailable");
-  } catch (error) {
-    warn(error);
-  }
+// Follow a plugin that offers the library as `assetLibrary`. One with a known name can be the library itself.
+function follow(name, api, refresh) {
+  const library = api?.assetLibrary ?? (names.includes(name) ? api : undefined);
+  if (!library) return names.includes(name) ? {problem: "did not load"} : {};
+  const missing = ["catalog", "onCatalogChanged"].filter(key => typeof library[key] !== "function");
+  if (typeof library.openSnapshot !== "function" && typeof library.openReader !== "function") missing.push("openSnapshot");
+  if (missing.length) return {problem: "lacks " + missing.join(" and ")};
+  const unsubscribe = library.onCatalogChanged(refresh);
+  if (typeof unsubscribe !== "function") return {problem: "gave no way to unsubscribe from onCatalogChanged"};
+  return {library, unsubscribe};
 }
 
 function resolve(controller, kind, id, provider) {
@@ -58,13 +51,43 @@ export async function connect({controller, plugins, logger}) {
   // Keep generations for snapshots across removal and restoration. The connection
   // does not retain readers for these watches.
   const detach = [], watches = new Map();
-  let closed = false;
-  const provider = await discover(plugins, warn, refreshAll, detach);
+  let closed = false, provider, problem;
+  await discover().catch(warn);
   function check() {
     if (closed) throw failure("CLOSED", "Asset Library connection closed");
   }
 
-  function follow(kind, id) {
+  async function look(name) {
+    let found;
+    try {
+      const api = await plugins.waitFor(name);
+      if (provider || closed) return;
+      found = follow(name, api, refreshAll);
+    } catch (error) { found = {problem: "failed", error}; }
+    if (found.library) {
+      provider = found.library;
+      detach.push(found.unsubscribe);
+      refreshAll();
+    } else if (found.problem) {
+      problem = "The plugin " + name + " " + found.problem + ".";
+      // A consumer can show the reason to anyone. The error of another plugin stays in the log.
+      warn("Catalog provider unavailable. " + problem + (found.error ? " " + found.error : ""));
+    }
+  }
+
+  // Plugins load at the same time. A plugin that waited here for every other one would also wait for itself,
+  // so only the known names can hold up its start. An offer by another plugin arrives as a change.
+  async function discover() {
+    if (!plugins) return;
+    for (const name of names) if (!provider && plugins.checkEnabled(name)) await look(name);
+    if (provider) return;
+    const others = (controller.pluginInfos ?? []).filter(info =>
+      info.controllerEntrypoint && !names.includes(info.name) && plugins.checkEnabled(info.name));
+    const search = Promise.all(others.map(info => look(info.name))).catch(warn);
+    if (others.every(info => controller.loadedPlugins?.has(info))) await search;
+  }
+
+  function open(kind, id) {
     check();
     if (kind !== "principal" && !Number.isSafeInteger(id)) throw invalid("Invalid " + kind + " ID");
     const pack = createPack(() => watch(kind, id).snapshot(), listener => {
@@ -81,7 +104,7 @@ export async function connect({controller, plugins, logger}) {
     const {packId, exists, publication} = resolve(controller, kind, id, provider);
     /** @type {(reason: string) => import("../index.js").AssetPackStatus} */
     const without = reason => ({packId, state: "unavailable", available: false, reason});
-    if (!provider) return without("No plugin offers the Asset Library.");
+    if (!provider) return without(problem ?? "No plugin offers the Asset Library.");
     if (packId === undefined) return without(kind === "instance" ? "This instance does not exist or has no mod pack." : "No mod pack is selected.");
     if (!exists && packId === controller.config.get("controller.default_mod_pack_id")) return without("This mod pack does not exist.");
     const {state, detail} = provider.status?.(packId) ?? {state: "unknown", detail: "The plugin does not report its state."};
@@ -191,5 +214,5 @@ export async function connect({controller, plugins, logger}) {
     await close();
     throw error;
   }
-  return Object.freeze({principal: () => follow("principal"), forPack: id => follow("pack", id), forInstance: id => follow("instance", id), close});
+  return Object.freeze({principal: () => open("principal"), forPack: id => open("pack", id), forInstance: id => open("instance", id), close});
 }
