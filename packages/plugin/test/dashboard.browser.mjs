@@ -11,7 +11,7 @@ import {chromium} from "playwright";
 import {PNG} from "pngjs";
 import {archive, installation, mod} from "../../../test/fixtures/installation.mjs";
 import {ArtworkRequest, ClientDownloadRequest, ExportRequest, LibraryStatusRequest} from "../index.js";
-import {artworkFixture, packFixture} from "./artwork-fixture.mjs";
+import {artworkFixture, factorioSite, packFixture, still} from "./artwork-fixture.mjs";
 import {buildSite, local, serve, subscriptions} from "./dashboard-site.mjs";
 
 // Distinct opaque and transparent areas make cropping or scaling visible.
@@ -63,8 +63,7 @@ async function openBrowser(t, failure = "failure") {
 }
 
 test("browse retained originals in Clusterio with evidence for every read", {timeout: 60_000}, async t => {
-  // Nothing tells the controller about a mod that is imported into the library itself, so it looks more often here.
-  const {control, service, http, directory, fields, hooks, denied} = await artworkFixture(t, {readMs: {busy: 100, idle: 100}});
+  const {control, service, http, directory, fields, hooks, denied} = await artworkFixture(t);
   const {page, url, problems, origins, screenshot, step} = await openBrowser(t);
   const requests = [], asked = new Set();
   const direct = data => control.send(new ArtworkRequest(data));
@@ -643,21 +642,12 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
   });
 });
 
-test("every open page follows the controller while its clock stands still", {timeout: 60_000}, async t => {
-  // Only the download needs the controller's timer. Anything else that waited for it would come too late for this test.
-  const readMs = {busy: 100, idle: 60_000};
-  const f = await packFixture(t, {readMs, items: {item: {item: ["iron-plate"]}, fluid: {fluid: ["water"]}, recipe: {recipe: ["iron-plate"]}}});
+test("every open page follows the library while all clocks stand still", {timeout: 60_000}, async t => {
+  const site = await factorioSite(t, 10_000_000);
+  const f = await packFixture(t, {timers: still.timers, library: {...still.library, clientDownloads: true, factorioUrl: site.url},
+    items: {item: {item: ["iron-plate"]}, fluid: {fluid: ["water"]}, recipe: {recipe: ["iron-plate"]}}});
   await f.available();
   Object.assign(f.fields, {"controller.factorio_username": "engineer", "controller.factorio_token": "private-token"});
-  const {fetch} = globalThis;
-  let current = null;
-  // Factorio.com is the only thing that isn't real.
-  t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (url.endsWith("/account")) return Response.json({ok: true});
-    if (url.endsWith("/clients") && options.method === "POST") return Response.json({});
-    const reply = await fetch(url, options);
-    return url.endsWith("/dashboard") ? Response.json({...await reply.json(), downloads: {blocked: null, account: false, current}}) : reply;
-  });
   const {page: first, url, problems, step} = await openBrowser(t, "events-failure");
   const allowed = [ArtworkRequest, LibraryStatusRequest, ClientDownloadRequest].map(({permission}) => permission);
   // Every tab has its own connection to the controller. `sources` is the last list of files it got.
@@ -697,15 +687,17 @@ test("every open page follows the controller while its clock stands still", {tim
   await step("a download with its progress and each phase", async () => {
     await useVersion("2.1.26");
     await everywhere(page => defaultRow(page).getByRole("button", {name: "Download Factorio 2.1.26"}));
-    const job = {version: "2.1.26", edition: "expansion", phase: "downloading", received: 100_000_000, total: 1_000_000_000, reason: null};
-    current = job;
     assert.deepEqual(await manager.send(new ClientDownloadRequest({version: "2.1.26"})), {});
-    await everywhere(page => page.getByText("Downloading · 100 MB of 1.00 GB"));
-    current = {...job, received: 900_000_000};
-    await everywhere(page => page.getByText("Downloading · 900 MB of 1.00 GB"));
-    current = {...job, phase: "unpacking"};
-    await everywhere(page => page.getByText("Unpacking"));
-    current = null;
+    // The library announces what it got at most once a second, so a piece has to follow later.
+    for (const least of [1, 6]) {
+      await t.waitFor(async () => {
+        site.send(100_000);
+        const texts = await Promise.all(tabs.map(({page}) => page.getByText(/^Downloading · /).first().innerText({timeout: 1_000})));
+        assert.ok(texts.every(text => Number(/· (\d+) MB of 10 MB/.exec(text)?.[1]) >= least), texts.join());
+      }, {interval: 50, timeout: 15_000});
+    }
+    site.send(10_000_000);
+    await everywhere(page => page.getByText("The download doesn't match Factorio's published checksum. It was deleted.").first());
     await useVersion(null);
     await everywhere(page => page.getByText("3 in Test pack 1", {exact: true}));
   });
@@ -717,9 +709,6 @@ test("every open page follows the controller while its clock stands still", {tim
   });
 
   await step("the files", async () => {
-    // The library can't announce a file yet, so the controller has to look soon.
-    readMs.idle = 100;
-    await f.hooks.modPacksUpdated.invoke([]);
     await importMod(f.service, {name: "extra", version: "1.0.0"}, {});
     for (const tab of tabs) await t.waitFor(() => assert.ok(tab.sources.includes("extra")), {timeout: 5_000});
   });

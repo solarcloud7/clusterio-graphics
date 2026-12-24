@@ -466,7 +466,10 @@ test("the controller tries again by itself after a failed synchronization and af
   await f.wait(1, "waiting");
   await f.start();
   await f.wait(1);
+  // The library only gets other tokens with a restart.
+  await f.stop();
   const {mock} = t.mock.method(globalThis, "fetch", respond(401));
+  await f.start();
   await t.waitFor(() => assert.equal(f.provider.catalog(1), undefined), {timeout: 5000});
   mock.restore();
   await t.waitFor(() => assert.ok(f.provider.catalog(1)), {timeout: 5000});
@@ -483,6 +486,7 @@ test("the controller tries again by itself after a consumer's read was refused",
     if (url.endsWith("/retry")) { asked.resolve(); await never.promise; }
     return fetch(url, options);
   });
+  void f.command({action: "rebuild", packId: 1});
   await asked.promise;
   await assert.rejects(snapshot.getIcon(item), {status: 403});
   mock.restore();

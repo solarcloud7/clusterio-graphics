@@ -45,18 +45,15 @@ export function announcer(controller, Event, onWatch) {
   };
 }
 
-// How long to wait before the next look at the library, during work and otherwise.
-export const defaultReadMs = Object.freeze({busy: 2_000, idle: 10_000});
-
 // Read something from the library while somebody looks at it, one read at a time. Call `changed` after a change.
-// A change during a read causes one more, and only the last result is used.
-// For now it also asks again after `pause`, because the library can't announce its own changes yet. That is one timer
-// for all pages, and it rests while nobody looks.
-export function reader({read, use, pause, watched, rest = () => {}, failed}) {
+// A change during a read causes one more, and only the last result is used. `failed` says whether a result is a
+// failure, and `broke` gets what was thrown.
+export function reader({read, use, watched, rest = () => {}, failed, broke, retryMs = 5_000}) {
   let running = false, again = false, stopped = false, timer;
 
   async function run() {
     clearTimeout(timer);
+    timer = undefined;
     if (stopped) return;
     if (running) return void (again = true);
     if (!watched()) return rest();
@@ -70,15 +67,21 @@ export function reader({read, use, pause, watched, rest = () => {}, failed}) {
         result = await read();
       } while (again);
       if (!stopped) use(result);
-    } catch (error) { failed(error); }
+    } catch (error) { broke(error); }
     running = false;
-    if (stopped) return;
-    timer = setTimeout(run, pause(result));
+    if (!result || failed(result)) retry();
+  }
+
+  // Wait before another attempt after a failure. Nothing announces that a failed request would work now.
+  function retry() {
+    if (stopped || timer) return;
+    timer = setTimeout(run, retryMs);
     timer.unref();
   }
 
   return {
     changed: () => void run(),
+    retry,
     stop() {
       stopped = true;
       clearTimeout(timer);
