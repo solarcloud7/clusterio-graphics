@@ -6,9 +6,10 @@ import test from "node:test";
 import {PNG} from "pngjs";
 import {archive, mod} from "../../../test/fixtures/installation.mjs";
 import {attachArtwork} from "../controller/artwork.js";
+import {failureLog} from "../controller/failures.js";
 import {ArtworkRequest} from "../index.js";
 import {artworkClient} from "../web/artwork.js";
-import {artworkFixture} from "./artwork-fixture.mjs";
+import {artworkFixture, recorder} from "./artwork-fixture.mjs";
 
 test("the dashboard bridge fetches original chunks once through a control link with no default", async t => {
   const {control, service, http, directory, fields, hooks} = await artworkFixture(t);
@@ -38,7 +39,7 @@ test("the dashboard bridge fetches original chunks once through a control link w
   });
   fields["asset_library.service_url"] = null;
   await hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
-  await assert.rejects(client.listSources(), /Configure/);
+  await assert.rejects(client.listSources(), {state: "unconfigured", message: /Turn on “Run the Asset Library/});
   fields["asset_library.service_url"] = http.url;
   await hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
   const expired = await control.send(new ArtworkRequest({action: "next", transfer, offset: 384 * 1024}));
@@ -63,7 +64,7 @@ function transfers() {
   let handle, reads = 0, gate;
   const bytes = randomBytes(500 * 1024), file = {path: "a.png", size: bytes.length};
   const client = {async getSourceOriginal() { reads++; await gate; return {bytes}; }};
-  const clear = attachArtwork({handle: (type, handler) => { handle = handler; }}, () => client);
+  const clear = attachArtwork({handle: (type, handler) => { handle = handler; }}, failureLog(recorder().logger), () => client);
   const open = (id, size = file.size) => handle({action: "open", id: "x", file: {...file, size}}, {id});
   const next = (id, {transfer, part}) => handle({action: "next", transfer, offset: Buffer.from(part, "base64").length}, {id});
   return {bytes, open, next, clear, reads: () => reads, hold(promise) { gate = promise; }};

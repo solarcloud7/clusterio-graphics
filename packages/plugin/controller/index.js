@@ -5,6 +5,7 @@ import {attachStatus} from "./status.js";
 import {attachArtwork} from "./artwork.js";
 import {instanceChoices} from "./choices.js";
 import {exporter} from "./exports.js";
+import {describeError, explain, failureLog, isOutage, isRejection} from "./failures.js";
 import {itemReaders} from "./items.js";
 import {missingMods, supplyMods} from "./mods.js";
 import {describePack} from "./pack.js";
@@ -21,14 +22,6 @@ function verify({name, packId, generation, revision, definitionIdentity: id}, jo
   }
 }
 
-// Name each network failure. An unrecognized failure says nothing about the service.
-const networkErrors = new Set(["ECONNREFUSED", "ECONNRESET", "ECONNABORTED", "EPIPE", "ETIMEDOUT", "EHOSTUNREACH",
-  "ENETUNREACH", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT",
-  "UND_ERR_BODY_TIMEOUT"]);
-
-const isOutage = ({status, name, cause}) =>
-  status >= 500 || status === 408 || status === 429 || name === "TimeoutError" || networkErrors.has(cause?.code);
-const isRejection = ({status, code}) => [401, 403, 409].includes(status) || code === "INCOMPATIBLE_SERVICE";
 const failureState = ({status, code}) =>
   code === "INCOMPATIBLE_SERVICE" ? "incompatible" : status === 403 ? "failed" : "waiting";
 
@@ -46,7 +39,7 @@ export default async function setupController({controller, plugin, logger}, {
 } = {}) {
   const {config, hooks} = controller;
   const principal = () => config.get("controller.default_mod_pack_id");
-  const changes = new Set(), publications = new Set();
+  const changes = new Set(), publications = new Set(), failures = failureLog(logger);
   // Coverage describes the publication. The job's state describes synchronization.
   let coverage = "";
   // Sources absent from the current publication.
@@ -62,7 +55,7 @@ export default async function setupController({controller, plugin, logger}, {
   // What a connection still needs.
   function setup() {
     const {url, token, local: own, error} = connection();
-    if (own) return error ? "The Asset Library couldn't start. " + error : "The Asset Library is starting.";
+    if (own) return error ? "The Asset Library isn't running. " + error : "The Asset Library is starting.";
     return url && !token ? "Set FACTORIO_ASSET_CONTROLLER_TOKEN for the controller and restart it."
       : "Turn on “Run the Asset Library on this controller” in the controller settings and restart it.";
   }
@@ -71,19 +64,28 @@ export default async function setupController({controller, plugin, logger}, {
     try { return describe({packId, version})?.inputKey; }
     catch { return undefined; }
   }
-  const exports = exporter({controller, logger, describe, supply, inputKey,
+  // Clusterio knows who sent a message.
+  function audit(src, text) {
+    logger.audit((controller.wsServer?.controlConnections.get(src?.id)?.user.name ?? "A user") + " " + text);
+  }
+  const exports = exporter({controller, logger, audit, describe, supply, inputKey,
     connection: () => ({client: stopped ? undefined : session, name: config.get("asset_library.service_selection") ?? "clusterio.default"})});
   const items = itemReaders(() => ({job: current, pack: pack(), publication: catalog(principal())}),
     // Someone looking at icons never withdraws them from the consumers. The next synchronization decides that.
     value => openSnapshot(value, () => {}), openPair);
   changes.add(items.clear);
-  const clearArtwork = attachArtwork(controller, () => stopped ? undefined : session, items);
+  const clearArtwork = attachArtwork(controller, failures, () => stopped ? undefined : session, items, setup);
 
-  attachStatus(controller, () => stopped ? {} : {client: session, job: current, pack: pack()}, () => {
+  // The library can't know why this controller withdrew its artwork, or what is wrong with a file here.
+  function problem() {
+    if (current?.error && (current.error.local || !catalog(principal()))) return current.detail;
+  }
+
+  attachStatus(controller, failures, () => stopped ? {} : {client: session, job: current, pack: pack(), problem: problem()}, () => {
     const username = config.get("controller.factorio_username"), token = config.get("controller.factorio_token");
     return username && token ? {username, token} : undefined;
   }, {
-    setup,
+    setup, audit,
     folder: () => local && !config.get("asset_library.service_url") ? path => checkFolder(config, path) : undefined,
     async target() {
       const releases = await Promise.resolve(controller.factorioVersions?.get()).catch(() => undefined);
@@ -96,7 +98,7 @@ export default async function setupController({controller, plugin, logger}, {
   });
 
   function notify(listeners, value) {
-    const failed = error => logger.warn("Asset Library listener failed. " + error.message);
+    const failed = error => logger.error("Asset Library listener failed.\n" + (error?.stack ?? error));
     for (const listener of [...listeners]) {
       try { Promise.resolve(listener(value)).catch(failed); } catch (error) { failed(error); }
     }
@@ -104,8 +106,9 @@ export default async function setupController({controller, plugin, logger}, {
 
   // Take back the publication at once, and return it. Its listeners may ask for the status, so they are
   // told after the state that explains the change is in place.
-  function withdraw() {
+  function withdraw(reason, level = "info") {
     const previous = publication;
+    if (previous && reason) logger[level]("The artwork of mod pack " + previous.packId + " is withdrawn. " + reason);
     publication = undefined;
     coverage = "";
     absent = [];
@@ -125,9 +128,9 @@ export default async function setupController({controller, plugin, logger}, {
   // Withdraw the publication for a synchronization or a reader alike. Replacing the job stops a pending
   // synchronization. The next one holds back partial artwork, or every retry would publish and withdraw it again.
   function reject(error) {
-    current = {...current, busy: false, held: true, state: failureState(error), detail: error.reason ?? error.message, error};
+    current = {...current, busy: false, held: true, state: failureState(error), detail: explain(error), error};
     schedule();
-    return withdraw();
+    return withdraw(describeError(error), "warn");
   }
 
   function catalog(id) {
@@ -150,11 +153,14 @@ export default async function setupController({controller, plugin, logger}, {
 
   function publish(job, result) {
     if (job !== current || stopped) return;
+    if (result.phase === "failed") failures.tell("pack", "The artwork of mod pack " + job.packId + " couldn't be prepared. " + result.error);
+    else failures.forget("pack");
     job.state = result.phase;
+    job.error = undefined;
     job.detail = result.error ?? (absence(result.missing) || (result.gaps?.length ? result.gaps.length + " coverage gaps" : ""));
     if (!result.revision) {
       job.detail ||= "The mod pack is being prepared.";
-      return announce(withdraw());
+      return announce(withdraw(job.detail));
     }
     coverage = result.phase;
     const missing = (result.missing ?? []).map(source => JSON.stringify(source));
@@ -164,6 +170,7 @@ export default async function setupController({controller, plugin, logger}, {
     // New damage keeps the publication, so whatever is still readable stays approved.
     if (!restored && publication?.fingerprint === result.generation && publication.revision === result.revision) return;
     publication = Object.freeze({packId: job.packId, revision: result.revision, fingerprint: result.generation});
+    failures.forget("inventory");
     notify(changes, job.packId);
     notify(publications, publication);
   }
@@ -204,7 +211,7 @@ export default async function setupController({controller, plugin, logger}, {
     const known = publication && publication.fingerprint === before.generation && publication.revision === before.revision;
     // The service already names another selection. An outage from here on cannot retain this one.
     if (known) verify(before, job);
-    else announce(withdraw());
+    else announce(withdraw("The Asset Library has another selection for this controller.", "warn"));
     const keep = known && !before.outdated;
     let result = keep ? await client.retry(name, before.generation)
       : await client.select(name, {game, settings, mods}, {packId, expected: before.generation ?? null});
@@ -226,23 +233,24 @@ export default async function setupController({controller, plugin, logger}, {
   }
 
   function failed(job, error) {
-    logger.warn("Asset Library synchronization failed. " + error.message);
+    failures.failed("synchronization", error);
     if (!error.local && !isOutage(error)) return announce(reject(error));
     // The inputs are unchanged, or refresh would have revoked them. Keep the last verified publication.
     // If only this controller lacks a file, the rest of the selection stays usable.
     if (error.local && job.partial) publish(job, job.partial);
     if (!error.local || !publication) job.state = "waiting";
-    job.detail = error.reason ?? error.message;
+    job.detail = explain(error);
     job.error = error;
   }
 
   function connect(job, url, token) {
     try {
       job.client = session ??= AssetLibrary.connectService({url, token,
-        onError: error => logger.warn("Asset Library: " + error.message)});
+        onError: error => failures.tell("inventory", "Asset Library: " + describeError(error))});
     } catch (error) {
       job.state = "failed";
-      job.detail = error.message;
+      job.detail = "The address or token of the Asset Library is invalid.";
+      failures.tell("connection", job.detail);
     }
   }
 
@@ -264,24 +272,28 @@ export default async function setupController({controller, plugin, logger}, {
     // A library this plugin runs gets another port and token at each start. Its artwork stays the same.
     const key = JSON.stringify([packId, own ? "local" : url, name, spec?.inputKey, own && !url ? "" : detail]);
     if (url === endpoint && current?.key === key && (current.busy || !force && ["ready", "resolved"].includes(current.state))) return;
-    const withdrawn = current?.key === key ? undefined : withdraw();
+    const withdrawn = current?.key === key ? undefined : withdraw(detail || "The mod pack, its settings or the library has changed.");
     clearTimeout(timer);
-    const held = current?.key === key && current.held;
-    const job = current = {key, packId, name, spec, detail, unpinned, held, state: detail ? "unavailable" : "checking"};
-    if (!detail) job.detail = "The mod pack is being checked.";
+    // Until a retry ends, the reason of the last failure still counts.
+    const {held, error, detail: known} = current?.key === key ? current : {};
+    const job = current = {key, packId, name, spec, unpinned, held, error, state: detail ? "unavailable" : "checking",
+      detail: detail || (error ? known : "The mod pack is being checked.")};
     if (url !== endpoint) {
       clearArtwork();
       items.reset();
       exports.clear();
       void session?.close();
       session = undefined;
+      failures.forget("connection");
       endpoint = url;
     }
     if (url && token) connect(job, url, token);
     announce(withdrawn);
     if (!job.client) return;
     job.busy = true;
-    void synchronize(job).catch(error => {
+    void synchronize(job).then(() => {
+      if (job === current && !stopped) failures.worked("synchronization");
+    }, error => {
       if (job === current && !stopped) failed(job, error);
     }).finally(() => {
       job.busy = false;
@@ -344,12 +356,16 @@ export default async function setupController({controller, plugin, logger}, {
     await session?.close();
     await local?.stop();
   });
-  controller.handle(LibraryCommand, async ({action, packId}) => {
-    if (packId === principal() && action === "rebuild") refresh(true);
+  controller.handle(LibraryCommand, async ({action, packId}, src) => {
+    if (packId === principal() && action === "rebuild") {
+      audit(src, "asked for a rebuild of mod pack " + packId + ".");
+      failures.again();
+      refresh(true);
+    }
     return status(packId);
   });
   if (!config.get("asset_library.service_url") && config.get("asset_library.run_library")) {
-    local = localLibrary({config, logger, service, onChange: () => refresh(true)});
+    local = localLibrary({config, logger, failures, service, onChange: () => refresh(true)});
   }
   refresh();
   return {

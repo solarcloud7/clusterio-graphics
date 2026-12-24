@@ -13,7 +13,7 @@ function setup({clients = [], prepared = [], select = async () => ({revision: "b
     select: async (...args) => { selected.push(args); return select(); },
   };
   let handler, live = client;
-  const api = exporter({controller: {handle: (type, f) => { handler = f; }}, logger,
+  const api = exporter({controller: {handle: (type, f) => { handler = f; }}, logger, audit() {},
     connection: () => ({client: live, name: "main"}), describe: () => ({game: version, mods, packId: 2}), supply: async () => ({}), inputKey: () => "now"});
   return {api, selected, log, start: () => handler(pair), restart() { live = {...client}; }};
 }
@@ -41,7 +41,7 @@ test("the latest finished artwork opens while the pair is exported again", async
 test("a failed export reaches the log with its reason", async t => {
   const f = setup({select: async () => { throw new Error("No room left."); }});
   await f.start();
-  await t.waitFor(async () => assert.deepEqual(await shown(f), ["No room left.", true]));
+  await t.waitFor(async () => assert.match((await shown(f))[0], /^The Asset Library gave an unexpected answer/));
   assert.ok(f.log.some(([level, text]) => level === "warn" && /export failed.*No room left/.test(text)), JSON.stringify(f.log));
 });
 

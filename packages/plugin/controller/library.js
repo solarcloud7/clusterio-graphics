@@ -29,15 +29,17 @@ export async function checkFolder(config, path) {
 
 // Run the library beside the controller. It has its own process, so preparing artwork never blocks Clusterio,
 // and a lower priority. It is started again if it stops.
-export function localLibrary({config, logger, onChange, retryMs = 5_000, service = {}}) {
+export function localLibrary({config, logger, failures, onChange, retryMs = 5_000, service = {}}) {
   let child, ended, timer, stopped = false, queue = Promise.resolve();
   const state = {url: undefined, token: undefined, error: undefined};
 
-  function lost(reason) {
+  // Only the log gets the `cause`, because it is the text of another program.
+  function lost(reason, cause) {
     if (stopped) return;
     child = undefined;
-    Object.assign(state, {url: undefined, token: undefined, error: reason});
-    logger.warn("Asset Library stopped. " + reason);
+    Object.assign(state, {url: undefined, token: undefined, error: reason + (cause ? " The controller's log says why." : "")});
+    // It counts as an outage until the library answers again.
+    failures.tell("process", "The Asset Library stopped. " + reason + (cause ? " " + cause : ""), {unanswered: true});
     onChange();
     timer = setTimeout(launch, retryMs);
     timer.unref();
@@ -45,7 +47,7 @@ export function localLibrary({config, logger, onChange, retryMs = 5_000, service
 
   async function start() {
     const token = randomBytes(32).toString("hex"), places = folders(config);
-    let reason = "It ended unexpectedly.";
+    let cause;
     try {
       await mkdir(places.directory, {recursive: true});
       await mkdir(places.clientRoot, {recursive: true});
@@ -53,17 +55,17 @@ export function localLibrary({config, logger, onChange, retryMs = 5_000, service
       places.clientRoot = await realpath(places.clientRoot);
     } catch (error) {
       return lost(error.code === "EACCES" || error.code === "EROFS" ? "The controller can't write to " + (error.path ?? "its folder") + "."
-        : "Its folder couldn't be created.");
+        : "Its folder couldn't be created.", error.message);
     }
     if (stopped) return;
     let started;
     // A busy server can refuse another process. Try again later, like after a crash.
     try { started = child = fork(program(), [], {stdio: ["ignore", "ignore", "pipe", "ipc"], windowsHide: true, execArgv: []}); }
-    catch (error) { return lost("It couldn't be started. " + error.message); }
+    catch (error) { return lost("It couldn't be started.", error.message); }
     try { setPriority(started.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* Not every system allows it. */ }
     started.stderr?.on("data", data => logger.warn("Asset Library: " + data.toString().trim()));
     started.on("message", ({url, error}) => {
-      if (error) reason = error;
+      if (error) cause = error;
       else if (!stopped && child === started) {
         Object.assign(state, {url, token, error: undefined});
         onChange();
@@ -73,11 +75,11 @@ export function localLibrary({config, logger, onChange, retryMs = 5_000, service
     ended = new Promise(done => {
       started.once("exit", done);
       started.on("error", error => {
-        reason = error.message;
+        cause = error.message;
         if (started.pid === undefined) done();
       });
     });
-    void ended.then(() => { if (child === started) lost(reason); });
+    void ended.then(() => { if (child === started) lost(cause ? "It couldn't be started." : "It ended unexpectedly.", cause); });
     if (started.pid === undefined) return;
     started.send({service: {...service, ...places, clientDownloads: true},
       credentials: {readToken: randomBytes(32).toString("hex"), controllerToken: token,

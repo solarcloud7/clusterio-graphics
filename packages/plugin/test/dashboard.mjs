@@ -131,7 +131,7 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
   await step("a controller without a service URL explains itself and can recover", async () => {
     await connect(null);
     await page.reload();
-    await page.getByText("Configure the Asset Library URL and controller token.").waitFor();
+    await page.getByText("Reason: Turn on “Run the Asset Library on this controller”").waitFor();
     assert.equal(await page.locator(".al-page .ant-spin").count(), 0);
     await screenshot("unconfigured");
     await connect(http.url);

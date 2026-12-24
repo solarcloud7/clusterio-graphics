@@ -139,9 +139,11 @@ test("a list that failed to load is asked for again", async t => {
   await f.available();
   const publication = f.provider.catalog(1);
   const mock = intercept(t, url => url.includes("/icons/"), respond(500));
-  assert.match((await f.list()).error, /couldn't read this pack/);
+  for (let i = 0; i < 3; i++) assert.match((await f.list()).error, /couldn't read this pack/);
   mock.restore();
+  assert.deepEqual(f.log, [["warn", "Asset Library items failed. Synthetic 500"]]);
   assert.equal((await f.list()).total, 8);
+  assert.deepEqual(f.log.slice(1), [["info", "Asset Library items works again."]]);
   assert.equal(f.provider.catalog(1), publication);
 });
 

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {Value} from "@sinclair/typebox/value";
 import {ModPack} from "@clusterio/lib";
-import {artworkFixture} from "./artwork-fixture.mjs";
+import {artworkFixture, recorder} from "./artwork-fixture.mjs";
 import {ClientDownloadRequest, LibraryStatusRequest} from "../index.js";
+import {failureLog} from "../controller/failures.js";
 import {attachStatus, exportStates} from "../controller/status.js";
 import {libraryStatusClient} from "../web/status.js";
 import {statusFixtures} from "./status-fixtures.mjs";
@@ -31,7 +32,7 @@ test("status bridge rejects stale replies and keeps transport errors private", a
   let handle;
   const client = {async dashboard() { throw new Error("secret"); }};
   let job = {};
-  attachStatus({handle(type, f) { if (type === LibraryStatusRequest) handle = f; }}, () => ({client, job}));
+  attachStatus({handle(type, f) { if (type === LibraryStatusRequest) handle = f; }}, failureLog(recorder().logger), () => ({client, job}));
   assert(!JSON.stringify(await handle()).includes("secret"));
   client.dashboard = async () => { job = {}; return statusFixtures.ready; };
   assert.equal((await handle()).code, "unavailable");
@@ -77,6 +78,28 @@ test("a damaged choice for an instance is skipped and logged once, and the other
   assert.equal(lines().length, 6);
 });
 
+test("a failed read of the status is logged once with its reason, which stays out of the page", async t => {
+  const {control, log} = await artworkFixture(t), web = libraryStatusClient(control);
+  await web.getStatus();
+  const {fetch} = globalThis;
+  for (const [answer, text] of [[() => Response.json({error: "Private words"}, {status: 500}), /Private words/],
+    [() => new Response("<html>Private words"), /Unexpected asset response/],
+    [() => Response.json({schema: 9}), /format this plugin doesn't know/]]) {
+    const {mock} = t.mock.method(globalThis, "fetch", async (url, options) => url.endsWith("/dashboard") ? answer() : fetch(url, options));
+    for (let i = 0; i < 3; i++) {
+      const reply = await web.getStatus();
+      assert.equal(reply.ok, false);
+      assert.doesNotMatch(reply.reason, /Private|<html/);
+    }
+    mock.restore();
+    const [line, ...others] = log.splice(0);
+    assert.match(line[1], text);
+    assert.deepEqual(others, []);
+    assert.equal((await web.getStatus()).ok, true);
+    assert.equal(log.splice(0)[0][0], "info");
+  }
+});
+
 test("any chosen version can be downloaded with an account, and its token never reaches the browser", async t => {
   const pack = (...names) => ({mods: new Map(names.map(name => [name, {name, enabled: true}]))});
   const sent = [], handlers = new Map();
@@ -89,7 +112,7 @@ test("any chosen version can be downloaded with an account, and its token never 
     },
   };
   const modPacks = new Map([[5, pack("base")], [6, pack("base", "quality")]]);
-  attachStatus({modPacks, handle: (type, f) => handlers.set(type, f)}, () => ({client}), () => account);
+  attachStatus({modPacks, handle: (type, f) => handlers.set(type, f)}, failureLog(recorder().logger), () => ({client}), () => account);
   const start = (version, packId) => handlers.get(ClientDownloadRequest)(new ClientDownloadRequest({version, ...(packId && {packId})}));
   const status = () => handlers.get(LibraryStatusRequest)(new LibraryStatusRequest({}));
   assert.equal(ClientDownloadRequest.permission, "asset_library.manage");

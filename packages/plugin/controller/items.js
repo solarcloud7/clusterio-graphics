@@ -14,13 +14,12 @@ const isName = value => typeof value === "string" && value.length > 0 && value.l
 const affectsAll = ({status, name, cause}) =>
   name === "TimeoutError" || !!cause || status !== undefined && ![400, 404, 500].includes(status);
 
-// Explain why there is nothing to list. A service failure is explained where every other one is.
+// Explain why there is nothing to list.
 function unavailable({job, pack}) {
   if (!pack || pack.isDeleted) return {state: "no_pack", error: "No default mod pack is set in Clusterio."};
   if (!job.spec) return {error: "This pack can't be used yet. Check its version, startup settings and mod files."};
   if (job.state === "incompatible") return {error: "The Asset Library service needs an upgrade before it can show this pack."};
-  if (job.error?.local) return {error: job.detail};
-  if (job.error) throw job.error;
+  if (job.error) return {error: job.detail};
   if (job.state === "failed") return {error: "The library couldn't work out this pack. Check its mods and startup settings."};
   if (job.state === "acquiring" && !job.busy) {
     return {state: "resolving", error: "The library is still waiting for a Factorio client or mod files this pack needs."};

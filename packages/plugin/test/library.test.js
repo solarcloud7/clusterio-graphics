@@ -11,8 +11,9 @@ import {Address, AsyncHook, Link, ModPack, VirtualConnector} from "@clusterio/li
 import {openService} from "@solarcloud7/factorio-asset-service";
 import setupController from "../controller/index.js";
 import {recorder} from "./artwork-fixture.mjs";
+import {failureLog} from "../controller/failures.js";
 import {folders, localLibrary} from "../controller/library.js";
-import {AccountCheckRequest, GameFolderRequest, plugin} from "../index.js";
+import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, GameFolderRequest, plugin} from "../index.js";
 import {libraryStatusClient} from "../web/status.js";
 
 async function controllerWith(t, {fields: extra, service, prepare} = {}) {
@@ -49,6 +50,9 @@ async function controllerWith(t, {fields: extra, service, prepare} = {}) {
 test("the plugin runs the library beside the controller without an address or token", async t => {
   const f = await controllerWith(t);
   assert.equal((await f.status.getStatus()).reason, "The Asset Library is starting.");
+  // The page doesn't ask somebody to configure what is only starting.
+  assert.deepEqual(await f.control.send(new ArtworkRequest({action: "sources"})), {state: "unconfigured", error: "The Asset Library is starting."});
+  assert.deepEqual(await f.control.send(new ClientDownloadRequest({version: "2.1.25"})), {error: "The Asset Library is starting."});
   const {downloads, clients, selected} = await f.ready();
   assert.deepEqual([clients, selected], [[], null]);
   assert.equal(downloads.storage.path, join(f.directory, "asset-library", "factorio"));
@@ -84,7 +88,7 @@ test("a failed start reaches the log and the page with its reason", async t => {
   await t.waitFor(() => assert.match(f.warnings[0] ?? "", /already in use/), {interval: 50, timeout: 15_000});
   const {ok, code, reason} = await f.status.getStatus();
   assert.deepEqual([ok, code], [false, "not_configured"]);
-  assert.match(reason, /couldn't start.*already in use/);
+  assert.equal(reason, "The Asset Library isn't running. It couldn't be started. The controller's log says why.");
 });
 
 test("a linked folder for Factorio versions works", async t => {
@@ -96,7 +100,7 @@ test("a linked folder for Factorio versions works", async t => {
 });
 
 test("a library that can't be started is tried again", async t => {
-  const real = childProcess.fork, warnings = [];
+  const real = childProcess.fork, {warnings, logger} = recorder();
   let tries = 0;
   t.mock.method(childProcess, "fork", (...args) => {
     if (++tries === 1) throw new Error("EAGAIN");
@@ -110,7 +114,7 @@ test("a library that can't be started is tried again", async t => {
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   const directory = await mkdtemp(join(tmpdir(), "library-test-"));
   const library = localLibrary({config: {get: key => ({"controller.database_directory": directory})[key]},
-    logger: {warn: text => warnings.push(text)}, onChange() {}, retryMs: 5});
+    logger, failures: failureLog(logger), onChange() {}, retryMs: 5});
   t.after(async () => {
     await library.stop();
     await rm(directory, {recursive: true, force: true, maxRetries: 8});

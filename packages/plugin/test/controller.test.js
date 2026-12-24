@@ -17,7 +17,7 @@ import {listen, openService} from "../../service/src/index.js";
 import setupController from "../controller/index.js";
 import {describePack} from "../controller/pack.js";
 import {recorder} from "./artwork-fixture.mjs";
-import {ExportRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
+import {AccountCheckRequest, ClientDownloadRequest, ExportRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
 
 const game = "2.1.25";
 const base = {name: "base", version: game, enabled: true};
@@ -361,9 +361,10 @@ test("every available mod file is sent, and each other one is named with what is
   assert.ok(f.warnings.at(-1).includes(reason));
   assert.match(f.warnings.at(-1), /locked 1\.0\.0: EISDIR\. torn 1\.0\.0: Mod checksum mismatch/);
   assert.deepEqual(f.service.pointer("clusterio.default").missing.map(({name}) => name), ["absent", "gone", "locked", "torn"]);
-  // An export of the same pack ends the same way.
-  await f.request(ExportRequest, {packId: 2, version: game});
+  // The page says the same, without the service's own words.
   const failed = async () => (await f.libraryStatus()).exports.find(({packId}) => packId === 2);
+  assert.deepEqual(await failed(), {packId: 2, version: game, state: "failed", exportedAt: null, reason});
+  await f.request(ExportRequest, {packId: 2, version: game});
   await t.waitFor(async () => assert.equal((await failed()).state, "failed"), {timeout: 5000});
   assert.equal((await failed()).reason, reason);
   for (const repair of repairs) await repair();
@@ -480,14 +481,14 @@ test("a failing listener doesn't stop the others, and an unsubscribed one hears 
     await f.wait(f.provider.principal());
   };
   for (const event of ["onCatalogChanged", "onCatalogPublished"]) {
-    const heard = [], gone = t.mock.fn(), before = f.warnings.length;
+    const heard = [], gone = t.mock.fn(), before = f.log.length;
     const stop = [() => { throw new Error("Thrown"); }, async () => { throw new Error("Rejected"); }, value => heard.push(value)]
       .map(listener => f.provider[event](listener));
     f.provider[event](gone)();
     await other();
     assert.ok(heard.length, event);
     await t.waitFor(() => assert.ok(["Thrown", "Rejected"].every(name =>
-      f.warnings.slice(before).some(text => /listener failed/.test(text) && text.includes(name)))));
+      f.log.slice(before).some(([level, text]) => level === "error" && /listener failed/.test(text) && text.includes(name)))));
     assert.equal(gone.mock.callCount(), 0, event);
     for (const unsubscribe of stop) unsubscribe();
     const count = heard.length;
@@ -813,6 +814,92 @@ test("rejected credentials on any controller read withdraw the approval, unlike 
       else assert.throws(snapshot.assertCurrent, /Stale/);
     }
   }
+});
+
+test("each withdrawal is logged with its reason, and the page shows it until the artwork is back", async t => {
+  const f = await environment(t), principal = f.connection.principal();
+  await f.wait(1);
+  const page = async () => {
+    const {selected, exports: [row]} = await f.libraryStatus();
+    assert.ok(row.exportedAt, "The saved artwork can no longer be viewed");
+    assert.doesNotMatch(JSON.stringify([selected, row]), /Synthetic/);
+    return [selected.state, selected.reason, row.state, row.reason];
+  };
+  assert.deepEqual(await page(), ["resolved", "Definitions resolved. No application artwork has been checked.", "ready", null]);
+  const {fetch} = globalThis;
+  for (const [status, reason] of [[401, "The Asset Library doesn't accept the controller's token."],
+    [403, "The Asset Library doesn't allow this controller to do that."],
+    [409, "The Asset Library has something else than this controller selected."]]) {
+    const snapshot = await principal.snapshot(), before = f.log.length;
+    const reader = t.mock.method(globalThis, "fetch", respond(status)).mock;
+    await assert.rejects(snapshot.getIcon(item), {status});
+    reader.restore();
+    assert.deepEqual(f.log.slice(before), [["warn", "The artwork of mod pack 1 is withdrawn. Synthetic " + status]]);
+    assert.deepEqual(await page(), ["failed", reason, "failed", reason]);
+    assert.equal(f.provider.status(1).detail, reason);
+    // The next attempt has not finished yet, so the reason still counts.
+    const asked = Promise.withResolvers(), answer = Promise.withResolvers();
+    const slow = t.mock.method(globalThis, "fetch", async (url, options) => {
+      if (options.method === "POST") { asked.resolve(); await answer.promise; }
+      return fetch(url, options);
+    }).mock;
+    await f.command({action: "rebuild", packId: 1});
+    await asked.promise;
+    assert.deepEqual(await page(), ["failed", reason, "failed", reason]);
+    answer.resolve();
+    await f.wait(1);
+    slow.restore();
+    assert.deepEqual((await page()).slice(2), ["ready", null]);
+  }
+  // What an administrator changes is no warning.
+  const {length} = f.warnings, before = f.log.length;
+  await f.choose(2);
+  assert.deepEqual(f.log.slice(before), [["info", "The artwork of mod pack 1 is withdrawn. The mod pack, its settings or the library has changed."]]);
+  assert.equal(f.warnings.length, length);
+});
+
+test("the same failure is logged once with its cause, until the reason changes or it works again", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const again = async (answer, times = 3) => {
+    const {mock} = t.mock.method(globalThis, "fetch", answer);
+    for (let i = 0; i < times; i++) {
+      const {length} = mock.calls;
+      await f.hooks.modsUpdated.invoke();
+      await t.waitFor(() => assert.ok(mock.calls.length > length && f.provider.status(1).state === "waiting"));
+    }
+    mock.restore();
+    return f.log.splice(0);
+  };
+  // An unchanged pack is only read again after a failure.
+  await interrupt(t, f, fail("ECONNREFUSED"), "waiting");
+  assert.deepEqual(f.log.splice(0), [["audit", "A user asked for a rebuild of mod pack 1."],
+    ["warn", "Asset Library synchronization failed. fetch failed (ECONNREFUSED)"]]);
+  assert.deepEqual(await again(fail("ECONNREFUSED")), []);
+  assert.deepEqual(await again(fail("ENOTFOUND")), [["warn", "Asset Library synchronization failed. fetch failed (ENOTFOUND)"]]);
+  await f.hooks.modsUpdated.invoke();
+  await f.wait(1);
+  assert.deepEqual(f.log.splice(0), [["info", "The Asset Library can be reached again."]]);
+  await interrupt(t, f, fail("ECONNREFUSED"), "waiting");
+  assert.equal(f.log.filter(([level]) => level === "warn").length, 1, "A new failure is logged again");
+});
+
+test("what a user did is logged with their name, and never with a token", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  f.controller.wsServer = {controlConnections: new Map([[1, {user: {name: "engineer"}}]])};
+  await f.request(ExportRequest, {packId: 2, version: game});
+  await f.request(AccountCheckRequest, {account: {username: "somebody", token: "private-token"}});
+  Object.assign(f.fields, {"controller.factorio_username": "somebody", "controller.factorio_token": "private-token"});
+  const {fetch} = globalThis;
+  t.mock.method(globalThis, "fetch", (url, options) => url.endsWith("/clients") ? Response.json({}) : fetch(url, options));
+  assert.deepEqual(await f.request(ClientDownloadRequest, {version: "2.1.26"}), {});
+  assert.deepEqual(f.log.filter(([level]) => level === "audit").map(([, text]) => text), [
+    "engineer started an export of mod pack 2 with Factorio 2.1.25.",
+    "engineer tested a Factorio account.",
+    "engineer started the download of Factorio 2.1.26.",
+  ]);
+  assert.doesNotMatch(JSON.stringify(f.log), /private-token|somebody/);
 });
 
 test("a caller hears about its failure before other listeners hear about the withdrawal", async t => {

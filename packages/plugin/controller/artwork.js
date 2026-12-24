@@ -1,12 +1,13 @@
 import {randomUUID} from "node:crypto";
 import {ArtworkRequest} from "../index.js";
+import {explain} from "./failures.js";
 
 // Bound each control message. Retain a verified response only while it is
 // crossing the link. Subsequent chunks never cause another service read.
 const chunk = 384 * 1024;
 const maxBytes = 128 * 1024 ** 2, maxTransfers = 128;
 
-export function attachArtwork(controller, current, items) {
+export function attachArtwork(controller, failures, current, items, setup) {
   const transfers = new Map();
   // Pictures that are still being read count as well, or many requests at once would pass both limits.
   let pending = 0, reading = 0;
@@ -35,9 +36,9 @@ export function attachArtwork(controller, current, items) {
 
   controller.handle(ArtworkRequest, async (request, src) => {
     const client = current();
-    if (!client) return {state: "unconfigured", error: "Configure the Asset Library URL and controller token."};
+    if (!client) return {state: "unconfigured", error: setup()};
     const {action, id, file, transfer, offset} = request;
-    const listing = action === "items" || action === "pictures";
+    const listing = action === "items" || action === "pictures", area = listing ? "items" : "files";
     try {
       let result;
       if (action === "next") {
@@ -66,17 +67,21 @@ export function attachArtwork(controller, current, items) {
         result = send(randomUUID(), {owner: src.id, offset: 0, bytes: original.bytes});
         if (original.work) result.work = original.work;
       }
-      return client === current() ? result : replaced();
+      if (client !== current()) return replaced();
+      failures.worked(area);
+      return result;
     } catch (error) {
       if (client !== current()) return replaced();
+      if (error.exportFailed) return {error: error.message};
+      failures.failed(area, error);
       if (error.status === 401 || error.status === 403) return {error: "Service denied access to retained artwork."};
       if (error.name === "TimeoutError") return {error: "The Asset Library timed out. Try again shortly."};
       if (error instanceof TypeError && error.cause) {
         return {error: "The controller could not reach the Asset Library. Check the service and its configured URL."};
       }
-      if (error.exportFailed) return {error: error.message};
       if (listing) return {error: "The library couldn't read this pack's items. Try again shortly."};
-      return {error: error.message.slice(0, 300)};
+      // The service checked these requests and explains what is wrong with them.
+      return {error: [400, 404].includes(error.status) ? error.message.slice(0, 300) : explain(error)};
     }
   });
   return () => {
