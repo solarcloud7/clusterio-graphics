@@ -59,7 +59,7 @@ test("each failed request has a stable code beside its status, name and cause", 
   const client = AssetLibrary.connectService({url: "http://127.0.0.1", token: "test"});
   t.after(() => client.close());
   const codes = {400: "REQUEST_REFUSED", 401: "UNAUTHORIZED", 403: "FORBIDDEN", 404: "NOT_FOUND", 408: "SERVICE_UNAVAILABLE",
-    409: "CONFLICT", 413: "REQUEST_REFUSED", 429: "SERVICE_UNAVAILABLE", 500: "SERVICE_FAILED", 503: "SERVICE_UNAVAILABLE"};
+    409: "CONFLICT", 413: "REQUEST_REFUSED", 429: "SERVICE_UNAVAILABLE", 500: "SERVICE_FAILED", 502: "SERVICE_UNAVAILABLE", 503: "SERVICE_UNAVAILABLE"};
   const broken = cause => async () => { throw new TypeError("fetch failed", {cause}); };
   const answer = (body, type = "application/json") => async () => new Response(body, {headers: {"content-type": type}});
   const lost = Object.assign(new Error("Synthetic"), {code: "ECONNREFUSED"});
@@ -284,4 +284,75 @@ test("snapshots of one publication share its request after another publication's
   const [pixels, ...pngs] = await waiting;
   assert.deepEqual(await late, pixels);
   for (const png of pngs) assert.deepEqual(png, image([2]));
+});
+
+// Answer the status of each selection, and count the checks so that a test can wait for the next ones.
+function watched(t, options) {
+  const states = {}, checks = {}, errors = [], restored = t.mock.fn();
+  t.mock.method(globalThis, "fetch", async url => {
+    const name = url.split("/").at(-2), state = states[name];
+    checks[name] = (checks[name] ?? 0) + 1;
+    if (state instanceof Error) throw state;
+    return typeof state === "number" ? Response.json({error: "Synthetic " + state}, {status: state}) : Response.json({name, phase: state});
+  });
+  const client = AssetLibrary.connectService({url: "http://127.0.0.1", token: "test", pollMs: 2,
+    onError: error => errors.push(error), onRestored: restored, ...options});
+  t.after(() => client.close());
+  // The answer to a check that already started can still be the old one.
+  const checked = async (...names) => {
+    const goals = names.map(name => (checks[name] ?? 0) + 2);
+    await t.waitFor(() => assert.ok(names.every((name, i) => checks[name] > goals[i])));
+  };
+  return {client, states, errors, restored, checked};
+}
+
+test("a slow listener neither stops the others nor misses the latest state", async t => {
+  const {client, states, checked} = watched(t);
+  states.a = "acquiring";
+  const slow = [], quick = [], gate = Promise.withResolvers();
+  const pack = client.forPack("a");
+  pack.onChange(({phase}) => { slow.push(phase); return gate.promise; });
+  pack.onChange(({phase}) => { quick.push(phase); });
+  await checked("a");
+  for (const phase of ["resolving", "failed", "ready"]) {
+    states.a = phase;
+    await t.waitFor(() => assert.equal(quick.at(-1), phase));
+  }
+  assert.deepEqual(quick, ["resolving", "failed", "ready"]);
+  assert.deepEqual(slow, ["resolving"]);
+  gate.resolve();
+  await t.waitFor(() => assert.deepEqual(slow, ["resolving", "ready"]));
+});
+
+test("an outage is announced once for all subscriptions, and so is its end", async t => {
+  const {client, states, errors, restored, checked} = watched(t);
+  Object.assign(states, {a: "ready", b: "ready"});
+  const changes = t.mock.fn();
+  client.forPack("a").onChange(changes);
+  const leave = client.forPack("b").onChange(changes);
+  await checked("a", "b");
+  for (const round of [1, 2]) {
+    states.a = states.b = new TypeError("fetch failed");
+    await checked("a", "b");
+    // A service that is starting again belongs to the same outage.
+    states.a = 503;
+    await checked("a", "b");
+    assert.deepEqual(errors.map(error => error.code), Array(round).fill("UNREACHABLE"));
+    states.a = "ready";
+    await checked("a", "b");
+    assert.equal(restored.mock.callCount(), round - 1);
+    states.b = "ready";
+    await t.waitFor(() => assert.equal(restored.mock.callCount(), round));
+    await checked("a", "b");
+    assert.equal(restored.mock.callCount(), round);
+  }
+  assert.equal(changes.mock.callCount(), 0);
+  // Another kind of failure is news. A selection that nobody follows any more can't hold back the end.
+  states.a = 401;
+  states.b = 500;
+  await checked("a", "b");
+  assert.deepEqual(errors.slice(2).map(error => error.code).toSorted(), ["SERVICE_FAILED", "UNAUTHORIZED"]);
+  leave();
+  states.a = "ready";
+  await t.waitFor(() => assert.equal(restored.mock.callCount(), 3));
 });

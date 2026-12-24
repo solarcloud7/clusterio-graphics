@@ -138,30 +138,56 @@ function pinned(io, info, current, report, options) {
 
 // An unchanged revision can lose or regain a required file. Share a coverage
 // check across the session's subscribers instead of polling just the pointer.
-function monitor(status, pollMs, onError) {
+function monitor(status, pollMs, health, onError) {
   const listeners = new Set();
   let last, busy = false;
+  // A busy listener gets the latest state when it is done. It never delays the others or the next check.
+  async function deliver(item, value) {
+    item.next = value;
+    if (item.busy) return;
+    item.busy = true;
+    while (item.next && listeners.has(item)) {
+      const next = structuredClone(item.next);
+      item.next = undefined;
+      try { await item.listener(next); } catch (error) { if (listeners.has(item)) onError(error); }
+    }
+    item.busy = false;
+  }
   async function poll() {
     if (busy || !listeners.size) return;
     busy = true;
-    try {
-      const value = await status();
-      const key = JSON.stringify([value.generation, value.revision, value.phase, value.requirementsKey,
-        value.missing, value.gaps, value.error]);
-      if (last !== undefined && last !== key) {
-        await Promise.all([...listeners].map(async item => {
-          try { if (listeners.has(item)) await item.listener(structuredClone(value)); }
-          catch (error) { if (listeners.has(item)) onError(error); }
-        }));
-      }
-      last = key;
-    } catch (error) {
-      if (listeners.size) onError(error);
-    } finally { busy = false; }
+    const {value, error} = await status().then(value => ({value}), error => ({error}));
+    busy = false;
+    if (!listeners.size) return;
+    if (error) return health.failed(error);
+    health.answered();
+    const key = JSON.stringify([value.generation, value.revision, value.phase, value.requirementsKey,
+      value.missing, value.gaps, value.error]);
+    const changed = last !== undefined && last !== key;
+    last = key;
+    if (changed) for (const item of [...listeners]) void deliver(item, value);
   }
   const timer = setInterval(poll, pollMs);
   timer.unref();
   return {listeners, poll, close() { clearInterval(timer); listeners.clear(); }};
+}
+
+/** @type {Set<import("../index.js").AssetErrorCode>} */
+const outage = new Set(["UNREACHABLE", "TIMEOUT", "SERVICE_UNAVAILABLE"]);
+
+// Every subscribed selection notices the same outage at each check. Announce it once, and once when all answer again.
+function failures(onError, onRestored) {
+  const failing = new Map();
+  return name => ({
+    failed(error) {
+      const kind = outage.has(error.code) ? "outage" : error.code;
+      const known = [...failing.values()].includes(kind);
+      failing.set(name, kind);
+      if (!known) onError(error);
+    },
+    answered() { if (failing.delete(name) && !failing.size) onRestored(); },
+    forget() { failing.delete(name); },
+  });
 }
 
 // A direct service session has no controller dependencies. A pinned read
@@ -171,12 +197,12 @@ function monitor(status, pollMs, onError) {
  * @returns {import("./remote.js").AssetService}
  */
 export function connectService(options) {
-  const {pollMs = 5000, onError = () => {}} = options;
+  const {pollMs = 5000, onError = () => {}, onRestored = () => {}} = options;
   if (!Number.isSafeInteger(pollMs) || pollMs <= 0) {
     throw failure("INVALID_ARGUMENT", "Invalid poll interval. pollMs needs a whole number above 0.");
   };
   const io = transport(options);
-  const subscriptions = new Map();
+  const subscriptions = new Map(), healthOf = failures(onError, onRestored);
   const selection = name => "selections/" + segment(name);
   const application = name => "applications/" + segment(name);
   const pointer = name => io.request(selection(name));
@@ -197,7 +223,8 @@ export function connectService(options) {
     const read = method => async query => (await snapshot())[method](query);
     function onChange(listener) {
       io.check();
-      if (!subscriptions.has(name)) subscriptions.set(name, monitor(status, pollMs, onError));
+      const health = healthOf(name);
+      if (!subscriptions.has(name)) subscriptions.set(name, monitor(status, pollMs, health, onError));
       const group = subscriptions.get(name);
       const item = {listener};
       group.listeners.add(item);
@@ -206,6 +233,7 @@ export function connectService(options) {
         if (!group.listeners.delete(item) || group.listeners.size) return;
         group.close();
         subscriptions.delete(name);
+        health.forget();
       };
     }
     return Object.freeze({status, snapshot, onChange,

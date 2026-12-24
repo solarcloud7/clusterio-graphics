@@ -19,5 +19,5 @@ export const invalid = message => coded("INVALID_ARGUMENT", new TypeError(messag
 
 /** @type {Record<number, import("./index.js").AssetErrorCode>} */
 const statuses = {401: "UNAUTHORIZED", 403: "FORBIDDEN", 404: "NOT_FOUND", 409: "CONFLICT",
-  408: "SERVICE_UNAVAILABLE", 429: "SERVICE_UNAVAILABLE", 503: "SERVICE_UNAVAILABLE"};
+  408: "SERVICE_UNAVAILABLE", 429: "SERVICE_UNAVAILABLE", 502: "SERVICE_UNAVAILABLE", 503: "SERVICE_UNAVAILABLE", 504: "SERVICE_UNAVAILABLE"};
 export const statusCode = status => statuses[status] ?? (status >= 400 && status < 500 ? "REQUEST_REFUSED" : "SERVICE_FAILED");
