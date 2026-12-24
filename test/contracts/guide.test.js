@@ -128,12 +128,15 @@ test("the example for a tank beside pipes covers the open side and draws from ba
 test("the example for trains draws all wheels before all bodies, and asks the service once", async t => {
   const [, , example] = await examples("consumers/atlas.md"), draw = t.mock.fn(), snapshot = await openBelts(t), red = [1, 0, 0, 1];
   const train = [10, 3].map(x => ({name: "locomotive", x, y: 20, drawData: {position: {x, y: 19}, orientation: 0.25, slope: 0, height: 0}, elevated: false, color: red}));
-  const calls = t.mock.method(globalThis, "fetch");
-  await run(example, {snapshot, draw, trains: train});
+  // The service can't read the first of these, and nobody knows the second. The third stands on a curve.
+  const others = [["huge", 0.25], ["unknown", 0.25], ["locomotive", 0.1]].map(([name, orientation]) => ({...train[0], name, y: 30, drawData: {...train[0].drawData, position: {x: 10, y: 29}, orientation}}));
+  const calls = t.mock.method(globalThis, "fetch"), warn = t.mock.method(console, "warn", () => {});
+  await run(example, {snapshot, draw, trains: [...others, ...train]});
+  assert.deepEqual(warn.mock.calls.map(({arguments: [, ...what]}) => what), [["locomotive", "wheels", "unsupported-heading"]]);
   assert.equal(calls.mock.callCount(), 1);
   // The mask has no file in this pack.
   assert.deepEqual(draw.mock.calls.map(({arguments: [, {left, top}, {x, y}]}) => [x, y, left, top]),
-    [[5, 18.75, 1, 1], [1, 18.75, 1, 0], [12, 18.75, 1, 1], [8, 18.75, 1, 0], [3, 19, 1, 0], [10, 19, 1, 0]]);
+    [[5, 18.75, 1, 1], [1, 18.75, 1, 0], [12, 18.75, 1, 1], [8, 18.75, 1, 0], [3, 19, 1, 0], [10, 19, 1, 0], [10, 29, 0, 0]]);
 });
 
 test("the examples for a direct connection run against a real service", async t => {

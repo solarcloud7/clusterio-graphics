@@ -121,11 +121,16 @@ const vehicles = new Map((await snapshot.getVehicles()).rows.map(vehicle => [veh
 
 // `drawData` is `LuaEntity.draw_data`, and x and y are the position of the entity.
 const parts = trains.flatMap(({name, x, y, drawData: {position, orientation, slope, height}, elevated, color}) => {
-  const {prototype, files} = vehicles.get(name);
+  const vehicle = vehicles.get(name);
+  // The `gaps` beside `rows` name a vehicle that the service couldn't read. The others are still drawn.
+  if (!vehicle) return [];
+  const {prototype, files} = vehicle;
   const wheels = slope ? rampWheels(prototype, {orientation, slope, height}) : undefined;
-  const {layers} = vehiclePicture(prototype, {orientation, slope, wheels, elevated});
-  // The pack can lack a file. The vehicle's `gaps` say which definition needs it.
-  return layers.filter(({filename}) => files[filename]).map(layer => ({x, y, layer, position,
+  const {layers, gaps} = vehiclePicture(prototype, {orientation, slope, wheels, elevated});
+  // What the library can't draw here, such as the wheels on a curve.
+  for (const {path, reason} of gaps) console.warn("Missing in the picture:", name, path, reason);
+  // The pack can lack a file. The vehicle's own `gaps` say which definition needs it.
+  return layers.filter(({filename}) => Object.hasOwn(files, filename)).map(layer => ({x, y, layer, position,
     image: files[layer.filename].image, color: layer.runtimeTint ? color : undefined}));
 });
 
@@ -136,7 +141,7 @@ for (const {layer: {region, shift, scale, tint, blend}, position, image, color} 
 
 - The result is the same as [without a service](../../packages/asset-library/README.md#locomotives-and-wagons-offline), also what isn't known yet. That page explains the options, the layers and the gaps.
 - `files` has every original sheet that the vehicle can need, once. Download it when a layer first uses it, or all of them at the start. Vehicles that share a file share its download.
-- One picture outside of a file makes that whole file unusable for the vehicle. `gaps` then names every definition that uses it.
+- One picture outside of a file makes that whole file unusable for the vehicle. `gaps` then names every definition that uses it. If a sheet has several files, the vehicle can miss its body in some headings only.
 - The status of a pack doesn't check these files by itself, as for belts and machines. Declare the ones you can't do without as `{kind: "original", path}`.
 - `vehicleCells(prototype)` lists every picture once, for a sheet that is built ahead of time.
 - A page in a browser can get `prototype` from your own server and run the same rule. Send it the address of each file instead of `image`.

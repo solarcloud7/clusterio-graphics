@@ -89,6 +89,17 @@ test("a definition without its file, or with a picture outside of it, is named b
   assert.deepEqual(answer.gaps, [{type: "locomotive", name: "huge", reason: "Too many pictures"}]);
 });
 
+test("the second file of a sheet is checked too, and the limit counts every picture that is read", async t => {
+  const files = {filename: undefined, filenames: ["__base__/wheel.png", "__base__/gone.png"], lines_per_file: 1}, layers = count => Array(count).fill({filename: "__base__/body.png"});
+  const {snapshot} = await setup(t, {split: wagon({wheels: {rotated: sheet("wheel", 8, files)}}), layered: {pictures: {rotated: {layers: layers(100_001)}}},
+    most: {pictures: {rotated: sheet("body", 60_000), sloped: sheet("body", 40_000)}}, water: wagon({water_reflection: {pictures: sheet("body", 200_000)}})});
+  const answer = await snapshot.getVehicles(), {split, most, water} = byName(answer);
+  assert.deepEqual([split.gaps, Object.keys(split.files)], [[{path: "wheels.rotated", reason: "missing-file"}], ["__base__/wheel.png", "__base__/body.png", "__base__/ramp.png"]]);
+  assert.deepEqual(water.gaps, []);
+  assert.ok(most, "A hundred thousand pictures are allowed");
+  assert.deepEqual(answer.gaps.map(({name}) => name), ["huge", "layered"]);
+});
+
 test("many vehicles let other requests have their turn", async t => {
   const {service, snapshot: {revision}} = await setup(t, Object.fromEntries(Array.from({length: 200}, (_, i) => ["more-" + i, wagon()])));
   let turns = 0, done = false;

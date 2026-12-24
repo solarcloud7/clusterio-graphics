@@ -173,6 +173,12 @@ test("a missing or unusable part is named, and the others are still drawn", () =
   }
   assert.deepEqual(vehicleCells({}), {sheets: [], gaps: []});
   assert.deepEqual(vehicleCells(train({wheels: {rotated: sheet("wheel", undefined)}})).gaps, [{path: "wheels.rotated", reason: "invalid-geometry"}]);
+  // Broken parts without a file name are named as in the picture, and not taken for parts that aren't there.
+  for (const wheels of [7, {rotated: 7}, {rotated: sheet("wheel", 8, {filename: undefined})}, {rotated: sheet("wheel", 8, {filename: 5})}]) {
+    const {gaps} = vehicleCells(train({wheels}));
+    assert.equal(gaps.length, 1, JSON.stringify(wheels));
+    assert.deepEqual(gaps, vehiclePicture(train({wheels}), {orientation: 0.25}).gaps);
+  }
 });
 
 test("a hundred thousand broken layers are named without holding up the program", () => {

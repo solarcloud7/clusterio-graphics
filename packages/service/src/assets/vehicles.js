@@ -5,12 +5,14 @@ import {tables} from "./tables.js";
 
 // The base game's vehicles have up to 2,912 pictures. A prototype far beyond that would hold up other requests.
 const mostPictures = 100_000;
-const directions = value => !value || typeof value !== "object" ? 0
-  : Object.values(value).reduce((sum, part) => sum + directions(part), Math.max(0, Number(value.direction_count) || 0));
+const directions = sprite => Array.isArray(sprite?.layers) ? sprite.layers.reduce((sum, layer) => sum + directions(layer), 0)
+  : Math.max(1, Number(sprite?.direction_count) || 0);
+// Other artwork, such as a reflection in water, isn't read.
+const read = prototype => Object.values(prototype).flatMap(graphics => [graphics?.rotated, graphics?.sloped]).filter(Boolean);
 
 // What `vehiclePicture` needs, and the original files of all pictures that it can choose.
 function vehicle(pack, prototype) {
-  check(directions(prototype) <= mostPictures, "Too many pictures");
+  check(directions({layers: read(prototype)}) <= mostPictures, "Too many pictures");
   // A sheet that can't be read completely has no files here, even if some of its pictures could be found.
   const {sheets, gaps} = vehicleCells(prototype), files = new Map(), problems = new Map();
   for (const {cells} of sheets) for (const cell of cells) {

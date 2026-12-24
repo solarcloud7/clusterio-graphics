@@ -153,14 +153,22 @@ export function vehiclePicture(prototype, options = {}) {
 // `picture.index` of a layer with the same path says which one it shows.
 export function vehicleCells(prototype) {
   const sheets = [], {gaps, gap} = lists();
-  for (const [key, part] of pictures) for (const field of ["rotated", "sloped"]) {
-    if (!hasArt(prototype?.[key]?.[field])) continue;
-    for (const {sprite, path} of sprites(prototype[key][field], key + "." + field, {gap, exclude() {}})) {
-      const count = sprite.direction_count;
-      const cells = Array.from({length: Number.isSafeInteger(count) && count > 0 ? Math.min(count, mostCells) : 1}, (_, i) => rotatedCell(sprite, i));
-      const problem = cells.find(cell => typeof cell === "string");
-      if (problem) gap(path, problem);
-      else sheets.push({path, part: partOf(part, sprite), role: layerRole(sprite), cells});
+  for (const [key, part] of pictures) {
+    const graphics = prototype?.[key];
+    if (graphics === undefined) continue;
+    if (!record(graphics)) {
+      gap(key, "unsupported-group");
+      continue;
+    }
+    for (const field of ["rotated", "sloped"]) {
+      if (!graphics[field]) continue;
+      for (const {sprite, path} of sprites(graphics[field], key + "." + field, {gap, exclude() {}})) {
+        const count = sprite.direction_count;
+        const cells = Array.from({length: Number.isSafeInteger(count) && count > 0 ? Math.min(count, mostCells) : 1}, (_, i) => rotatedCell(sprite, i));
+        const problem = cells.find(cell => typeof cell === "string");
+        if (problem) gap(path, problem);
+        else sheets.push({path, part: partOf(part, sprite), role: layerRole(sprite), cells});
+      }
     }
   }
   return {sheets, gaps};
