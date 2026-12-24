@@ -44,6 +44,7 @@ export function exportState({version, packId}, status, now = new Date()) {
     case "failed": return {state: "failed", caption: row.reason ?? "The export failed.", viewable, ready};
     // Without the game files the download button already says what is missing.
     case "waiting": if (ready && row.reason) return {state: "failed", caption: row.reason, viewable, ready};
+      // falls through
     default: return {state: "none", caption: "Not exported yet", viewable, ready};
   }
 }

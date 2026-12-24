@@ -68,7 +68,6 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
   // What the log already says about a verified client that can't be read completely.
   const complaints = new Map();
   const registry = join(store.root, "clients.json");
-  const file = game => join(store.root, "installations", game + ".json");
   const list = () => [...records.values()];
   const find = id => list().find(row => row.manifest === id && row.verification === "verified");
 

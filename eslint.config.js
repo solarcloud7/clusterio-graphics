@@ -34,10 +34,4 @@ export default [
     files: ["**/*.jsx"],
     rules: {"no-unused-vars": "off"},
   },
-  {
-    // Found when this check was added, and still to be fixed there. Remove each line with its fix.
-    files: ["packages/service/src/acquisition/clients.js", "packages/plugin/test/status-dashboard.browser.mjs",
-      "packages/plugin/web/instances-view.js"],
-    rules: {"no-unused-vars": ["warn", unused], "no-fallthrough": "warn"},
-  },
 ];
