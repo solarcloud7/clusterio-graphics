@@ -35,13 +35,18 @@ export async function checkFolder(config, path) {
 // and a lower priority. It is started again if it stops.
 export function localLibrary({config, logger, failures, onChange, retryMs = 5_000, service = {}}) {
   let child, ended, timer, stopped = false, queue = Promise.resolve();
-  const state = {url: undefined, token: undefined, error: undefined};
+  const state = {};
+  const become = ({url, token, error, folder}) => Object.assign(state, {url, token, error, folder});
+  // The library names its folders in its own errors. Only the status page shows where they are.
+  function withoutFolders(text, places) {
+    return Object.values(places).reduce((text, place) => text.replaceAll(place, "<folder>"), text);
+  }
 
-  // Only the log gets the `cause`, because it is the text of another program.
-  function lost(reason, cause) {
+  // Only the log gets the `cause`, because it is the text of another program, and only the status page the `folder`.
+  function lost(reason, {cause, folder} = {}) {
     if (stopped) return;
     child = undefined;
-    Object.assign(state, {url: undefined, token: undefined, error: reason + (cause ? " The controller's log says why." : "")});
+    become({error: reason + (cause ? " The controller's log says why." : ""), folder});
     // It counts as an outage until the library answers again.
     failures.tell("process", "The Asset Library stopped. " + reason + (cause ? " " + cause : ""), {outage: true});
     onChange();
@@ -58,20 +63,20 @@ export function localLibrary({config, logger, failures, onChange, retryMs = 5_00
       // The library refuses links inside its folder, so give it the place a linked folder leads to.
       places.clientRoot = await realpath(places.clientRoot);
     } catch (error) {
-      return lost(error.code === "EACCES" || error.code === "EROFS" ? "The controller can't write to " + (error.path ?? "its folder") + "."
-        : "Its folder couldn't be created.", error.code ?? error.message);
+      return lost(["EACCES", "EPERM", "EROFS"].includes(error.code) ? "The controller can't write to its folder." : "Its folder couldn't be created.",
+        {cause: error.code, folder: error.path});
     }
     if (stopped) return;
     let started;
     // A busy server can refuse another process. Try again later, like after a crash.
     try { started = child = fork(program(), [], {stdio: ["ignore", "ignore", "pipe", "ipc"], windowsHide: true, execArgv: []}); }
-    catch (error) { return lost("It couldn't be started.", error.message); }
+    catch (error) { return lost("It couldn't be started.", {cause: error.code ?? error.message}); }
     try { setPriority(started.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* Not every system allows it. */ }
-    started.stderr?.on("data", data => logger.warn("Asset Library: " + data.toString().trim()));
+    started.stderr?.on("data", data => logger.warn("Asset Library: " + withoutFolders(data.toString().trim(), places)));
     started.on("message", ({url, error}) => {
-      if (error) cause = error;
+      if (error) cause = withoutFolders(error, places);
       else if (!stopped && child === started) {
-        Object.assign(state, {url, token, error: undefined});
+        become({url, token});
         onChange();
       }
     });
@@ -79,11 +84,11 @@ export function localLibrary({config, logger, failures, onChange, retryMs = 5_00
     ended = new Promise(done => {
       started.once("exit", done);
       started.on("error", error => {
-        cause = error.message;
+        cause = error.code ?? error.message;
         if (started.pid === undefined) done();
       });
     });
-    void ended.then(() => { if (child === started) lost(cause ? "It couldn't be started." : "It ended unexpectedly.", cause); });
+    void ended.then(() => { if (child === started) lost(cause ? "It couldn't be started." : "It ended unexpectedly.", {cause}); });
     if (started.pid === undefined) return;
     started.send({service: {...service, ...places, clientDownloads: true},
       credentials: {readToken: randomBytes(32).toString("hex"), controllerToken: token,
@@ -111,7 +116,7 @@ export function localLibrary({config, logger, failures, onChange, retryMs = 5_00
     restart() {
       queue = queue.then(async () => {
         if (stopped) return;
-        Object.assign(state, {url: undefined, token: undefined, error: undefined});
+        become({});
         onChange();
         await end();
       });

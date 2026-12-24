@@ -17,13 +17,14 @@ import {folders, localLibrary} from "../controller/library.js";
 import {AccountCheckRequest, ArtworkRequest, ClientDownloadRequest, GameFolderRequest, plugin} from "../index.js";
 import {libraryStatusClient} from "../web/status.js";
 
-async function controllerWith(t, {fields: extra, service, prepare} = {}) {
+async function controllerWith(t, {fields: extra, service, prepare, game} = {}) {
   const directory = await mkdtemp(join(tmpdir(), "library-test-"));
   await prepare?.(directory);
   const [a, b] = VirtualConnector.makePair(new Address(Address.control, 2), new Address(Address.controller, 0));
   const control = new Link(a), link = new Link(b);
   control.validateSent = link.validateSent = true;
-  const fields = {"controller.database_directory": directory, "asset_library.run_library": true, ...extra};
+  const fields = {"controller.database_directory": directory, "asset_library.run_library": true,
+    ...game && {"asset_library.game_directory": join(directory, game)}, ...extra};
   const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "shutdown"].map(key => [key, new AsyncHook()]));
   const {log, warnings, logger} = recorder(), packs = new Map();
   const controller = {hooks, config: {get: key => fields[key]}, modPacks: packs,
@@ -34,7 +35,7 @@ async function controllerWith(t, {fields: extra, service, prepare} = {}) {
     await stop();
     await rm(directory, {recursive: true, force: true, maxRetries: 8});
   });
-  await setupController({controller, plugin, logger}, {service});
+  const provider = await setupController({controller, plugin, logger}, {service});
   const status = libraryStatusClient(control);
   const ready = () => t.waitFor(async () => {
     const reply = await status.getStatus();
@@ -45,7 +46,7 @@ async function controllerWith(t, {fields: extra, service, prepare} = {}) {
     fields[field] = value;
     await hooks.controllerConfigFieldChanged.invoke(field);
   };
-  return {control, directory, fields, packs, log, warnings, status, ready, stop, set};
+  return {provider, control, directory, fields, packs, log, warnings, status, ready, stop, set};
 }
 
 test("the plugin runs the library beside the controller without an address or token", async t => {
@@ -95,6 +96,33 @@ test("a failed start reaches the log and the page with its reason", async t => {
   const {ok, code, reason} = await f.status.getStatus();
   assert.deepEqual([ok, code], [false, "not_configured"]);
   assert.equal(reason, "The Asset Library isn't running. It couldn't be started. The controller's log says why.");
+});
+
+test("only the status page says which folder of the controller is wrong", async t => {
+  const f = await controllerWith(t, {async prepare(directory) {
+    await writeFile(join(directory, "games"), "This isn't a folder");
+  }, game: "games"});
+  const folder = join(f.directory, "games"), reason = "The Asset Library isn't running. Its folder couldn't be created. The controller's log says why.";
+  await t.waitFor(async () => assert.equal((await f.status.getStatus()).reason, reason + " The folder is " + folder + "."));
+  assert.deepEqual(await f.control.send(new ArtworkRequest({action: "sources"})), {state: "unconfigured", error: reason});
+  f.packs.set(1, Object.assign(new ModPack(), {id: 1, factorioVersion: "2.1.25"}));
+  f.packs.get(1).mods.set("base", {name: "base", version: "2.1.25", enabled: true});
+  await f.set("controller.default_mod_pack_id", 1);
+  assert.equal(f.provider.status(1).detail, reason);
+  assert.match(f.warnings.join(), /Its folder couldn't be created\. EEXIST/);
+  assert.ok(!f.warnings.join().includes(f.directory));
+});
+
+test("the log doesn't name the folders of a library that can't start", async t => {
+  // The library itself finds a file where its own folder needs one.
+  const f = await controllerWith(t, {async prepare(directory) {
+    const library = join(directory, "asset-library", "library");
+    await mkdir(library, {recursive: true});
+    await writeFile(join(library, "staging"), "This isn't a folder");
+  }});
+  await t.waitFor(() => assert.match(f.warnings[0] ?? "", /couldn't be started/), {interval: 50, timeout: 15_000});
+  assert.match(f.warnings[0], /<folder>/);
+  assert.ok(!f.warnings.join().includes(f.directory));
 });
 
 test("a linked folder for Factorio versions works", async t => {

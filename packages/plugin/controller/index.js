@@ -60,11 +60,11 @@ export default async function setupController({controller, plugin, logger}, {
     const url = config.get("asset_library.service_url");
     return url ? {url, token} : local ? {...local.state, local: true} : {};
   }
-  // What a connection still needs.
-  function setup() {
+  // What a connection still needs. Only the status page may name a folder of this controller.
+  function setup(withFolder = false) {
     if (namedLikeExport()) return "Choose another service selection in the controller settings. A name that ends with a version and a number belongs to an export.";
-    const {url, token, local: own, error} = connection();
-    if (own) return error ? "The Asset Library isn't running. " + error : "The Asset Library is starting.";
+    const {url, token, local: own, error, folder} = connection();
+    if (own) return error ? "The Asset Library isn't running. " + error + (withFolder && folder ? " The folder is " + folder + "." : "") : "The Asset Library is starting.";
     if (url && token) return "The address or token of the Asset Library is invalid.";
     return url ? "Set FACTORIO_ASSET_CONTROLLER_TOKEN for the controller and restart it."
       : "Turn on “Run the Asset Library on this controller” in the controller settings and restart it.";
@@ -84,7 +84,7 @@ export default async function setupController({controller, plugin, logger}, {
     // Someone looking at icons never withdraws them from the consumers. The next synchronization decides that.
     value => openSnapshot(value, () => {}), openPair);
   changes.add(items.clear);
-  const clearArtwork = attachArtwork(controller, failures, () => stopped ? undefined : session, items, setup);
+  const clearArtwork = attachArtwork(controller, failures, () => stopped ? undefined : session, items, () => setup());
 
   // The library can't know why this controller withdrew its artwork, or what is wrong with a file here.
   function problem() {
@@ -95,7 +95,7 @@ export default async function setupController({controller, plugin, logger}, {
     const username = config.get("controller.factorio_username"), token = config.get("controller.factorio_token");
     return username && token ? {username, token} : undefined;
   }, {
-    setup, audit,
+    setup: () => setup(true), audit,
     folder: () => local && !config.get("asset_library.service_url") ? path => checkFolder(config, path) : undefined,
     async target() {
       const releases = await Promise.resolve(controller.factorioVersions?.get()).catch(() => undefined);
