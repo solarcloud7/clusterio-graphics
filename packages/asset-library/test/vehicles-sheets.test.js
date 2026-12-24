@@ -1,11 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {rotatedCell} from "@solarcloud7/clusterio-asset-library/vehicles";
+import {vehicleCells, vehiclePicture} from "@solarcloud7/clusterio-asset-library/vehicles";
 
 const [width, height] = [3, 2];
-const color = (direction, frame) => 1 + direction * 8 + frame;
 
-// Paint sheets the way Factorio packs them. Each pixel says which direction and frame it belongs to.
+// Paint sheets the way Factorio packs them. Each pixel says which direction it belongs to.
 function paint(cells) {
   const files = new Map();
   for (const [filename, column, row, value] of cells) {
@@ -24,58 +23,32 @@ const layouts = {
   "one file with rows": {sprite: {filename: "a.png", line_length: 5}, cell: d => ["a.png", d % 5, Math.floor(d / 5)]},
   "one file with a single row": {sprite: {filename: "a.png", line_length: 0}, cell: d => ["a.png", d, 0]},
   "one file without a line length": {sprite: {filename: "a.png"}, cell: d => ["a.png", d, 0]},
-  "several files": {sprite: {filenames: ["a.png", "b.png"], line_length: 2, lines_per_file: 4},
+  "one file with the fields of an animation, which mean nothing here": {sprite: {filename: "a.png", line_length: 4, frame_count: 3, frame_sequence: [2],
+    run_mode: "backward", slice: 2}, cell: d => ["a.png", d % 4, Math.floor(d / 4)]},
+  "several files": {sprite: {filenames: ["a.png", "b.png"], line_length: 2, lines_per_file: 4, slice: 2},
     cell: d => [d < 8 ? "a.png" : "b.png", d % 2, Math.floor(d % 8 / 2)]},
   "a size and a start inside the file": {sprite: {filename: "a.png", width: undefined, height: undefined, size: [width, height], line_length: 6,
     x: width, y: 2 * height}, cell: d => ["a.png", 1 + d % 6, 2 + Math.floor(d / 6)]},
-  "stripes, each with some of the directions": {sprite: {stripes: [{filename: "a.png", width_in_frames: 1, height_in_frames: 7},
-    {filename: "b.png", width_in_frames: 1, height_in_frames: 5}]}, cell: d => d < 7 ? ["a.png", 0, d] : ["b.png", 0, d - 7]},
 };
+const train = rotated => ({joint_distance: 4, pictures: {rotated: {width, height, direction_count: directions, ...rotated}}});
 
 for (const [name, {sprite, cell}] of Object.entries(layouts)) {
   test("each direction has its own picture in " + name, () => {
-    const all = Array.from({length: directions}, (_, d) => d);
-    const files = paint(all.map(d => [...cell(d), color(d, 0)]));
-    for (const d of all) {
-      const found = rotatedCell({width, height, direction_count: directions, ...sprite}, d);
-      assert.deepEqual([...cut(files, found)], [color(d, 0)], name + " " + d);
-    }
+    const files = paint(Array.from({length: directions}, (_, d) => [...cell(d), d]));
+    const {sheets: [{cells}], gaps} = vehicleCells(train(sprite));
+    assert.deepEqual(gaps, []);
+    assert.deepEqual(cells.map(found => [...cut(files, found)]), Array.from({length: directions}, (_, d) => [d]));
   });
 }
 
-test("the frames of a direction are beside each other in a sheet with rows", () => {
-  const files = paint(Array.from({length: 12}, (_, i) => ["a.png", i % 4, Math.floor(i / 4), color(Math.floor(i / 3), i % 3)]));
-  for (let d = 0; d < 4; d++) for (let f = 0; f < 3; f++) {
-    const found = rotatedCell({filename: "a.png", width, height, direction_count: 4, frame_count: 3, line_length: 4}, d, f);
-    assert.deepEqual([...cut(files, found)], [color(d, f)]);
-  }
-});
-
-test("stripes side by side hold the frames, and the next ones further directions", () => {
-  // As the base game's car: the first two files are the frames of the first directions.
-  const stripes = [{filename: "a.png", width_in_frames: 1, height_in_frames: 3}, {filename: "b.png", width_in_frames: 2, height_in_frames: 3},
-    {filename: "c.png", width_in_frames: 3, height_in_frames: 2, x: width}];
-  const cells = [];
-  for (let d = 0; d < 5; d++) for (let f = 0; f < 3; f++) {
-    cells.push(d < 3 ? [f ? "b.png" : "a.png", f ? f - 1 : 0, d, color(d, f)] : ["c.png", 1 + f, d - 3, color(d, f)]);
-  }
-  const files = paint(cells), sprite = {width, height, direction_count: 5, frame_count: 3, stripes};
-  for (let d = 0; d < 5; d++) for (let f = 0; f < 3; f++) assert.deepEqual([...cut(files, rotatedCell(sprite, d, f))], [color(d, f)]);
-  for (const broken of [stripes.slice(0, 2), [...stripes, stripes[0]], [stripes[0], {...stripes[1], height_in_frames: 2}, stripes[2]],
-    [{...stripes[0], filename: ""}], {}, [null]]) {
-    assert.equal(rotatedCell({...sprite, stripes: broken}, 4), "invalid-stripes");
-  }
-});
-
 test("a sheet that can't be read gives a reason instead of a picture", () => {
-  const sprite = {filename: "a.png", width, height, direction_count: 4, line_length: 2};
-  const cases = [
-    [{...sprite, direction_count: undefined}, 0, "invalid-geometry"], [{...sprite, direction_count: 1.5}, 0, "invalid-geometry"],
-    [{...sprite, width: undefined}, 0, "invalid-geometry"], [sprite, 4, "invalid-frame"], [sprite, -1, "invalid-frame"],
-    [sprite, 0.5, "invalid-frame"], [{...sprite, counterclockwise: true}, 0, "unsupported-layout"],
-    [{...sprite, frames: [{}]}, 0, "unsupported-layout"], [{...sprite, stripes: []}, 0, "unsupported-layout"],
-    [{direction_count: 4, stripes: [{filename: "a.png", width_in_frames: 1}]}, 0, "invalid-geometry"],
-    [{...sprite, filename: undefined, filenames: ["a.png"], lines_per_file: 2, slice: 1}, 0, "unsupported-files"],
-  ];
-  for (const [definition, direction, reason] of cases) assert.equal(rotatedCell(definition, direction), reason, JSON.stringify(definition));
+  const file = {filename: "a.png", line_length: 6};
+  for (const [sprite, reason] of [[{...file, direction_count: undefined}, "invalid-geometry"], [{...file, direction_count: 1.5}, "invalid-geometry"],
+    [{...file, width: undefined}, "invalid-geometry"], [{...file, size: 9}, "invalid-geometry"], [{...file, x: -1}, "invalid-origin"],
+    [{...file, counterclockwise: true}, "unsupported-layout"], [{...file, frames: [{}]}, "unsupported-layout"],
+    [{stripes: [{filename: "a.png", width_in_frames: 1}]}, "unsupported-layout"], [{filenames: ["a.png"], line_length: 6}, "unsupported-files"],
+    [{filenames: ["a.png"], line_length: 6, lines_per_file: 1}, "missing-file"]]) {
+    assert.deepEqual(vehicleCells(train(sprite)), {sheets: [], gaps: [{path: "pictures.rotated", reason}]}, JSON.stringify(sprite));
+    assert.deepEqual(vehiclePicture(train(sprite), {orientation: 0.75}).gaps, [{path: "pictures.rotated", reason}], JSON.stringify(sprite));
+  }
 });

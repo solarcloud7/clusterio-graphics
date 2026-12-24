@@ -20,7 +20,10 @@ export interface WheelState {
 }
 
 export interface VehicleOptions {
-  /** Where the front points, from 0 to 1: 0 north, 0.25 east. As `LuaEntity.draw_data.orientation`. Defaults to 0. */
+  /**
+   * Where the front points, from 0 to 1: 0 north, 0.25 east. As `LuaEntity.draw_data.orientation`. Defaults to 0. Wheels
+   * and cannons are known only in the four main directions, and so are ramps.
+   */
   orientation?: number;
   /** The height that the vehicle gains for each tile, positive when its front is higher. As `LuaEntity.draw_data.slope`. */
   slope?: number;
@@ -46,6 +49,8 @@ export interface VehicleLayer extends LayerStyle, VehicleCell {
   readonly part: VehiclePart;
   /** Which picture of its sheet this is, of how many. The same `path` and `index` are always the same pixels. */
   readonly picture: {readonly index: number; readonly count: number};
+  /** The middle of the layer in tiles from `LuaEntity.draw_data.position`, not from the position of the entity. */
+  readonly shift: LayerStyle["shift"];
   /** Where to draw it: the top left corner in output pixels from `LuaEntity.draw_data.position`, and the size. */
   readonly x: number;
   readonly y: number;
@@ -81,8 +86,3 @@ export function vehicleCells(prototype: Prototype): {
  * can't stand on a ramp like that.
  */
 export function rampWheels(prototype: Prototype, at: {orientation: number; slope: number; height: number}): [WheelState, WheelState] | undefined;
-/**
- * The cell of a `RotatedSprite` or `RotatedAnimation` for a direction of its sheet, counted from 0, or why it isn't known.
- * The definition is one without `layers`, in one file, several files or stripes.
- */
-export function rotatedCell(sprite: Prototype, direction: number, frame?: number): VehicleCell | GapReason;

@@ -8,7 +8,6 @@ import {facing, rotatedCell} from "./sheets.js";
 
 export {exclusionReasons, vehicleGapReasons} from "./reasons.js";
 export {rampWheels} from "./ramps.js";
-export {rotatedCell} from "./sheets.js";
 
 export const vehicleParts = Object.freeze(["wheels", "body", "mask", "cannon-barrel", "cannon-base", "lights"]);
 
@@ -82,10 +81,6 @@ function slopedCell({direction_count: count}, {half, step}, orientation, slope) 
   return (heading % headings * 2 + 1) * steps + (up ? -position : position - 1);
 }
 
-// The pictures of a train have no frames and stripes. Those belong to animations.
-const cellOf = (sprite, index) => sprite.stripes ? "unsupported-layout" :
-  rotatedCell({...sprite, frame_count: 1, slice: undefined}, index);
-
 function lists() {
   const gaps = [], excluded = [];
   // Both pairs of wheels have the same definition, which is named once.
@@ -116,7 +111,7 @@ export function vehiclePicture(prototype, options = {}) {
       return gap(path, "unsupported-effect");
     }
     const index = set ? slopedCell(sprite, set, view.orientation, view.slope) : facing(sprite, view.orientation);
-    const cell = typeof index === "string" ? index : cellOf(sprite, index);
+    const cell = typeof index === "string" ? index : rotatedCell(sprite, index);
     if (typeof cell === "string") return gap(path, cell);
     const tint = color(sprite.tint), own = vector(sprite.shift ?? zero, 2), scale = sprite.scale ?? 1;
     if (!tint.every(Number.isFinite)) return gap(path, "invalid-tint");
@@ -178,7 +173,7 @@ export function vehicleCells(prototype) {
     if (!hasArt(prototype?.[key]?.[field])) continue;
     for (const {sprite, path} of sprites(prototype[key][field], key + "." + field, {gap, exclude() {}})) {
       const count = sprite.direction_count;
-      const cells = Array.from({length: Number.isSafeInteger(count) && count > 0 ? Math.min(count, mostCells) : 1}, (_, i) => cellOf(sprite, i));
+      const cells = Array.from({length: Number.isSafeInteger(count) && count > 0 ? Math.min(count, mostCells) : 1}, (_, i) => rotatedCell(sprite, i));
       const problem = cells.find(cell => typeof cell === "string");
       if (problem) gap(path, problem);
       else sheets.push({path, part: partOf(part, sprite), role: layerRole(sprite), cells});
