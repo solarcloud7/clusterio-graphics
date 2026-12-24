@@ -163,7 +163,7 @@ connection leads to a partner further away on that line.
 | --- | --- |
 | `connected` | A neighbour is connected here |
 | `open` | Nothing is connected |
-| `unused` | The machine doesn't have this connection now: the recipe has no use for it, there is no recipe and the prototype sets `fluid_boxes_off_when_no_fluid_recipe`, or a drill is on dry ore |
+| `unused` | The machine doesn't have this connection now: the recipe has no use for it, or a drill is on dry ore. A machine without a recipe has all its connections, unless the prototype sets `fluid_boxes_off_when_no_fluid_recipe` |
 
 If the game tells you the connections of an entity, use that. Two neighbours can also
 stay apart because of their fluids or connection categories. A connection that you
@@ -192,21 +192,40 @@ export const sortScene = entities =>
 It compares, in this order:
 
 1. `renderLayer`
-2. the y of the entity, so the south is in front. A pipe cover counts as standing on the next tile, which its `depth` says
-3. the x of the entity, so the east is in front
+2. the y of the entity plus `depth`. The larger one is in front
+3. the x of the entity. The larger one is in front
 4. `secondaryDrawOrder`
 
 Equal parts keep their order, so pass the layers of an entity as they came. Use the
-centre of the entity, which is its position in the game. Which one was built first
-doesn't matter.
+centre of the entity, which is its position in the game. `depth` is the y of its own
+tile for a pipe cover, and 0 for everything else.
 
 A pipe is `{renderLayer: "object"}`. Rails name theirs in `pictures.render_layers` of
 the prototype. `beltParts` gives none, so choose one for a belt. An unknown render
-layer throws a `TypeError`.
+layer throws a `TypeError`. The order is for ordinary artwork, not for shadows and lights.
 
-The order was compared with pictures of the game for pipes beside machines, tanks and
-pumps. Belts, rails, and parts with a position of their own in
-`working_visualisations` weren't. It is for ordinary artwork, not for shadows and lights.
+### What is certain about connections and the order
+
+Factorio documents the render layers, and that `secondary_draw_order` counts for parts
+of one layer in one position. A saved picture of the game shows two more things. The
+south is in front of the north. Among pipes, the one with the larger x is in front,
+also when it was built first.
+
+The library follows these rules too, but no saved picture proves them:
+
+- The y comes before the x, and the x before `secondaryDrawOrder`.
+- A machine counts with its centre, whatever its size.
+- A cover is sorted at the y of its own tile and at the x of its machine.
+- A cover is in the layer `object`, whatever the `render_layer` of its fluid box.
+- A flipped machine mirrors its connections about the line along which it faces.
+- Only crafting machines have covers on `unused` connections. With
+  `fluid_boxes_off_when_no_fluid_recipe`, they have none while no connection is in use,
+  also with a recipe that needs no fluid.
+- Pipes ignore their own covers.
+- `draw_only_when_connected` hides the pipe end of an open connection, but not its cover.
+
+Belts, rails, trains, and parts with a position of their own in
+`working_visualisations` weren't compared.
 
 In a browser without a bundler, serve `machines/`, `images/layers.js` and
 `pipes/index.js` from the same folders as in this package.

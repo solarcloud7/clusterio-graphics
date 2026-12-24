@@ -103,8 +103,9 @@ for (const {x, y, layer: {image, region, scale, shift, tint, blend}} of parts.so
 ```
 
 - `getMachines` answers like [`machinePicture`](../../packages/asset-library/README.md#pipe-connections), with the original sheet of each layer. Both run the same rule. An offline build can call `machinePicture` with the prototype instead. One call takes any number of machines.
-- To build a table once for each pack, ask for every direction with all connections `connected`, all `open` and all `unused`. Each layer of a pipe end or cover names its `connection`, so a page can pick it for each connection. Machines with `fluid_boxes_off_when_no_fluid_recipe` need more care: their unused covers show only while another connection is in use.
-- One order serves the whole map: [render layer, y, x and secondary order](../../packages/asset-library/README.md#draw-several-entities). It needs no rule for a kind of entity. A renderer that sorts by one number can use the place of each part in the sorted list.
+- To build a table once for each pack, ask for every direction with all connections `connected`, all `open` and all `unused`. Each layer of a pipe end or cover names its `connection`, so a page can pick it for each connection.
+- Ask for these machines in their exact state instead, because one connection changes other parts of them. With `fluid_boxes_off_when_no_fluid_recipe`, covers depend on the other connections. With `enable_working_visualisations` in a fluid box, such as in a foundry or a thruster, connections switch on parts that name no `connection`.
+- One order serves the whole map: [render layer, y, x and secondary order](../../packages/asset-library/README.md#draw-several-entities). The library's guide also says [what is certain about it](../../packages/asset-library/README.md#what-is-certain-about-connections-and-the-order). A renderer that sorts by one number can use the place of each part in the sorted list.
 - A connection that Atlas doesn't know is named in `gaps` with the reason `unknown-connection`. So are the window and the fluid of a tank, with `unsupported-fluid`.
 - A service without this address answers with the error code `INCOMPATIBLE_SERVICE`.
 

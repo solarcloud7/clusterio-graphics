@@ -23,9 +23,7 @@ function place({renderLayer}) {
 }
 
 // Which of two parts of a map is further in front. `x` and `y` are the position of the entity that the part belongs to.
-// Factorio documents only that `secondary_draw_order` counts for one layer in one position. Pictures of the game with
-// pipes beside machines show the rest: the south is in front, then the east, whatever was built first. That the x comes
-// before `secondary_draw_order` was seen in a single place. Belts, rails and trains weren't compared.
+// The README says which of these steps are certain.
 export const drawingOrder = (a, b) =>
   place(a.layer) - place(b.layer) ||
   a.y + (a.layer.depth ?? 0) - b.y - (b.layer.depth ?? 0) ||
