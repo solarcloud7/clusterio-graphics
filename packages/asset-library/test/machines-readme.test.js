@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
+import {drawingOrder, machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
 
 const sprite = options => ({filename: "a.png", size: 8, ...options});
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
@@ -22,6 +22,25 @@ test("the example in the README returns a tight picture and names what is missin
   assert.deepEqual(warn.mock.calls.map(({arguments: [, ...what]}) => what), [["panel", "unsupported-artwork"],
     ["graphics_set.working_visualisations[1].animation", "status"]]);
   assert.equal(drawMachine({}, draw), undefined);
+});
+
+test("the README's example for pipe connections covers the open side and not the connected one", () => {
+  const [, code] = /### Pipe connections[^]*?```js\n([^]*?)```/.exec(read("../README.md"));
+  const [, ...rest] = code.split("\n");
+  const connectedMachine = new Function("machinePicture", rest.join("\n").replace("export function", "return function"))(machinePicture);
+  const covers = Object.fromEntries(["north", "east", "south", "west"].map(side => [side, sprite({filename: side + ".png"})]));
+  const tank = {type: "storage-tank", pictures: {picture: sprite()}, fluid_box: {pipe_covers: covers,
+    pipe_connections: [{direction: 0, position: [-1, -1]}, {direction: 4, position: [1, 1]}]}};
+  // The tank faces east, so its connections lead east and south. A pipe is on the eastern one.
+  const {layers, gaps} = connectedMachine(tank, {direction: 4}, (side, [x, y]) => side === "east" && x === 2 && y === -1);
+  assert.deepEqual([layers.map(({filename}) => filename), gaps], [["a.png", "south.png"], []]);
+});
+
+test("the README's example for several entities draws the southern one last", () => {
+  const [, code] = /### Draw several entities[^]*?```js\n([^]*?)```/.exec(read("../README.md"));
+  const sortScene = new Function("drawingOrder", code.replace(/^import.*\n/, "").replace("export const sortScene =", "return"))(drawingOrder);
+  const {layers} = machinePicture({graphics_set: {animation: sprite()}}), pipe = [{renderLayer: "object"}];
+  assert.deepEqual(sortScene([{x: 0, y: 2, layers: pipe}, {x: 0, y: 0, layers}, {x: 0, y: -2, layers: pipe}]).map(({y}) => y), [-2, 0, 2]);
 });
 
 test("the README describes every option of a machine picture", () => {

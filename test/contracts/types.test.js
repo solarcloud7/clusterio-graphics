@@ -98,6 +98,13 @@ test("belts and pipes match their types", async t => {
     ["Awaited<ReturnType<library.ServiceSnapshot[\"getPipes\"]>>", pipes]]), []);
 });
 
+test("the pictures of machines match their types", async t => {
+  const snapshot = await openBelts(t), query = {type: "storage-tank", name: "storage-tank", options: {connections: {"fluid_box.pipe_connections[0]": "open"}}};
+  const machines = await snapshot.getMachines([query, {type: "storage-tank", name: "none"}]);
+  assert.ok(machines[0].layers.length && machines[0].connections.length && machines[0].gaps.length && machines[1].gaps.length);
+  assert.deepEqual(problems([["Awaited<ReturnType<library.ServiceSnapshot[\"getMachines\"]>>", machines]]), []);
+});
+
 test("the objects of a controller connection and the file readers match their types", async t => {
   const f = await scenario(t);
   const target = {packId: 1, revision: "a1"};

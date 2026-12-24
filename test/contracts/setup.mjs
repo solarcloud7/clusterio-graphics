@@ -65,13 +65,15 @@ export async function openController(t, {dir, game, mods: [base], sample, http},
   return {connection: await AssetLibrary.connect(context), context, provider, fields, rebuild: () => handlers.get("LibraryCommand")({action: "rebuild", packId: 1})};
 }
 
-// A service snapshot with one belt and one pipe. Both use the same generated sheet.
+// A service snapshot with one belt, one pipe and one tank. All use the same generated sheet.
 export async function openBelts(t) {
   const f = await scenario(t), filename = "__base__/belt.png";
   await writeFile(join(f.client, "data/base/belt.png"), image(Array.from({length: 40}, (_, i) => i), 2));
   const pictures = Object.fromEntries(pipePictures.map((name, x) => [name, {filename, size: 1, x: x % 2, y: x >> 1}]));
   const animation = {filename, size: 1, frame_count: 2, direction_count: 20};
-  const service = await openService({...f.options, run: (binary, args, {cwd}) => emitDump(cwd, {...prototypes(), pipe: {pipe: {pictures}},
+  const tank = {type: "storage-tank", pictures: {picture: {sheets: [{filename, size: 1, frames: 2}]}}, fluid_box: {pipe_covers: {filename, size: 1, x: 1},
+    pipe_connections: [{direction: 0, position: [-1, -1]}, {direction: 4, position: [1, 1]}]}};
+  const service = await openService({...f.options, run: (binary, args, {cwd}) => emitDump(cwd, {...prototypes(), pipe: {pipe: {pictures}}, "storage-tank": {"storage-tank": tank},
     "transport-belt": {"turbo-transport-belt": {speed: 0.125, belt_animation_set: {animation_set: animation}}, bare: {speed: 1}}})});
   const http = await listen(service, {readToken: "read"});
   const client = AssetLibrary.connectService({url: http.url, token: "read"});

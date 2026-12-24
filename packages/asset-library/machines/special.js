@@ -1,6 +1,21 @@
 import {still} from "./frames.js";
 
-function fusion({set, side, sides, record, root, visit, gap, exclude}) {
+// The entry of each plasma inlet shows it when it is connected. An open one is part of the body.
+function inlets(entries, path, {options: {connections}, record, visit, gap, exclude}) {
+  if (connections === undefined) return exclude(path, "connections");
+  if (!Array.isArray(entries) || !entries.every(record)) return gap(path, "unsupported-visual");
+  for (const [i, entry] of entries.entries()) {
+    const connection = "input_fluid_box.pipe_connections[" + i + "]", at = path + "[" + i + "]";
+    if (!Object.keys(entry).length) continue;
+    if (connections[connection] === undefined) gap(connection, "unknown-connection");
+    if (connections[connection] !== "connected") { exclude(at, "connections"); continue; }
+    visit(entry.sprite, at + ".sprite", {pick: still, connection});
+    for (const key of ["working_light", "fusion_effect_uv_map"]) if (Object.hasOwn(entry, key)) exclude(at + "." + key, "activity");
+  }
+}
+
+function fusion(selection) {
+  const {set, side, sides, record, root, visit, gap, exclude} = selection;
   for (const direction of sides) {
     const key = direction + "_graphics_set";
     const path = root + "." + key;
@@ -15,10 +30,10 @@ function fusion({set, side, sides, record, root, visit, gap, exclude}) {
     }
     if (!Object.hasOwn(graphics, "animation")) gap(path + ".animation", "missing-body");
     else visit(graphics.animation, path + ".animation");
-    for (const [field, reason] of [["working_light", "activity"], ["fusion_effect_uv_map", "activity"],
-      ["fluid_input_graphics", "connections"]]) {
+    for (const [field, reason] of [["working_light", "activity"], ["fusion_effect_uv_map", "activity"]]) {
       if (Object.hasOwn(graphics, field)) exclude(path + "." + field, reason);
     }
+    if (Object.hasOwn(graphics, "fluid_input_graphics")) inlets(graphics.fluid_input_graphics, path + ".fluid_input_graphics", selection);
   }
 }
 

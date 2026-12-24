@@ -31,7 +31,7 @@ async function run(code, scope = {}, modules = {}) {
   return exported;
 }
 
-const covered = {"consumers/atlas.md": 1, "consumers/integrating.md": 6, "consumers/service.md": 5, "consumers/blueprints.md": 2, "chat-relay.md": 1};
+const covered = {"consumers/atlas.md": 2, "consumers/integrating.md": 6, "consumers/service.md": 5, "consumers/blueprints.md": 2, "chat-relay.md": 1};
 
 test("no page of the consumer guide has an example without a test", async () => {
   const pages = (await readdir(new URL("consumers/", docs))).map(page => "consumers/" + page);
@@ -114,6 +114,15 @@ test("the example for belts and pipes draws them from the game's own sheets", as
   assert.deepEqual(draw.mock.calls.map(({arguments: [, , {x, y}]}) => [x, y]), [[4, 7], [5, 7]]);
   assert.deepEqual([found[0], found[2]], [[], ["body"]]);
   assert.ok(found[1] > 0);
+});
+
+test("the example for a tank beside pipes covers the open side and draws from back to front", async t => {
+  const [, example] = await examples("consumers/atlas.md"), draw = t.mock.fn(), snapshot = await openBelts(t);
+  const {rows: [{pictures: {cross: layers}}]} = await snapshot.getPipes();
+  // One pipe is on the northern connection of the tank. The other one is south of it.
+  await run(example, {snapshot, draw, parts: [], x: 10, y: 20, pipes: [{x: 9, y: 22, layers}, {x: 9, y: 18, layers}],
+    pipeAt: (x, y) => x === 9 && y === 18});
+  assert.deepEqual(draw.mock.calls.map(({arguments: [, {left}, {x, y}]}) => [x, y, left]), [[9, 18, layers[0].region.left], [10, 20, 0], [12, 21, 1], [9, 22, layers[0].region.left]]);
 });
 
 test("the examples for a direct connection run against a real service", async t => {
