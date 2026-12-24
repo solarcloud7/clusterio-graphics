@@ -67,6 +67,24 @@ test("a damaged source is left out of the list, logged once, and the others stay
   assert.equal((await service.listSources()).length, 2);
 });
 
+test("a damaged record of a mod is asked for again, and sending the mod repairs it", async t => {
+  const f = await setup(t), {at, lines, service} = f, record = at("archives", f.paint.sha1 + ".json");
+  const {revision} = await service.select("default", f.spec);
+  for (const [round, change] of damages.entries()) {
+    lines.length = 0;
+    await damage(record, change);
+    for (let i = 0; i < 2; i++) {
+      const {phase, missing} = await service.select("other-" + round, f.spec);
+      assert.deepEqual([phase, missing.map(({kind, sha1}) => [kind, sha1])], ["acquiring", [["archive", f.paint.sha1]]]);
+    }
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], new RegExp("archives/" + f.paint.sha1));
+    f.quiet();
+    await service.importMod(f.paint, [f.bytes]);
+    assert.equal((await service.select("other-" + round, f.spec)).revision, revision);
+  }
+});
+
 test("a busy system never counts as a damaged file", async t => {
   const f = await setup(t), {at, lines} = f;
   const busy = part => failing(t, fsPromises, "readFile", path => path.includes(part), "EMFILE");

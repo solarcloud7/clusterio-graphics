@@ -311,7 +311,9 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
       if (client.manifest === id) Object.assign(client, {build, edition: edition ?? "unknown"});
     }
   }
-  // Another verified client of this version took the place of the one a selection used.
-  const replaced = (id, game) => !find(id) && list().some(row => row.version === game && row.verification === "verified");
+  // Another verified client of this version took the place of the one a selection used. One that is still being checked
+  // can come back, for example after a passing error at the start.
+  const replaced = (id, game) => !find(id) && list().some(row => row.version === game && row.verification === "verified")
+    && !list().some(row => row.manifest === id && row.verification === "checking");
   return {discover, look, recover, install, replaced, registered, choose, list, find, locate, prepare, confirm};
 }

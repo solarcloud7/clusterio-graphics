@@ -225,6 +225,19 @@ export function sources(store, options = {}) {
     return {id, game, binary, platform: value.platform, arch: value.arch, builtins, files: files.length};
   }
 
+  // A damaged record counts as a missing one, so that the mod is asked for and writes it again.
+  async function retained(sha1) {
+    try {
+      const record = await readRecord(archivePath(sha1));
+      skipped.delete(sha1);
+      return record;
+    } catch (error) {
+      if (error.code) throw error;
+      if (!skipped.has(sha1)) skip("archives/" + sha1 + ".json", error, log);
+      skipped.add(sha1);
+    }
+  }
+
   async function importMod(input, stream) {
     const pin = modPin(input);
     const {name, version, sha1} = pin;
@@ -235,7 +248,7 @@ export function sources(store, options = {}) {
     try {
       accept(archive.sha1 === sha1, "Mod checksum mismatch for " + name);
       if (input.sha256 !== undefined) accept(archive.sha256 === input.sha256, "Archive SHA-256 mismatch");
-      const previous = await readRecord(archivePath(sha1));
+      const previous = await retained(sha1);
       accept(!previous || previous.sha256 === archive.sha256, "Conflicting mod archive identity");
       return await importing(async batch => {
         const layout = tree();
@@ -297,7 +310,7 @@ export function sources(store, options = {}) {
 
   async function archive(input) {
     const {name, version, sha1} = modPin(input);
-    const record = await readRecord(archivePath(sha1));
+    const record = await retained(sha1);
     if (!record) return;
     accept(record.name === name && record.version === version && record.sha1 === sha1,
       "Mismatched retained archive " + name);

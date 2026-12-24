@@ -135,6 +135,23 @@ test("two builds need a pin and a missing mount cannot silently switch an existi
   assert.equal(recovered.stats().definitions.runs, 0);
 });
 
+test("a passing error at the start doesn't switch a pack to another build of the same version", async t => {
+  const f = await mounted(t), other = join(f.options.clientRoot, "second");
+  const first = await openService(f.options);
+  t.after(() => first.close());
+  const {revision} = await first.select(selection, spec, {packId: 1});
+  await first.close();
+  await cp(f.dir, other, {recursive: true});
+  await writeFile(join(other, "data/base/unused.png"), image([88]));
+  const restore = interrupt(t, f.file);
+  const api = await openService({...f.options, ...quick});
+  t.after(() => api.close());
+  assert.deepEqual(api.dashboard().clients.map(({verification}) => verification).sort(), ["checking", "verified"]);
+  assert.equal(api.pointer(selection).outdated, undefined);
+  restore();
+  assert.equal((await api.select(selection, spec, {packId: 1})).revision, revision);
+});
+
 test("headless trees are rejected before execution and unmet versions stay scoped", async t => {
   const f = await mounted(t);
   await rm(join(f.dir, "data/base/graphics"), {recursive: true});
