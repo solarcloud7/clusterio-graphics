@@ -61,7 +61,8 @@ try {
     console.log(`Checked ${packed.name} (${files.length} files)`);
   }
 
-  for (const path of ["asset-library/index.d.ts", "asset-library/provider.js", "plugin/controller/index.js",
+  for (const path of ["asset-library/index.d.ts", "asset-library/provider.js", "asset-library/provider.d.ts",
+    "asset-library/offline/index.d.ts", "asset-library/testing.js", "asset-library/testing.d.ts", "plugin/controller/index.js",
     "asset-library/client/remote.js", "asset-library/rails/index.js", "asset-library/rails/index.d.ts",
     "asset-library/rails/elevated.js", "asset-library/rails/elevated.d.ts",
     "asset-library/rails/signals.js", "asset-library/rails/signals.d.ts",
@@ -86,7 +87,8 @@ try {
     "test/release.test.js": "tests ci/release.mjs and ci/publish.mjs",
     "test/scripts.test.js": "reads the whole repository",
   };
-  const testing = execFileSync("git", ["ls-files", "test/*", "packages/*/test/*", "contracts/*", "cli.js"], {encoding: "utf8"}).trim().split("\n");
+  const testing = execFileSync("git", ["ls-files", "test/*", "packages/*/test/*", "contracts/*", "docs/*.md",
+    "packages/asset-library/tsconfig.json", "cli.js"], {encoding: "utf8"}).trim().split("\n");
   for (const path of Object.keys(unpacked)) assert.ok(testing.includes(path), "Remove the exception for " + path);
   const tests = testing.filter(path => path.endsWith(".test.js") && !Object.hasOwn(unpacked, path));
   for (const path of testing) await copy(path);

@@ -138,6 +138,46 @@ export async function signal(prototype: Record<string, unknown>) {
     selectSignal(table, {...placement, color: "blue"})?.["elevated-rail-screw"]];
 }
 
+import {factorioBuild, limits, textureSize} from "@solarcloud7/clusterio-asset-library/offline";
+import {digest, readPublication} from "@solarcloud7/clusterio-asset-library/provider";
+
+export async function buildTools(log: string, bytes: Buffer, directory: string) {
+  const build: number | undefined = factorioBuild(log)?.build;
+  const {width} = textureSize(bytes);
+  const {fingerprint} = await readPublication(directory, {packId: 42, revision: "example"});
+  return [build, width > limits.item, fingerprint === digest(bytes)];
+}
+
+export function detached(context: AssetContext) {
+  context.controller.hooks?.shutdown?.detach("example");
+}
+
+import type {AssetError, AssetErrorCode} from "@solarcloud7/clusterio-asset-library";
+
+export function explain(error: AssetError) {
+  const later: AssetErrorCode[] = ["UNREACHABLE", "TIMEOUT", "SERVICE_UNAVAILABLE"];
+  if (error.code === "SELECTION_UNAVAILABLE") return [error.phase, error.reason, error.missing?.length];
+  return later.includes(error.code) ? error.cause : error.status;
+}
+
+// A double from before a pack had a status still fits.
+export const double: AssetPack = {snapshot: async () => { throw new Error("empty"); }, onChange: () => () => {},
+  getIcon: async () => undefined, getSignalIcon: async () => undefined, listIcons: async () => [], getInventory: async () => []};
+export const why = async (pack: AssetPack) => (await pack.status?.())?.reason;
+
+import {createTestLibrary, type TestIcon} from "@solarcloud7/clusterio-asset-library/testing";
+
+export async function kit() {
+  const icon: TestIcon = {type: "tool", name: "science", category: "item", color: [1, 2, 3, 255]};
+  const library = createTestLibrary({icons: [icon]});
+  library.context.controller.instances.set(20, {config: {get: () => undefined}});
+  const connection = await AssetLibrary.connect(library.context);
+  library.withdraw({state: "failed", reason: "example"});
+  await library.context.controller.hooks.modPacksUpdated.invoke([]);
+  await library.stop();
+  return [connection, library.plugin.assetLibraryProvider, library.warnings];
+}
+
 import {beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";
 import {pipePicture} from "@solarcloud7/clusterio-asset-library/pipes";
 async function beltsAndPipes() {

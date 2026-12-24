@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": true,
+    "strict": true,
+    "noImplicitAny": false,
+    "useUnknownInCatchVariables": false,
+    "target": "es2024",
+    "lib": ["es2024", "esnext.array"],
+    "module": "nodenext",
+    "types": ["node"]
+  },
+  "include": ["*.js", "*.d.ts", "belts", "client", "images", "offline", "pipes", "rails", "reader"]
+}

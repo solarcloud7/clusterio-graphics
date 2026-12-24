@@ -360,5 +360,7 @@ export default async function setupController({controller, plugin, logger}, {
       return () => { changes.delete(listener); };
     },
     openSnapshot: value => openSnapshot(value, reject),
+    // Other plugins find the library by this property, whatever this plugin is called.
+    get assetLibraryProvider() { return this; },
   };
 }

@@ -22,6 +22,42 @@ export interface AssetImage {
   toRGBA(): Promise<Buffer>;
 }
 
+/** What went wrong, for a program. The message is for people and can change. */
+export const errorCodes: readonly [
+  /** An option, name, query or file of this call is wrong. The message says what. */
+  "INVALID_ARGUMENT",
+  /** This connection was closed. */
+  "CLOSED",
+  /** Newer artwork replaced this snapshot, or its artwork was withdrawn. Take a new snapshot. */
+  "STALE",
+  /** The selection has no artwork yet. `phase` and `reason` say why. */
+  "SELECTION_UNAVAILABLE",
+  /** The service is too old for this request. */
+  "INCOMPATIBLE_SERVICE",
+  /** The request did not get through. `cause` has the network error. */
+  "UNREACHABLE",
+  /** No complete answer arrived within `timeoutMs`. */
+  "TIMEOUT",
+  /** The service does not know the token. */
+  "UNAUTHORIZED",
+  /** The token does not allow this. */
+  "FORBIDDEN",
+  "NOT_FOUND",
+  /** The selection changed in the meantime. */
+  "CONFLICT",
+  /** The service refused the request for another reason, which the message gives. */
+  "REQUEST_REFUSED",
+  /** The service can't answer right now, or the plugin is connecting to it again. Try again later. */
+  "SERVICE_UNAVAILABLE",
+  /** The service failed. Its log says why. */
+  "SERVICE_FAILED",
+  /** An answer or image is damaged, or does not belong to the request. */
+  "INVALID_RESPONSE",
+  /** Only for `onError`. `icons` lists what `getInventory` left out. */
+  "INCOMPLETE_INVENTORY",
+];
+export type AssetErrorCode = (typeof errorCodes)[number];
+
 export function pixelDigestV1(image: {width: number; height: number; data: Buffer}): string;
 
 export interface AssetReader {
@@ -45,9 +81,40 @@ export interface AssetSnapshot extends AssetReader {
   assertCurrent(): void;
 }
 
+export const packStates: readonly [
+  /** Nothing can be published. No plugin or service is set up, or this is not the controller's default pack. */
+  "unavailable",
+  /** The plugins are still loading, or the first check of this selection has not finished. */
+  "checking",
+  /** The service can't be reached or a file is missing. The plugin tries again by itself. */
+  "waiting",
+  /** The service waits for a Factorio client or for mods. */
+  "acquiring",
+  "resolving",
+  /** The artwork can be read. `resolved` has no declared needs, and `incomplete` lacks some of them. */
+  "resolved", "ready", "incomplete",
+  /** `reason` says what to repair. */
+  "failed",
+  /** The service is too old for the plugin. */
+  "incompatible",
+  /** The plugin is too old to say, or its state is newer than this library. */
+  "unknown",
+];
+export type PackState = (typeof packStates)[number];
+
+export interface PackAvailability {
+  packId?: number;
+  state: PackState;
+  /** Whether icons can be read now. Published artwork can stay available during `waiting`. */
+  available: boolean;
+  reason?: string;
+}
+
 export interface AssetPack extends AssetReader {
   snapshot(): Promise<AssetSnapshot>;
   onChange(listener: () => void): () => void;
+  /** Why this pack has artwork or not. Only packs of a controller connection have this. */
+  status?(): Promise<PackAvailability>;
 }
 
 export interface AssetConnection {
@@ -59,14 +126,27 @@ export interface AssetConnection {
   close(): Promise<void>;
 }
 
+/** What Clusterio passes to a controller plugin. Only the parts that the library uses are listed. */
 export interface AssetContext {
   logger?: {warn(message: string): unknown};
+  /** Your own plugin, which is never asked for the library. */
+  plugin?: {readonly name: string};
   controller: {
+    /** The connection follows these events and closes with the controller. */
+    hooks?: {readonly [event in "modPacksUpdated" | "instancesUpdated" | "instanceStatusChanged"
+      | "controllerConfigFieldChanged" | "instanceConfigFieldChanged" | "shutdown"]?: {
+      attach(name: string, handler: (...args: any[]) => any): unknown;
+      detach(name: string): unknown;
+    }};
     modPacks: {get(id: number): unknown};
     instances: {get(id: number): unknown};
     config: {get(field: string): unknown};
+    /** The library needs these two to find a plugin by its `assetLibraryProvider`, whatever the plugin is called.
+     *  Clusterio has them. They are no promise to your program, which can leave them out of its own doubles. */
+    pluginInfos?: readonly {name: string; controllerEntrypoint?: string}[];
+    loadedPlugins?: {has(info: unknown): boolean};
   };
-  plugins?: {checkEnabled(name: string): boolean; waitFor(name: string): Promise<unknown>};
+  plugins?: {checkEnabled(name: string): boolean; waitFor(name: string, timeoutMs?: number): Promise<unknown>};
 }
 
 export type AssetRoots = Readonly<Record<string, string>>;
@@ -95,6 +175,7 @@ export interface DefinitionOptions {
 export interface DefinitionIdentity {
   game: string;
   build: number;
+  edition?: "full" | "steam" | "headless";
   checksums: Record<string, string>;
   prototypeChecksum: string;
   mods: readonly ModPin[];

@@ -63,7 +63,7 @@ pnpm run test:graphics
 
 The command builds Chat Relay, regenerates and compares the fixture, runs the consumer contracts and validates both controller plugins over a virtual link. It checks publication withdrawal, pack deletion and independence from Clusterio’s icon files.
 
-New integrations should use the [public types](../packages/asset-library/index.d.ts) and [connection tests](../test/connection.test.js). Use `{revision: "a2", seed: 41}` or `{packId: 43, seed: 42}` when calling `buildFixture(directory, options)` to vary iron plate pixels across revisions and packs. Use `{seed: 43}` to change pixels for the same revision.
+New integrations should use the [test kit](consumers/integrating.md#test-your-program), the [public types](../packages/asset-library/index.d.ts) and [connection tests](../test/connection.test.js). Use `{revision: "a2", seed: 41}` or `{packId: 43, seed: 42}` when calling `buildFixture(directory, options)` to vary iron plate pixels across revisions and packs. Use `{seed: 43}` to change pixels for the same revision.
 
 ## Contract tests across repositories
 
