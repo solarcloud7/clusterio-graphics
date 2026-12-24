@@ -37,6 +37,9 @@ export const isTimeout = error => error?.name === "TimeoutError"
 // There was no answer at all. The library is stopped, too slow or not trusted.
 export const isUnanswered = error => isTimeout(error) || error?.code === "UNREACHABLE";
 
+// The plugin ended this request itself, because it stops or uses another connection now.
+export const isEnded = error => error?.code === "CLOSED";
+
 // An error whose message was written for the page.
 export const plain = message => Object.assign(new Error(message), {reason: oneLine(message)});
 
@@ -54,6 +57,7 @@ export function explain(error) {
   const {reason, code, status, message} = error ?? {};
   if (reason) return oneLine(reason);
   if (code === "INCOMPATIBLE_SERVICE") return oneLine(message);
+  if (isEnded(error)) return "The connection to the Asset Library was replaced. Try again.";
   if (isTimeout(error)) return "The Asset Library took too long to answer.";
   if (isUnanswered(error)) return "The controller could not reach the Asset Library.";
   if (status === 401) return "The Asset Library doesn't accept the controller's token.";
@@ -99,6 +103,8 @@ export function failureLog(logger) {
   return {
     tell,
     failed(area, error, operation = area) {
+      // Why the connection was replaced is logged there. This says nothing about the library.
+      if (isEnded(error)) return;
       const {reason, status, local, code} = error ?? {}, key = describeError(error), outage = isOutage(error) && !status;
       if (status || local) answered();
       if (outage && [...told.values()].some(failure => failure.outage && !failure.again)) return;

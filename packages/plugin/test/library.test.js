@@ -87,6 +87,22 @@ test("a library that stops is started again", async t => {
   await assert.rejects(openService({directory, program: "embedded.js"}), /already in use/);
 });
 
+test("a request that the plugin cuts off itself for a restart is no failure of the library", async t => {
+  const f = await controllerWith(t);
+  await f.ready();
+  const {mock} = t.mock.method(globalThis, "fetch", (url, {signal}) => new Promise((resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason));
+  }));
+  const pending = f.status.getStatus();
+  await t.waitFor(() => assert.equal(mock.callCount(), 1));
+  mock.restore();
+  await f.set("asset_library.game_directory", "");
+  const {ok, reason} = await pending;
+  assert.deepEqual([ok, reason], [false, "The connection to the Asset Library was replaced. Try again."]);
+  await f.ready();
+  assert.deepEqual(f.log, []);
+});
+
 test("a failed start reaches the log and the page with its reason", async t => {
   const f = await controllerWith(t, {async prepare(directory) {
     const library = join(directory, "asset-library", "library");
