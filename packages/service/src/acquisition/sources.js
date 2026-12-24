@@ -1,13 +1,13 @@
 import {createReadStream} from "node:fs";
-import {lstat, mkdtemp, readFile, readdir, realpath, rm} from "node:fs/promises";
+import {lstat, readFile, readdir, realpath, rm} from "node:fs/promises";
 import {isAbsolute, join, relative, resolve, sep} from "node:path";
 import yauzl from "yauzl";
 import {categories, isModRoot, textureSize} from "@solarcloud7/clusterio-asset-library/offline";
-import {check, digest, identity, isDigest, maxArchive, maxTexture, readRecord, stage, writeRecord} from "../storage/store.js";
+import {check, digest, identity, isDigest, maxArchive, maxTexture, readRecord, skip, stage, stagedFolder, writeRecord} from "../storage/store.js";
 import {forEachLimit} from "../concurrency.js";
 import {Refusal, accept} from "../refusal.js";
 import {clients} from "./clients.js";
-import {exact, modName, modPin, tree} from "./paths.js";
+import {exact, modName, modPin, program, tree} from "./paths.js";
 
 function contains(parent, child) {
   const path = relative(parent, child);
@@ -43,12 +43,14 @@ export function sources(store, options = {}) {
   const installationPath = game => join(root, "installations", game + ".json");
   const archivePath = sha1 => join(root, "archives", sha1 + ".json");
   const known = new Map();
-  const summaries = new Map();
+  const summaries = new Map(), skipped = new Set();
+  const {log = console.error} = options;
   const registry = clients(store, options, importInstallation, publish, load);
 
   async function publish(value) {
     const id = identity(value);
-    await writeRecord(manifestPath(id), value);
+    // Finding a known client again needs no free disk space.
+    if (!await readRecord(manifestPath(id), id).catch(() => undefined)) await writeRecord(manifestPath(id), value);
     known.delete(id);
     return id;
   }
@@ -76,15 +78,19 @@ export function sources(store, options = {}) {
       if (error.code === "ENOENT") return [];
       throw error;
     });
-    const ids = files.filter(file => /^[a-f0-9]{64}\.json$/.test(file)).map(file => file.slice(0, -5));
+    const ids = files.filter(file => file.endsWith(".json")).map(file => file.slice(0, -5)).filter(isDigest);
     await forEachLimit(ids, 4, async id => {
       if (summaries.has(id)) return;
-      const source = await load(id);
+      const source = await load(id).catch(error => {
+        if (!skipped.has(id)) skip("manifests/" + id + ".json", error, log);
+        skipped.add(id);
+      });
+      if (!source) return;
       const {kind, name = "Factorio", version = source.game} = source;
       const count = source.files.reduce((total, file) => total + Number(file.png !== undefined), 0);
       summaries.set(id, {id, kind, name, version, count});
     });
-    return ids.map(id => ({...summaries.get(id)})).sort((a, b) =>
+    return ids.filter(id => summaries.has(id)).map(id => ({...summaries.get(id)})).sort((a, b) =>
       a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name) ||
       b.version.localeCompare(a.version, "en", {numeric: true}) || a.id.localeCompare(b.id));
   }
@@ -118,7 +124,7 @@ export function sources(store, options = {}) {
   // Files already retained need only their identities. New files are moved,
   // never copied, from the private staging area after validation.
   async function importing(work) {
-    const directory = await mkdtemp(join(root, "staging", "import-"));
+    const directory = await stagedFolder(root);
     const pending = new Map();
     async function receive(stream, options) {
       const data = await stage(root, stream, {...options, directory});
@@ -157,9 +163,7 @@ export function sources(store, options = {}) {
     check(exact(game), "Expected exact Factorio version");
     const source = await realpath(directory);
     check(!contains(source, root) && !contains(root, source), "Storage and installation overlap");
-    const binary = relative(source, executable ? resolve(source, executable) :
-      join(source, "bin", process.arch === "arm64" ? "arm64" : "x64",
-        process.platform === "win32" ? "factorio.exe" : "factorio")).split(sep).join("/");
+    const binary = relative(source, executable ? resolve(source, executable) : join(source, program)).split(sep).join("/");
     const layout = tree();
     const files = [];
     async function scan(dir) {
@@ -172,7 +176,10 @@ export function sources(store, options = {}) {
       }
     }
     await scan("");
-    check((await lstat(join(source, "data/base/graphics/icons")).catch(() => null))?.isDirectory(),
+    const icons = await lstat(join(source, "data/base/graphics/icons")).catch(error => {
+      if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+    });
+    check(icons?.isDirectory(),
       "Missing base graphics. A full Factorio client is required, not a headless server.");
     check(files.includes(binary) && files.includes("doc-html/runtime-api.json"),
       "Missing Factorio executable or runtime API");
@@ -218,6 +225,19 @@ export function sources(store, options = {}) {
     return {id, game, binary, platform: value.platform, arch: value.arch, builtins, files: files.length};
   }
 
+  // A damaged record counts as a missing one, so that the mod is asked for and writes it again.
+  async function retained(sha1) {
+    try {
+      const record = await readRecord(archivePath(sha1));
+      skipped.delete(sha1);
+      return record;
+    } catch (error) {
+      if (error.code) throw error;
+      if (!skipped.has(sha1)) skip("archives/" + sha1 + ".json", error, log);
+      skipped.add(sha1);
+    }
+  }
+
   async function importMod(input, stream) {
     const pin = modPin(input);
     const {name, version, sha1} = pin;
@@ -228,7 +248,7 @@ export function sources(store, options = {}) {
     try {
       accept(archive.sha1 === sha1, "Mod checksum mismatch for " + name);
       if (input.sha256 !== undefined) accept(archive.sha256 === input.sha256, "Archive SHA-256 mismatch");
-      const previous = await readRecord(archivePath(sha1));
+      const previous = await retained(sha1);
       accept(!previous || previous.sha256 === archive.sha256, "Conflicting mod archive identity");
       return await importing(async batch => {
         const layout = tree();
@@ -284,13 +304,13 @@ export function sources(store, options = {}) {
     if (!selected) return;
     const source = await load(selected, !!id);
     accept(source.kind === "installation" && source.game === game, "Incompatible installation");
-    if (source.external && !registry.find(source.id)) return;
+    if (source.external && !await registry.recover(source.id)) return;
     return source;
   }
 
   async function archive(input) {
     const {name, version, sha1} = modPin(input);
-    const record = await readRecord(archivePath(sha1));
+    const record = await retained(sha1);
     if (!record) return;
     accept(record.name === name && record.version === version && record.sha1 === sha1,
       "Mismatched retained archive " + name);
@@ -306,15 +326,12 @@ export function sources(store, options = {}) {
   // One lost object can be referenced by several trees. Prefer an archive
   // the controller can resupply, and request each damaged digest only once.
   function repairs(spec, game, mods) {
-    if (!store.damaged.size) return [];
     const needed = new Set(store.damaged);
     const result = [];
     for (const source of [...mods, game]) {
-      if (!source || !needed.size) continue;
-      let affected = false;
-      for (const file of source.files) {
-        if (needed.delete(file.sha256)) affected = true;
-      }
+      if (!source) continue;
+      const affected = source.external ? !registry.find(source.id)
+        : needed.size > 0 && source.files.filter(file => needed.delete(file.sha256)).length > 0;
       if (!affected) continue;
       if (source === game) result.push({kind: "installation", game: spec.game, installation: game.id});
       else result.push({kind: "archive", ...spec.mods.find(pin => pin.name === source.name)});

@@ -1,4 +1,4 @@
-// Run directly: node packages/asset-library/test/rails-browser.mjs
+// Run all browser tests: pnpm run test:browser
 // Install its browser once, from packages/plugin: npx playwright install --only-shell chromium
 import assert from "node:assert/strict";
 import {once} from "node:events";

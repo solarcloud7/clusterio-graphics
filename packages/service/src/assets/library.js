@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from "node:util";
-import {accept} from "../refusal.js";
+import {accept, passing} from "../refusal.js";
 import {identity} from "../storage/store.js";
 import {forEachLimit, limitConcurrency} from "../concurrency.js";
 import {original} from "../processing/images.js";
@@ -27,7 +27,11 @@ export function assets(store, engine) {
     const valid = [];
     for (const layer of plan.layers) {
       const {entry} = layer;
-      if (!checked.has(entry.sha256)) checked.set(entry.sha256, store.valid(entry).catch(() => false));
+      // A busy system says nothing about the artwork, so the caller has to ask again.
+      if (!checked.has(entry.sha256)) checked.set(entry.sha256, store.valid(entry).catch(error => {
+        if (passing(error)) throw error;
+        return false;
+      }));
       if (await checked.get(entry.sha256)) valid.push(layer);
       else plan.gaps.push(unavailable(layer, "Missing or damaged original"));
     }
@@ -153,9 +157,12 @@ export function assets(store, engine) {
         const required = level === "required";
         for (const family of declarations[level]) {
           try {
-            for (const query of expand(pack, family)) {
+            for (const {query, reason} of expand(pack, family)) {
               const request = identity(query);
-              if (!planned.has(request)) {
+              if (reason) {
+                planned.set(request, request);
+                seen.set(request, [{reason}]);
+              } else if (!planned.has(request)) {
                 const plan = await verify(planAsset(pack, query), checked);
                 const id = output(pack, query, plan);
                 planned.set(request, id);
@@ -171,6 +178,7 @@ export function assets(store, engine) {
               }
             }
           } catch (error) {
+            if (passing(error)) throw error;
             gaps.push({application, required, query: family, missing: [{reason: error.message}]});
           }
         }

@@ -44,6 +44,8 @@ Create it with `docker volume create factorio-versions`. An external volume also
 
 A full game that is already on a volume can be used without a download. Mount it read-only in a folder named after its version, such as `factorio-client:/factorio-versions/2.1.25:ro`. The library notices it without a restart. Headless servers don't contain the artwork.
 
+On a development machine, clusters are created and removed often, and factorio.com refuses an address that keeps downloading. The [download cache](https://github.com/clusterio/clusterio-docker/tree/main/tools/factorio-cache) of clusterio-docker downloads each version once for all of them.
+
 Finished artwork and saved results are in `asset-library/library` inside the controller's database folder. Keep that folder on a volume too.
 
 ### Settings

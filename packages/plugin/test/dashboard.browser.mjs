@@ -1,4 +1,4 @@
-// Run directly: node packages/plugin/test/dashboard.mjs
+// Run all browser tests: pnpm run test:browser
 // Install its browser once, from packages/plugin: npx playwright install --only-shell chromium
 // Screenshots of the generated test images go to the ignored .local directory.
 import assert from "node:assert/strict";

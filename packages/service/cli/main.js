@@ -3,7 +3,10 @@ import {readFile} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {listen, openService} from "../src/index.js";
+import {archiveId} from "../src/acquisition/paths.js";
 import {cleanup} from "../src/storage/cleanup.js";
+
+const defaultSelection = "default";
 
 const usage = [
   "pnpm service serve [port]",
@@ -26,7 +29,7 @@ const json = async file => JSON.parse((await readFile(file, "utf8")).replace(/^\
 const print = value => console.log(JSON.stringify(value, null, 2));
 
 async function pack(file) {
-  const {selection = "default", game, mods, build, installation, settingsFile, settings, archives = {}} = await json(file);
+  const {selection = defaultSelection, game, mods, build, installation, settingsFile, settings, archives = {}} = await json(file);
   if (settingsFile && settings !== undefined) throw new Error("Choose settingsFile or settings");
   const startup = settingsFile ? (await readFile(resolve(dirname(file), settingsFile))).toString("base64") : settings;
   return {selection, spec: {game, mods, build, installation, settings: startup}, archives};
@@ -70,7 +73,7 @@ async function run([action, a, b, c, d], env) {
       case "register": return print(await api.importInstallation({game: a, directory: b, executable: c, expected: d}));
       case "inspect": return print(await api.inspect((await pack(a)).spec));
       case "import-mod": {
-        if (!d || !/^[a-f0-9]{40}$/.test(c)) throw new Error("Expected NAME VERSION SHA1 ARCHIVE.zip");
+        if (!d || !archiveId(c)) throw new Error("Expected NAME VERSION SHA1 ARCHIVE.zip");
         const pin = {name: a, version: b, sha1: c};
         const stream = createReadStream(d);
         try { return print(await (remote ? api.upload(pin, stream) : api.importMod(pin, stream))); }
@@ -96,7 +99,7 @@ async function run([action, a, b, c, d], env) {
       }
       case "declare": return print(await api.declare(a, await json(b)));
       case "undeclare": return print(await api.declare(a, null));
-      case "status": return print(await (remote ? api.forPack(a ?? "default").status() : api.status(a ?? "default")));
+      case "status": return print(await (remote ? api.forPack(a ?? defaultSelection).status() : api.status(a ?? defaultSelection)));
       case "retry": return print(await api.retry(a, (await api.pointer(a)).generation));
       case "remove": return print(await api.remove(a));
       case "list": return print(await api.list());

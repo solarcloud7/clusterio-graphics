@@ -4,27 +4,38 @@ The [JSON schema](asset-service.v1.json) describes requests and responses. The [
 
 All paths below follow `/v1/`. Authenticate with a bearer token. JSON requests use `application/json`. Only archive uploads and PNG downloads carry binary data. A rejected request has an HTTP error status and a JSON `error`. A valid asset query can return gaps with HTTP 200.
 
-| Method | Path | Result |
-|---|---|---|
-| GET | `dashboard` | Controller or administrator only. Recorded client inventory, missing versions, scoped selections, `exports` and `prepared` artwork for each version and pack, application counts and last resolution. See `DashboardSnapshot` in the public client types. |
-| POST | `clients` | Controller or administrator only. Download a full client with `{version, edition, username, token}`. Returns at once. Progress is in `dashboard`. |
-| GET | `selections` | Current assignment names |
-| GET | `selections/{name}` | Lightweight pointer, generation, phase, revision and definition identity when resolved |
-| POST | `account` | Test a Factorio account with factorio.com. The reply is `{ok, reason, refused}`. Only a denied username or token is `refused`. Nothing is stored |
-| GET | `selections/{name}/status` | Fresh coverage report with required and optional gaps |
-| POST | `selections/{name}` | Select `{spec, packId?, expected?}`. A supplied expected generation, or null for a new name, guards against stale updates |
-| POST | `selections/{name}/retry` | Retry `{generation}` after a repair or upload |
-| DELETE | `selections/{name}?expected=…` | Withdraw an assignment, optionally checking the generation |
-| POST | `inspect` | Verify inventory for a pack specification without launching Factorio |
-| PUT | `archives/{sha1}?name=…&version=…` | Stream a pinned ZIP, returning the verified archive and manifest identities |
-| GET | `sources` | Retained mod and installation manifests, versions and PNG counts |
-| GET | `sources/{id}/artwork?search=…&offset=…&limit=…` | Relative PNG paths and descriptors in manifest order. Case-insensitive search, zero-based offset, default page size 100, maximum 200 |
-| GET | `sources/{id}/originals/{sha256}?path=…&size=…` | Freshly verified original PNG from that manifest |
-| PUT / DELETE | `applications/{name}` | Install or withdraw requirements |
-| POST | `revisions/{revision}/batch` | One to 256 asset requests, results in request order |
-| GET | `revisions/{revision}/icons/{category}` | Names, types, input identities and gaps without rendering. `?capped=true` plans each icon at its limited size |
-| GET | `revisions/{revision}/images/{sha256}` | Exact prepared PNG. Include `?original=…` for the verified source path of an original |
-| GET | `stats` | Administrative counters for this process |
+Request and Answer name a definition in the schema. Path values follow the same rules: `{name}` is a `label`, `{sha1}` a `sha1`, `{category}` a `name`, and every other one a `digest`. The definitions `artworkQuery` and `archivePin` describe the decoded address, and every error has the form `error`. What the schema refuses, the service refuses too. The service also refuses what a schema can't express:
+
+- a mod that is listed twice, also with other letter case
+- a built-in mod with another version than the game
+- startup settings of another version than the game
+- built-in mods the installed game doesn't have, and pins that contradict a retained archive
+
+| Method | Path | Request | Answer | Result |
+|---|---|---|---|---|
+| GET | `dashboard` | — | `dashboard` | Controller or administrator only. Recorded client inventory, missing versions, scoped selections, `exports` and `prepared` artwork for each version and pack, application counts and last resolution. See `DashboardSnapshot` in the public client types. |
+| POST | `clients` | `account` | `downloads` | Controller or administrator only. Download a full client with `{version, edition, username, token}`. Returns at once. Progress is in `dashboard`. |
+| GET | `selections` | — | `names` | Current assignment names |
+| GET | `selections/{name}` | — | `selection` | Lightweight pointer, generation, phase, revision and definition identity when resolved |
+| POST | `account` | `account` | `accountResult` | Test a Factorio account with factorio.com. The reply is `{ok, reason, refused}`. Only a denied username or token is `refused`. Nothing is stored |
+| GET | `selections/{name}/status` | — | `status` | Fresh coverage report with required and optional gaps |
+| POST | `selections/{name}` | `select` | `status` | Select `{spec, packId?, expected?}`. A supplied expected generation, or null for a new name, guards against stale updates |
+| POST | `selections/{name}/retry` | `retry` | `status` | Retry `{generation}` after a repair or upload |
+| DELETE | `selections/{name}?expected=…` | — | `selection` | Withdraw an assignment, optionally checking the generation |
+| POST | `inspect` | `pack` | `inventory` | Verify inventory for a pack specification without launching Factorio |
+| PUT | `archives/{sha1}?name=…&version=…` | `archivePin` | `archive` | Stream a pinned ZIP, returning the verified archive and manifest identities |
+| GET | `sources` | — | `sources` | Retained mod and installation manifests, versions and PNG counts. A damaged one is left out and named in the log |
+| GET | `sources/{id}/artwork?search=…&offset=…&limit=…` | `artworkQuery` | `artwork` | Relative PNG paths and descriptors in manifest order. Case-insensitive search, zero-based offset, default page size 100, maximum 200 |
+| GET | `sources/{id}/originals/{sha256}?path=…&size=…` | — | PNG | Freshly verified original PNG from that manifest |
+| PUT | `applications/{name}` | `declarations` | `application` | Install requirements |
+| DELETE | `applications/{name}` | — | `application` | Withdraw requirements |
+| POST | `revisions/{revision}/batch` | `batch` | `results` | One to 256 asset requests, results in request order |
+| POST | `revisions/{revision}/rail-profile` | — | `railProfile` | [Ground rail bodies](../docs/service.md#ground-rail-evidence). The first request can run a private measurement. No body is needed |
+| GET | `revisions/{revision}/icons/{category}` | — | `icons` | Names, types, input identities and gaps without rendering. `?capped=true` plans each icon at its limited size |
+| GET | `revisions/{revision}/belts` | — | `belts` | Every kind of belt with its original sheets, the row of each direction, curve and end, and its animation |
+| GET | `revisions/{revision}/pipes` | — | `pipes` | Every kind of pipe with a named picture for each combination of connected sides |
+| GET | `revisions/{revision}/images/{sha256}` | — | PNG | Exact prepared PNG. Include `?original=…` for the verified source path of an original |
+| GET | `stats` | — | `stats` | Administrative counters for this process |
 
 A source ID identifies the complete file manifest. The count includes invalid or unsupported PNGs, which have null dimensions and cannot be downloaded. A download must match the exact relative path, encoded size and digest. The `x-asset-work` response header on each successful request contains a JSON object with `reads` (verified original reads), `definitionRuns`, `decodes` and `transforms` (crops, resizes, tints and composites). Counts cover operations started by this service request. Browser display and client transfers are separate. A missing header means measurement is unavailable.
 

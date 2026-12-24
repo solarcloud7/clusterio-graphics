@@ -6,7 +6,7 @@ const compass = ["north", "north-northeast", "northeast", "east-northeast",
   "southwest", "west-southwest", "west", "west-northwest", "northwest", "north-northwest"];
 export const railway = [["stone_path_background", "stone_path_lower"], ["stone_path", "stone_path"],
   ["ties", "tie"], ["backplates", "screw"], ["metals", "metal"]];
-const own = (object, key) => object && Object.hasOwn(object, key) ? object[key] : undefined;
+export const own = (object, key) => object && Object.hasOwn(object, key) ? object[key] : undefined;
 
 function index(value, count, field) {
   check(Number.isSafeInteger(count) && count > 0 && Number.isSafeInteger(value) && value >= 0 && value < count,
@@ -57,7 +57,8 @@ export function frame(sprite, state, options) {
     "Unsupported sprite definition");
   const width = sprite.width ?? (Array.isArray(sprite.size) ? sprite.size[0] : sprite.size);
   const height = sprite.height ?? (Array.isArray(sprite.size) ? sprite.size[1] : sprite.size);
-  const [x, y] = pair(sprite.position);
+  // Factorio reads `position` only when both `x` and `y` are 0.
+  const [x, y] = sprite.x || sprite.y ? [sprite.x ?? 0, sprite.y ?? 0] : pair(sprite.position);
   const frames = sprite.frame_count ?? 1;
   const directions = sprite.direction_count ?? 1;
   const variations = sprite.variation_count ?? 1;
@@ -74,8 +75,8 @@ export function frame(sprite, state, options) {
   const length = sprite.line_length || (variations > 1 ? variations * frames : frames);
   check(Number.isSafeInteger(length) && length > 0, "Invalid sprite line length");
   const ordinal = (row * variations + variant) * frames + position;
-  const region = {left: (sprite.x ?? x) + (ordinal % length) * width,
-    top: (sprite.y ?? y) + Math.floor(ordinal / length) * height, width, height};
+  const region = {left: x + (ordinal % length) * width,
+    top: y + Math.floor(ordinal / length) * height, width, height};
   const [sx, sy] = pair(sprite.shift);
   const [dx, dy] = pair(options.shift);
   const scale = sprite.scale ?? 1;

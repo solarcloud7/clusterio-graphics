@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [test, controller]
+        check: [test, controller, browser]
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -61,6 +61,9 @@ jobs:
       - name: Test controller integration
         if: matrix.check == 'controller'
         run: pnpm run test:controller
+      - name: Test the pages in a browser
+        if: matrix.check == 'browser'
+        run: pnpm --filter @solarcloud7/clusterio-asset-library-plugin exec playwright install --with-deps --only-shell chromium && pnpm run test:browser
 
   package:
     runs-on: ubuntu-latest

@@ -2,7 +2,7 @@
 import {hash} from "node:crypto";
 import {createServer} from "node:http";
 import {once} from "node:events";
-import {access, readFile, readdir, rename} from "node:fs/promises";
+import {access, readFile, readdir, rename, rm} from "node:fs/promises";
 import {createRequire} from "node:module";
 import {dirname, join} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -70,7 +70,8 @@ async function bundle(root, plugins, outDir) {
 async function buildShell() {
   const lock = await readFile(join(root, "../../pnpm-lock.yaml"), "utf8");
   const shell = join(local, "shell-" + hash("sha256", lock + webUi + host).slice(0, 16));
-  if (await access(shell).then(() => true, () => false)) return shell;
+  const built = () => access(shell).then(() => true, () => false);
+  if (await built()) return shell;
   const id = join(webUi, entry).replaceAll("\\", "/");
   // The published web_ui omits the changelog its shell imports.
   const virtual = {name: "test:host", enforce: "pre",
@@ -81,7 +82,11 @@ async function buildShell() {
     load: source => source === id ? host : source === "\0changelog" ? "export default '';" : null};
   const pending = shell + "-" + process.pid;
   await bundle(webUi, [virtual, clusterioApp({entry})], pending);
-  await rename(pending, shell);
+  try { await rename(pending, shell); } catch (error) {
+    // Another browser test finished the same shell first.
+    if (!await built()) throw error;
+    await rm(pending, {recursive: true, force: true});
+  }
   return shell;
 }
 

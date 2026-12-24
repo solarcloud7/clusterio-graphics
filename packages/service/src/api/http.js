@@ -3,7 +3,7 @@ import {createServer} from "node:http";
 import {once} from "node:events";
 import {Refusal, accept, answer, describe} from "../refusal.js";
 import {check, maxArchive} from "../storage/store.js";
-import {inScope} from "../packs/dashboard.js";
+import {controllerDefault, inScope} from "../packs/dashboard.js";
 import {label} from "../packs/selections.js";
 import {measure} from "../work.js";
 
@@ -11,7 +11,7 @@ function fail(status, message) {
   throw new Refusal(message, status);
 }
 
-function authorize({readToken, adminToken, controllerToken, controllerSelection = "clusterio.default",
+function authorize({readToken, adminToken, controllerToken, controllerSelection = controllerDefault,
   applications = {}}) {
   const keys = new Map();
   function add(token, role) {
@@ -119,6 +119,8 @@ async function route(service, request, role) {
     }
   } else if (collection === "revisions") {
     if (post && action === "rail-profile" && parts.length === 4) return service.railProfile(name);
+    if (read && action === "belts" && parts.length === 4) return service.belts(name);
+    if (read && action === "pipes" && parts.length === 4) return service.pipes(name);
     if (post && action === "batch" && parts.length === 4) return service.batch(name, await body(request));
     if (read && action === "icons" && parts.length === 5) {
       return service.listIcons(name, id, {capped: url.searchParams.get("capped") === "true"});

@@ -1,11 +1,12 @@
 import {spawn} from "node:child_process";
 import {createHash} from "node:crypto";
 import {createReadStream, createWriteStream} from "node:fs";
-import {access, constants, lstat, mkdir, readdir, rename, rm} from "node:fs/promises";
+import {lstat, mkdir, mkdtemp, readdir, rename, rm} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {pipeline} from "node:stream/promises";
 import {setTimeout as wait} from "node:timers/promises";
-import {accept} from "../refusal.js";
+import {accept, passing} from "../refusal.js";
+import {isDigest} from "../storage/store.js";
 import {exact} from "./paths.js";
 import {storageOf} from "./storage.js";
 
@@ -16,7 +17,11 @@ const builds = {
 const products = {expansion: "factorio-space-age", alpha: "factorio"};
 const attempts = 5;
 const staleMs = 60 * 60_000;
-const leftover = /^\.download-\d+\.\d+\.\d+-(expansion|alpha)$/;
+const partial = (version, edition) => ".download-" + version + "-" + edition;
+function isPartial(name) {
+  const [, version, edition] = /^\.download-(.+)-(.+)$/.exec(name) ?? [];
+  return exact(version) && Object.hasOwn(products, edition);
+}
 
 // Only these messages reach a person. A network error can contain the address, which carries the token.
 class Unavailable extends Error {}
@@ -71,8 +76,9 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
   async function blocked() {
     if (!clientDownloads || !root) return ["off", "Downloads are switched off for this library."];
     if (!build) return ["platform", "Factorio has no full client for this kind of server."];
-    try { await access(root, constants.W_OK); }
-    catch { return ["read_only", "The library can't write to its client folder."]; }
+    // Windows only tells by trying. A busy system or a full disk can recover, and a download reports it.
+    try { await rm(await mkdtemp(join(root, ".write-")), {recursive: true, force: true}); }
+    catch (error) { if (!passing(error)) return ["read_only", "The library can't write to its client folder."]; }
     if (build.type !== "tar.xz") return [null, null];
     return execute("xz", ["--version"]).then(() => [null, null], () => ["no_xz", "The library's server needs xz to unpack Factorio."]);
   }
@@ -157,7 +163,7 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
       .then(reply => reply.ok ? reply.text() : "", () => "");
     if (!list) refuse("Factorio.com couldn't be reached.");
     const line = list.split("\n").map(row => row.trim().split(/\s+/)).find(row => row[1] === name);
-    if (!/^[a-f0-9]{64}$/.test(line?.[0])) refuse("Factorio.com doesn't list this version.");
+    if (!isDigest(line?.[0])) refuse("Factorio.com doesn't list this version.");
     return line[0];
   }
 
@@ -176,7 +182,7 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
   // Another library can share this folder, so leave whatever changed lately.
   async function tidy(keep) {
     for (const name of await readdir(root)) {
-      if (!leftover.test(name) || name === keep) continue;
+      if (!isPartial(name) || name === keep) continue;
       const folder = join(root, name), files = [folder, ...(await readdir(folder).catch(() => [])).map(file => join(folder, file))];
       const changed = Math.max(...await Promise.all(files.map(file => present(file).then(stat => stat?.mtimeMs ?? 0))));
       if (Date.now() - changed > staleMs) await rm(folder, {recursive: true, force: true});
@@ -187,7 +193,7 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
     const {version} = job, target = join(root, version);
     if (await present(target)) refuse("A folder for " + version + " already exists. It was left unchanged.");
     const edition = job.edition = await widest({...job, username, token});
-    const folder = ".download-" + version + "-" + edition, work = join(root, folder);
+    const folder = partial(version, edition), work = join(root, folder);
     await tidy(folder);
     try { await fetchInto(job, target, work, username, token); }
     catch (error) {

@@ -1,11 +1,11 @@
 import {createHash} from "node:crypto";
 import {lstat, readFile, readdir, realpath} from "node:fs/promises";
-import {join, resolve} from "node:path";
+import {basename, join, resolve} from "node:path";
 import {setTimeout as wait} from "node:timers/promises";
-import {accept} from "../refusal.js";
-import {check, digest, identity, maxTexture, readRecord, stamp, writeRecord} from "../storage/store.js";
-import {exact} from "./paths.js";
-import {once} from "../concurrency.js";
+import {accept, describe, passing} from "../refusal.js";
+import {check, digest, identity, maxTexture, readRecord, skip, stamp, writeRecord} from "../storage/store.js";
+import {exact, program} from "./paths.js";
+import {forEachLimit, once} from "../concurrency.js";
 
 // This batch has no staging files. Only the immutable manifest is published.
 // The operator must exclude writers while the client is verified and running.
@@ -40,6 +40,18 @@ function mountedBatch(directory, commit, previous) {
   };
 }
 
+// A missing file and a failed check are differences. A file that can't be read says nothing about its contents.
+const differs = ({code}) => !code || code === "ENOENT" || code === "ENOTDIR";
+
+const unreadReason = error => passing(error) ? "The Factorio files couldn't be read right now. The library will try again."
+  : "The Factorio files can't be read. The library's log says why.";
+
+// How long a client whose files can't be read is left alone at most. Reading one again takes gigabytes.
+const minute = 60_000;
+const longestWaitMs = error => (passing(error) ? 5 : 30) * minute;
+// Files that differ aren't read again until they look different. Once a day is for a rare error that looked like a difference.
+const refusedMs = 24 * 60 * minute;
+
 const unknown = {edition: "unknown", build: "unknown"};
 function summary(id, game, source) {
   return {id, manifest: source?.id ?? null, version: game, location: null, ...unknown,
@@ -48,8 +60,13 @@ function summary(id, game, source) {
     verification: "checking", verifiedAt: null, reason: null, selections: []};
 }
 
-export function clients(store, {clientRoot, immutableClients = false, settleMs = 2_000}, scan, publish, load) {
-  const records = new Map(), locations = new Map(), pending = new Map(), seen = new Map();
+export function clients(store, {clientRoot, immutableClients = false, settleMs = 2_000, recheckMs = 10_000,
+  log = console.error}, scan, publish, load) {
+  const records = new Map(), locations = new Map(), pending = new Map();
+  // Folders that are read again right now, when each one was last looked at, and what the last failed attempt found.
+  const rereading = new Map(), looked = new Map(), failures = new Map();
+  // What the log already says about a verified client that can't be read completely.
+  const complaints = new Map();
   const registry = join(store.root, "clients.json");
   const file = game => join(store.root, "installations", game + ".json");
   const list = () => [...records.values()];
@@ -63,16 +80,19 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
   }
 
   async function discover() {
-    const old = await readRecord(registry) ?? [];
+    const old = await readRecord(registry).catch(error => {
+      // An intact list that only can't be read must not be replaced below.
+      if (error.code) throw error;
+      skip("clients.json", error, log);
+    }) ?? [];
     for (const item of old) records.set(item.id, {...item, verification: "missing", reason: "Client is not mounted."});
     const dir = join(store.root, "installations");
     for (const entry of await readdir(dir).catch(e => { if (e.code !== "ENOENT") throw e; return []; })) {
       if (!entry.endsWith(".json")) continue;
-      const source = await load((await readRecord(join(dir, entry))).id);
-      if (!source.external) {
-        const row = registered(source);
-        row.verifiedAt = null;
-      }
+      try {
+        const source = await load((await readRecord(join(dir, entry))).id);
+        if (!source.external) registered(source).verifiedAt = null;
+      } catch (error) { skip("installations/" + entry, error, log); }
     }
     if (!clientRoot) return;
     const root = resolve(clientRoot);
@@ -86,9 +106,20 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
     await save();
   }
 
-  const save = () => writeRecord(registry, list().filter(row => row.id !== row.manifest));
+  let unsaved = false, savedAt = 0;
+  async function save() {
+    unsaved = true;
+    savedAt = Date.now();
+    await writeRecord(registry, list().filter(row => row.id !== row.manifest));
+    unsaved = false;
+  }
+  // The list is only needed after a restart, so a failure stops nothing. The next look tries again and logs nothing new.
+  async function saveList() {
+    const again = unsaved;
+    await save().catch(error => { if (!again) log("The file clients.json couldn't be saved. " + describe(error)); });
+  }
 
-  async function examine(root, name, fresh = false) {
+  async function examine(root, name, {fresh = false, mark} = {}) {
     const directory = join(root, name);
     const id = identity(["client", name]);
     const prior = fresh ? undefined : records.get(id);
@@ -106,48 +137,115 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
       const result = await scan({directory, game, expected: prior?.manifest ?? undefined}, batch);
       const source = await load(result.id);
       locations.set(result.id, {directory, marks: batch.marks});
+      const {build, edition} = row;
       row = registered(source, id);
-      row.location = directory;
+      // The same files are still the same build.
+      Object.assign(row, {location: directory}, prior?.manifest === source.id && {build, edition});
+      failures.delete(name);
+      complaints.delete(source.id);
     } catch (error) {
-      row.verification = row.manifest ? "changed" : "rejected";
-      row.reason = error.message.startsWith("Missing base graphics") ? error.message :
-        row.manifest ? "Client files changed. Restore the verified build." : "Invalid or unreadable Factorio client.";
+      await remember(name, error, mark);
+      if (differs(error)) {
+        row.verification = row.manifest ? "changed" : "rejected";
+        row.reason = error.message.startsWith("Missing base graphics") ? error.message :
+          row.manifest ? "Client files changed. Restore the verified build." : "Invalid or unreadable Factorio client.";
+      } else unread(row, name, error);
     }
     return row;
   }
 
-  // An installer moves the program in last, so a folder without it is still being filled. A plain copy can put it
-  // there first, so the number of files counts too.
-  async function program(directory) {
-    if (await lstat(join(directory, ".unpacking")).catch(() => undefined)) return undefined;
-    const file = join(directory, "bin", "x64", process.platform === "win32" ? "factorio.exe" : "factorio");
-    const mark = await lstat(file, {bigint: true}).then(stamp, () => undefined);
-    return mark && mark + "/" + (await readdir(directory, {recursive: true}).catch(() => [])).length;
+  function unread(row, name, error) {
+    const reason = unreadReason(error);
+    if (row.reason !== reason) log("Factorio client " + name + " couldn't be read. " + describe(error));
+    Object.assign(row, {verification: passing(error) ? "checking" : "rejected", reason});
   }
 
-  // When this version isn't here, look for clients that another program installed since the last look. Each one is read once.
+  // A verified client keeps serving what can be read. Say once what can't, until it works again.
+  function complain(id, error, path) {
+    const row = find(id);
+    if (!row || complaints.get(id)?.code === error.code) return;
+    complaints.set(id, {code: error.code, path});
+    log("Factorio client " + basename(row.location) + " couldn't be read. " + describe(error));
+    if (!passing(error)) row.reason = unreadReason(error);
+  }
+  // One picture only settles its own trouble, and a complete read settles everything.
+  function works(id, path) {
+    const row = find(id), known = complaints.get(id);
+    if (!row || !known || path && known.path !== path) return;
+    complaints.delete(id);
+    row.reason = null;
+  }
+
+  // Identify what a folder contains by the size and times of every file, without reading them. An installer moves
+  // the program in last, so a folder without it is still being filled. A plain copy can put it there first.
+  async function contents(directory) {
+    if (await lstat(join(directory, ".unpacking")).catch(() => undefined)) return undefined;
+    const paths = await readdir(directory, {recursive: true}), marks = [];
+    if (!paths.includes(program)) return undefined;
+    await forEachLimit(paths, 16, async path => { marks.push(path + "/" + stamp(await lstat(join(directory, path), {bigint: true}))); });
+    return identity(marks.sort());
+  }
+
+  const markOf = name => contents(join(resolve(clientRoot), name)).catch(() => undefined);
+
+  // Remember a failed attempt, so the same files aren't read over and over. Different files are only read again once
+  // they look different, and only if nothing moved during the attempt. A file that can't be read can be readable
+  // again without looking different, so that is tried ever more rarely.
+  async function remember(name, error, before) {
+    const mark = await markOf(name), last = failures.get(name);
+    if (!differs(error)) {
+      const waitMs = last?.waitMs && last.mark === mark ? Math.min(2 * last.waitMs, longestWaitMs(error)) : recheckMs;
+      failures.set(name, {mark, waitMs, until: Date.now() + waitMs, error});
+    } else if (mark && mark === before) failures.set(name, {mark, until: Date.now() + refusedMs});
+    else failures.delete(name);
+  }
+  function hopeless(name, mark) {
+    const last = failures.get(name);
+    return !!last && last.mark === mark && Date.now() < last.until;
+  }
+
+  // Look at a folder now and then, and read it again if that can change anything.
+  function reread(name) {
+    return once(rereading, name, async () => {
+      if (Date.now() - (looked.get(name) ?? -Infinity) < recheckMs) return;
+      try {
+        const mark = await markOf(name);
+        if (!mark || hopeless(name, mark)) return;
+        // Leave a folder that is still growing for the next look.
+        await wait(settleMs);
+        if (await markOf(name) !== mark) return;
+        // Keep a refused one listed, so its reason stays visible.
+        await examine(resolve(clientRoot), name, {mark});
+        await saveList();
+      } finally { looked.set(name, Date.now()); }
+    });
+  }
+
+  // When this version isn't here, look for clients that another program installed or repaired since the last look.
   async function look(version) {
+    if (unsaved && Date.now() - savedAt >= recheckMs) await saveList();
     if (!clientRoot || list().some(row => row.version === version && row.verification === "verified")) return;
-    const root = resolve(clientRoot);
-    for (const entry of await readdir(root, {withFileTypes: true}).catch(() => [])) {
+    for (const entry of await readdir(resolve(clientRoot), {withFileTypes: true}).catch(() => [])) {
       const {name} = entry;
       if (!entry.isDirectory() || name.startsWith(".") || records.get(identity(["client", name]))?.verification === "verified") continue;
-      const mark = await program(join(root, name));
-      if (!mark || seen.get(name) === mark) continue;
-      // Leave a folder that is still growing for the next look.
-      await wait(settleMs);
-      if (await program(join(root, name)) !== mark) continue;
-      seen.set(name, mark);
-      // Keep a refused one listed, so its reason stays visible.
-      await examine(root, name);
-      await save();
+      await reread(name);
     }
+  }
+
+  // The files of a marked client can be right again.
+  async function recover(id) {
+    if (unsaved && Date.now() - savedAt >= recheckMs) await saveList();
+    if (!clientRoot || find(id)) return find(id);
+    for (const row of list().filter(row => row.manifest === id && row.location)) {
+      await reread(basename(row.location));
+    }
+    return find(id);
   }
 
   // Take in a download that matched Factorio's published checksum. It replaces what this folder held before,
   // which can have been another edition.
   async function install(name) {
-    const row = await examine(resolve(clientRoot), name, true);
+    const row = await examine(resolve(clientRoot), name, {fresh: true});
     if (!row.manifest) records.delete(row.id);
     await save();
     return row;
@@ -165,6 +263,11 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
     return loc;
   }
 
+  async function available(id) {
+    await recover(id);
+    return location(id);
+  }
+
   function changed(id) {
     for (const row of list().filter(x => x.manifest === id)) {
       row.verification = "changed";
@@ -173,13 +276,19 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
   }
 
   async function locate(id, entry) {
-    const {directory, marks} = location(id);
+    const {directory, marks} = await available(id);
     const path = join(directory, entry.path);
     try {
       check(await realpath(path) === path && stamp(await lstat(path, {bigint: true})) === marks.get(entry.path),
         "Client file changed");
+      works(id, path);
       return path;
-    } catch {
+    } catch (error) {
+      if (!differs(error)) {
+        // A passing error is only the answer to this request.
+        if (!passing(error)) complain(id, error, path);
+        throw error;
+      }
       changed(id);
       throw new Error("Verified client file unavailable");
     }
@@ -187,7 +296,9 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
 
   async function prepare(source) {
     return once(pending, source.id, async () => {
-      const {directory, marks} = location(source.id);
+      const {directory, marks} = await available(source.id), name = basename(directory);
+      const unread = error => passing(error) ? error : new Error(unreadReason(error), {cause: error});
+      if (failures.has(name) && hopeless(name, await markOf(name))) throw unread(failures.get(name).error);
       try {
         const batch = mountedBatch(directory, identity, immutableClients ? {source, marks} : undefined);
         await scan({directory, game: source.game, expected: source.id, rechecking: true}, batch);
@@ -195,8 +306,15 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
           location(source.id).marks = batch.marks;
           find(source.id).verifiedAt = new Date().toISOString();
         }
+        failures.delete(name);
+        works(source.id);
         return directory;
-      } catch {
+      } catch (error) {
+        if (!differs(error)) {
+          await remember(name, error);
+          complain(source.id, error);
+          throw unread(error);
+        }
         changed(source.id);
         throw new Error("Client tree differs from the verified installation");
       }
@@ -208,7 +326,9 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
       if (client.manifest === id) Object.assign(client, {build, edition: edition ?? "unknown"});
     }
   }
-  // Another verified client of this version took the place of the one a selection used.
-  const replaced = (id, game) => !find(id) && list().some(row => row.version === game && row.verification === "verified");
-  return {discover, look, install, replaced, registered, choose, list, find, locate, prepare, confirm};
+  // Another verified client of this version took the place of the one a selection used. One that is still being checked
+  // can come back, for example after a passing error at the start.
+  const replaced = (id, game) => !find(id) && list().some(row => row.version === game && row.verification === "verified")
+    && !list().some(row => row.manifest === id && row.verification === "checking");
+  return {discover, look, recover, install, replaced, registered, choose, list, find, locate, prepare, confirm};
 }

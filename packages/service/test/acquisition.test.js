@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import {hash} from "node:crypto";
-import {readdir, rm, writeFile} from "node:fs/promises";
+import {mkdir, readdir, rm, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {Readable} from "node:stream";
 import test from "node:test";
 import {archive, image, installation, mod, sha, zipFiles} from "../../../test/fixtures/installation.mjs";
+import {openSources} from "../../asset-library/offline/sources.js";
 import {openStore} from "../src/storage/store.js";
 import {sources} from "../src/acquisition/sources.js";
 import {tree} from "../src/acquisition/paths.js";
@@ -92,4 +93,22 @@ test("identity, layout and metadata failures never publish an invalid source", a
   assert.equal(store.stats.stored, 0, "Rejected inputs left permanent objects");
   await assert.rejects(repository.importInstallation({...register, directory: store.root}), /overlap/);
   assert.deepEqual(await readdir(join(store.root, "staging")), []);
+});
+
+test("a picture is found in a folder, a ZIP and the service, however its ending is written", async t => {
+  const {dir, repository, paint, store} = await setup(t), picture = image([12]);
+  const bytes = await archive(42, {"graphics/Icon.PNG": picture}), zip = join(dir, "paint.zip"), folder = join(dir, "paint");
+  await writeFile(zip, bytes);
+  await mkdir(join(folder, "graphics"), {recursive: true});
+  await writeFile(join(folder, "graphics", "Icon.PNG"), picture);
+  for (const root of [folder, zip]) {
+    const opened = openSources({paint: root});
+    const found = await opened.readTexture("__paint__/graphics/Icon.PNG").finally(opened.close);
+    assert(found?.equals(picture), root);
+  }
+  const pin = {...paint, sha1: hash("sha1", bytes)};
+  await repository.importMod(pin, [bytes]);
+  const entry = (await repository.archive(pin)).entries.get("graphics/Icon.PNG");
+  assert.deepEqual(entry.png, {width: 1, height: 1});
+  assert.deepEqual(await store.read(entry), picture);
 });

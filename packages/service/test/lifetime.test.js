@@ -137,7 +137,7 @@ test("a retry never answers for a generation selected while it was waiting", asy
   release.resolve();
   const source = {}, game = {id: "game", builtins: ["base"]};
   const manager = await selections({root: dir}, {
-    installation: async () => game, archive: async () => undefined, repairs: () => [], registry: {confirm() {}, async look() {}, replaced: () => false},
+    installation: async () => game, archive: async () => undefined, repairs: () => [], registry: {confirm() {}, async look() {}, async recover() {}, replaced: () => false},
   }, {
     resolve: async () => ({revision: "b".repeat(64), definitionIdentity: {}}),
     async open() { opening.resolve(); await release.promise; return {roots: new Map([["core", {source}]])}; },
@@ -313,7 +313,7 @@ test("a pack is prepared again when another build replaced its client", async t 
   let replaced = false, fail = false, runs = 0;
   const manager = await selections({root: dir}, {
     installation: async () => ({id: "game", builtins: ["base"]}), archive: async () => undefined, repairs: () => [],
-    registry: {confirm() {}, async look() {}, replaced: () => replaced},
+    registry: {confirm() {}, async look() {}, async recover() {}, replaced: () => replaced},
   }, {
     async resolve() {
       const revision = String(++runs).repeat(64);
@@ -337,4 +337,19 @@ test("a pack is prepared again when another build replaced its client", async t 
   replaced = fail = false;
   assert.equal((await select()).revision, "3".repeat(64));
   assert.equal(manager.pointer("default").outdated, undefined);
+});
+
+test("one unsupported member is reported by name and doesn't hide the rest of its family", async t => {
+  const f = await scenario(t), sprite = {filename: strip, width: 1, height: 1};
+  const service = await openService({...f.options, run: (binary, args, {cwd}) => emitDump(cwd, {item: {}, recipe: {}, furnace: {
+    a: {animation: sprite}, b: {animation: {...sprite, frame_count: 9999}}, c: {animation: sprite}, d: {animation: {...sprite, filename: "__base__/none.png"}},
+  }})});
+  t.after(() => service.close());
+  await service.importInstallation(f.registration);
+  await service.select("default", {...f.spec, mods: f.spec.mods.filter(m => m.name !== "paint")});
+  await service.declare("atlas", {required: [{kind: "sprite", type: "furnace"}]});
+  const {ready, checked, gaps} = await service.status("default");
+  assert.deepEqual([ready, checked], [false, 4]);
+  assert.deepEqual(gaps.map(({query, missing}) => [query.name, missing.length]), [["b", 1], ["d", 1]]);
+  assert.match(gaps[0].missing[0].reason, /animation range.* b$/);
 });
