@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import {EventEmitter, once} from "node:events";
+import {chmodSync} from "node:fs";
 import {mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile} from "node:fs/promises";
 import {createServer} from "node:http";
 import {syncBuiltinESMExports} from "node:module";
@@ -199,6 +200,55 @@ test("an account is tested, and the page learns that it works without ever seein
   answer = 403;
   assert.ok((await check({username: "typo", token: "typo"})).error);
   assert.equal((await settled()).accountError, null);
+});
+
+// Forbid adding anything to an empty folder, the way each system does it. It can still be deleted.
+function lock(folder) {
+  const windows = process.platform === "win32";
+  const icacls = (...args) => childProcess.execFileSync(join(process.env.SystemRoot, "System32", "icacls.exe"), [folder, ...args], {stdio: "ignore"});
+  if (windows) icacls("/deny", "*S-1-1-0:(WD,AD)");
+  else chmodSync(folder, 0o555);
+  return () => windows ? icacls("/remove:d", "*S-1-1-0") : chmodSync(folder, 0o755);
+}
+
+test("a folder for Factorio versions that can't be written is refused", {skip: process.getuid?.() === 0}, async t => {
+  const f = await controllerWith(t), folder = join(f.directory, "read-only");
+  const ask = path => f.control.send(new GameFolderRequest({path}));
+  await f.ready();
+  await mkdir(folder);
+  const unlock = lock(folder);
+  for (const path of [folder, join(folder, "games")]) {
+    assert.deepEqual(await ask(path), {error: "The controller can't write to this folder."});
+  }
+  unlock();
+  assert.deepEqual(await ask(folder), {});
+  assert.deepEqual(await readdir(folder), [], "Checking left something behind");
+});
+
+test("the folder for Factorio versions stays where it is while a download runs", async t => {
+  const held = [], asked = Promise.withResolvers();
+  const site = createServer((request, response) => {
+    held.push(response);
+    asked.resolve();
+  }).listen(0, "127.0.0.1");
+  await once(site, "listening");
+  t.after(() => {
+    site.closeAllConnections();
+    site.close();
+  });
+  const f = await controllerWith(t, {service: {factorioUrl: "http://127.0.0.1:" + site.address().port},
+    fields: {"controller.factorio_username": "engineer", "controller.factorio_token": "private-token"}});
+  const {downloads} = await f.ready();
+  if (downloads.blocked) return t.skip(downloads.blocked);
+  const ask = () => f.control.send(new GameFolderRequest({path: join(f.directory, "games")}));
+  assert.deepEqual(await ask(), {});
+  assert.deepEqual(await f.control.send(new ClientDownloadRequest({version: "2.1.25"})), {});
+  await asked.promise;
+  assert.deepEqual(await ask(), {error: "Wait until the download has finished."});
+  // Factorio.com fails, so the download ends.
+  const failing = setInterval(() => { for (const response of held.splice(0)) response.writeHead(403).end(); }, 20);
+  t.after(() => clearInterval(failing));
+  await t.waitFor(async () => assert.deepEqual(await ask(), {}), {interval: 50, timeout: 15_000});
 });
 
 test("the folder for Factorio versions can be changed while the controller runs", async t => {

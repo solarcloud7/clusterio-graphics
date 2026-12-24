@@ -1,7 +1,6 @@
 import {fork} from "node:child_process";
 import {randomBytes} from "node:crypto";
-import {access, mkdir, realpath, stat} from "node:fs/promises";
-import {constants as files} from "node:fs";
+import {mkdir, mkdtemp, realpath, rm, stat} from "node:fs/promises";
 import {constants, setPriority} from "node:os";
 import {dirname, isAbsolute, join, relative, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -16,7 +15,7 @@ export function folders(config) {
   return {directory: join(root, "library"), clientRoot: resolve(config.get("asset_library.game_directory") || join(root, "factorio"))};
 }
 
-// Look without creating anything. The library makes a missing folder when it starts there.
+// Nothing stays behind. The library makes a missing folder when it starts there.
 export async function checkFolder(config, path) {
   if (!isAbsolute(path)) return "Enter the full path of a folder, such as /factorio-versions.";
   const inside = relative(folders(config).directory, resolve(path));
@@ -26,7 +25,9 @@ export async function checkFolder(config, path) {
     if (found.code === "ENOENT" && place !== dirname(place)) continue;
     if (found instanceof Error) return "The controller can't open this folder.";
     if (!found.isDirectory()) return "This isn't a folder.";
-    return access(place, files.W_OK).then(() => undefined, () => "The controller can't write to this folder.");
+    // Windows only tells by trying.
+    return mkdtemp(join(place, ".write-")).then(made => rm(made, {recursive: true, force: true}))
+      .then(() => undefined, () => "The controller can't write to this folder.");
   }
 }
 
