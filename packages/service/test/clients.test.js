@@ -564,3 +564,31 @@ test("a busy system never counts as missing artwork in the status", async t => {
   restore();
   assert.deepEqual((await api.status(selection)).gaps, []);
 });
+
+test("a client that breaks and is repaired is announced, and an unchanged one never", async t => {
+  const f = await mounted(t), api = await openService({...f.options, ...quick, log: () => {}});
+  t.after(() => api.close());
+  await api.select(selection, spec, {packId: 1});
+  const seen = [];
+  t.after(api.onChange(({parts, selections}) => seen.push([...parts, ...selections ?? ["all"]].join())));
+  const [{manifest}] = api.dashboard().clients, [file] = (await api.listArtwork(manifest)).files;
+  const read = () => api.sourceOriginal(manifest, file.path, file.sha256, file.size), bytes = await readFile(f.file);
+  const announced = () => t.waitFor(() => assert(seen.includes("dashboard,selections,all"), seen.join(" ")), {timeout: 5000});
+  await read();
+  await api.status(selection);
+  assert.deepEqual(seen, []);
+  await rm(f.file);
+  await assert.rejects(read());
+  await announced();
+  assert.equal(api.dashboard().clients[0].verification, "changed");
+  await api.status(selection);
+  await new Promise(done => { setImmediate(done); });
+  seen.length = 0;
+  await api.status(selection);
+  await new Promise(done => { setImmediate(done); });
+  assert.deepEqual(seen, []);
+  await writeFile(f.file, bytes);
+  await api.status(selection);
+  await announced();
+  assert.equal(api.dashboard().clients[0].verification, "verified");
+});

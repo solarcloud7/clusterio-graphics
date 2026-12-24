@@ -35,6 +35,7 @@ Request and Answer name a definition in the schema. Path values follow the same 
 | GET | `revisions/{revision}/belts` | — | `belts` | Every kind of belt with its original sheets, the row of each direction, curve and end, and its animation |
 | GET | `revisions/{revision}/pipes` | — | `pipes` | Every kind of pipe with a named picture for each combination of connected sides |
 | GET | `revisions/{revision}/images/{sha256}` | — | PNG | Exact prepared PNG. Include `?original=…` for the verified source path of an original |
+| GET | `events` | — | `change` | An answer that stays open and [says what changed](#changes) |
 | GET | `stats` | — | `stats` | Administrative counters for this process |
 
 A source ID identifies the complete file manifest. The count includes invalid or unsupported PNGs, which have null dimensions and cannot be downloaded. A download must match the exact relative path, encoded size and digest. The `x-asset-work` response header on each successful request contains a JSON object with `reads` (verified original reads), `definitionRuns`, `decodes` and `transforms` (crops, resizes, tints and composites). Counts cover operations started by this service request. Browser display and client transfers are separate. A missing header means measurement is unavailable.
@@ -51,6 +52,32 @@ A reader can list assignments, inspect status and read revision assets. An appli
 | 503 | The service can't do this right now, such as with a full disk, or it is stopping. | Keep what you have and try again |
 
 An error the service doesn't know is always a fault, never a refused request. The log names the cause without tokens, addresses or folders, and repeats the same fault at most once a minute.
+
+## Changes
+
+`GET events` answers with server-sent events (`text/event-stream`) over one open connection. Each message is one line of JSON after `data: `, in the form `change`. It says which parts changed and never contains them. Read a changed part from its own route.
+
+```text
+data: {"parts":["dashboard","selections","sources"]}
+
+data: {"parts":["dashboard","selections"],"selections":["clusterio.default"]}
+
+:
+
+```
+
+| Part | Read again |
+|---|---|
+| `dashboard` | `dashboard` |
+| `selections` | The status or pointer of each selection in `selections`, or of every one when that list is missing. The list of names too |
+| `sources` | `sources` |
+
+- **The first message names every part.** So a first read, a lost connection and a missed message are handled in the same way: read what the message names.
+- **Every credential can listen.** `dashboard` and `sources` are only announced to controller and administrator credentials, which can read them. An unknown part belongs to a newer service, so ignore it.
+- **A line with `:` comes every two seconds.** Without any line for five seconds, the service is gone or frozen. Connect again.
+- **Each credential can have 16 open connections.** Another one is refused with 503. The service closes the connection of a listener that doesn't read, and all of them when it stops.
+- **Received bytes of a download** are announced about once a second, and every other change at once. A file that was deleted, damaged or repaired outside the library is noticed within about 30 seconds, if somebody has asked for the status of its selection. Two values are never announced: the counters in `stats` and `lastConfirmedAt` of a selection.
+- **A service up to version 0.9.0** answers 404. Ask it regularly instead.
 
 ## Requests and images
 

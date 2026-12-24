@@ -5,6 +5,7 @@ import {lstat, mkdir, mkdtemp, readdir, rename, rm} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {pipeline} from "node:stream/promises";
 import {setTimeout as wait} from "node:timers/promises";
+import {isDeepStrictEqual} from "node:util";
 import {accept, passing} from "../refusal.js";
 import {isDigest} from "../storage/store.js";
 import {exact} from "./paths.js";
@@ -17,6 +18,8 @@ const builds = {
 const products = {expansion: "factorio-space-age", alpha: "factorio"};
 const attempts = 5;
 const staleMs = 60 * 60_000;
+// Received bytes are announced at most this often. Everything else about a download is announced at once.
+const progressMs = 1_000;
 const partial = (version, edition) => ".download-" + version + "-" + edition;
 function isPartial(name) {
   const [, version, edition] = /^\.download-(.+)-(.+)$/.exec(name) ?? [];
@@ -67,11 +70,11 @@ async function sha256(file, signal) {
 
 // Fetch one full client at a time into its own folder. An existing folder is never written to.
 export async function downloads({clientRoot, clientDownloads = false, factorioUrl = "https://www.factorio.com",
-  retryMs = 5_000, stallMs = 60_000}, registry) {
+  retryMs = 5_000, stallMs = 60_000}, registry, announce = () => {}) {
   const build = builds[process.platform + "-" + process.arch];
   const root = clientRoot && resolve(clientRoot);
   const closing = new AbortController();
-  let current, running;
+  let current, running, told = 0;
 
   async function blocked() {
     if (!clientDownloads || !root) return ["off", "Downloads are switched off for this library."];
@@ -84,6 +87,17 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
   }
   const [problem, reason] = await blocked();
   let storage = root ? await storageOf(root) : null;
+  async function refreshStorage() {
+    const known = storage;
+    storage = await storageOf(root);
+    if (!isDeepStrictEqual(storage, known)) announce("dashboard");
+  }
+
+  function advance(job, fields) {
+    Object.assign(job, fields);
+    told = Date.now();
+    announce("dashboard");
+  }
   const address = ({version, edition, username, token}) => factorioUrl + "/get-download/" + version + "/" + edition + "/"
     + build.build + "?" + new URLSearchParams({username, token});
 
@@ -107,7 +121,7 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
   // Every other failure says nothing about it.
   async function checkAccount(options) {
     const wanted = request(options);
-    if (root) storage = await storageOf(root);
+    if (root) await refreshStorage();
     try {
       await ask(wanted).catch(error => {
         if (!(error instanceof Denied) || wanted.edition === "alpha") throw error;
@@ -138,12 +152,13 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
         }
         const start = status === 206 ? offset : 0;
         const size = Number(headers.get("content-length"));
-        job.received = start;
-        job.total = size ? start + size : null;
+        advance(job, {received: start, total: size ? start + size : null});
         await pipeline(body, async function* (chunks) {
           for await (const chunk of chunks) {
             timer.refresh();
-            job.received += chunk.length;
+            const received = job.received + chunk.length;
+            if (Date.now() - told >= progressMs) advance(job, {received});
+            else job.received = received;
             failures = 0;
             yield chunk;
           }
@@ -192,7 +207,8 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
   async function install(job, username, token) {
     const {version} = job, target = join(root, version);
     if (await present(target)) refuse("A folder for " + version + " already exists. It was left unchanged.");
-    const edition = job.edition = await widest({...job, username, token});
+    const edition = await widest({...job, username, token});
+    advance(job, {edition});
     const folder = partial(version, edition), work = join(root, folder);
     await tidy(folder);
     try { await fetchInto(job, target, work, username, token); }
@@ -216,26 +232,26 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
       }
       throw error;
     });
-    job.phase = "checking";
+    advance(job, {phase: "checking"});
     if (await sha256(archive, closing.signal) !== expected) {
       await rm(archive);
       refuse("The download doesn't match Factorio's published checksum. It was deleted.");
     }
-    job.phase = "unpacking";
+    advance(job, {phase: "unpacking"});
     await rm(files, {recursive: true, force: true});
     await mkdir(files);
     await unpack(archive, files, closing.signal);
     await flush(files);
     if (await present(target)) refuse("A folder for " + version + " already exists. It was left unchanged.");
     await rename(files, target);
-    job.phase = "verifying";
+    advance(job, {phase: "verifying"});
     const client = await registry.install(version);
     if (client.verification !== "verified" || client.version !== version) {
       await rm(target, {recursive: true});
       refuse("The downloaded client couldn't be verified. It was deleted.");
     }
     await rm(work, {recursive: true});
-    job.phase = "ready";
+    advance(job, {phase: "ready"});
   }
 
   function start(options) {
@@ -245,14 +261,14 @@ export async function downloads({clientRoot, clientDownloads = false, factorioUr
     accept(!registry.list().some(row => row.version === version && row.verification === "verified"),
       "This client is already installed");
     if (running) return status();
-    const job = current = {version, edition, phase: "downloading", received: 0, total: null, reason: null};
+    const job = current = {version, edition};
+    advance(job, {phase: "downloading", received: 0, total: null, reason: null});
     running = install(job, username, token).catch(error => {
-      job.phase = "failed";
-      job.reason = error instanceof Unavailable ? error.message : error.code === "ENOSPC" ?
-        "There isn't enough free disk space." : "The client couldn't be installed. Check the free disk space and try again.";
+      advance(job, {phase: "failed", reason: error instanceof Unavailable ? error.message : error.code === "ENOSPC" ?
+        "There isn't enough free disk space." : "The client couldn't be installed. Check the free disk space and try again."});
     }).finally(async () => {
       running = undefined;
-      storage = await storageOf(root);
+      await refreshStorage();
     });
     return status();
   }

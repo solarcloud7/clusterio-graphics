@@ -102,6 +102,17 @@ export const packStates: readonly [
 ];
 export type PackState = (typeof packStates)[number];
 
+/** The parts of a service that announce their changes. */
+export const serviceParts: readonly [
+  /** Everything in the answer of `dashboard()`: clients, downloads, exports and the selected pack. */
+  "dashboard",
+  /** The list of selections and the status of each one. */
+  "selections",
+  /** The answer of `listSources()`. */
+  "sources",
+];
+export type ServicePart = (typeof serviceParts)[number];
+
 export interface PackAvailability {
   packId?: number;
   state: PackState;

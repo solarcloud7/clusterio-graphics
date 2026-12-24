@@ -11,7 +11,7 @@ import {describeMount} from "../src/acquisition/storage.js";
 import {listen, openService} from "../src/index.js";
 import {readRecord, writeRecord} from "../src/storage/store.js";
 import {base, emitDump, game, installation, sha} from "../../../test/fixtures/installation.mjs";
-import {failing} from "./faulty.mjs";
+import {failing, replace} from "./faulty.mjs";
 
 const windows = process.platform === "win32";
 const supported = ["win32-x64", "linux-x64"].includes(process.platform + "-" + process.arch);
@@ -398,4 +398,59 @@ test("a running download is reported until it ends, and blocks another one", {sk
   arrived.resolve();
   assert.equal((await f.settled()).phase, "ready");
   assert.throws(() => f.api.downloadClient(wanted), /already installed/);
+});
+
+test("every phase of a download is announced at once, and its progress about once a second", {skip: !supported}, async t => {
+  const f = await site(t, {respond({response, bytes}) {
+    response.writeHead(200, {"content-length": bytes.length});
+    // Many small pieces over more than a second.
+    void (async () => {
+      const size = Math.ceil(bytes.length / 120);
+      for (let at = 0; at < bytes.length; at += size) {
+        response.write(bytes.subarray(at, at + size));
+        await wait(12);
+      }
+      response.end();
+    })();
+    return true;
+  }});
+  const seen = [], pieces = new Set(), started = performance.now();
+  t.after(f.api.onChange(({parts}) => {
+    // The unpacked client is also a new source.
+    if (!parts.includes("dashboard")) return;
+    const {phase, received, total} = f.api.dashboard().downloads.current;
+    seen.push(phase);
+    if (phase === "downloading") pieces.add([received, total].join("/"));
+  }));
+  f.api.downloadClient(wanted);
+  assert.equal((await f.settled()).phase, "ready");
+  await t.waitFor(() => assert.equal(seen.at(-1), "ready"));
+  assert.deepEqual([...new Set(seen)], ["downloading", "checking", "unpacking", "verifying", "ready"]);
+  const seconds = Math.ceil((performance.now() - started) / 1000);
+  // The start, the answer with the size, and then one for each second.
+  assert(pieces.size > 2, [...pieces].join());
+  assert(pieces.size <= 2 + seconds, [...pieces].join());
+});
+
+test("a failed download and other free space are announced", {skip: !supported}, async t => {
+  const f = await site(t, {respond({response}) { response.writeHead(403).end(); return true; }}), real = fsPromises.statfs;
+  let phase;
+  const announced = t.mock.fn(() => { phase = f.api.dashboard().downloads.current.phase; });
+  t.after(f.api.onChange(announced));
+  f.api.downloadClient(wanted);
+  await f.settled();
+  await t.waitFor(() => assert.equal(phase, "failed"));
+  let freeBytes = 5;
+  replace(t, fsPromises, "statfs", async path => ({...await real(path), bavail: freeBytes, bsize: 1}));
+  await f.api.checkAccount(wanted);
+  await wait(20);
+  announced.mock.resetCalls();
+  // Nothing else is different after this test of the account.
+  await f.api.checkAccount(wanted);
+  await wait(20);
+  assert.equal(announced.mock.callCount(), 0);
+  freeBytes = 4;
+  await f.api.checkAccount(wanted);
+  await t.waitFor(() => assert.deepEqual(announced.mock.calls.map(({arguments: [change]}) => change), [{parts: ["dashboard"]}]));
+  assert.equal(f.api.dashboard().downloads.storage.freeBytes, 4);
 });
