@@ -318,6 +318,14 @@ test("artwork is chosen, downloaded, exported and viewed from one table", {timeo
     await section("apps").getByText("214 images checked, none missing").waitFor();
   });
 
+  await t.test("game files that couldn't be read for a moment say so and can still be exported", async () => {
+    const reason = "The Factorio files couldn't be read right now. The library will try again.";
+    await show(done({clients: [client({verification: "checking", reason})], exports: []}), reason);
+    assert.ok(await button("Export artwork for Alpha").isEnabled());
+    assert.equal(await row("Alpha").getByRole("progressbar").count(), 0);
+    await screenshot("unread");
+  });
+
   await t.test("somebody who may only look gets no controls", async () => {
     reply = done();
     await visit(...viewer);

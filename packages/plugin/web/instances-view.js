@@ -1,4 +1,4 @@
-import {isVersion} from "../index.js";
+import {isUnread, isVersion} from "../index.js";
 import {megabytes} from "./format.js";
 import {when} from "./status-view.js";
 
@@ -26,6 +26,7 @@ export function versionState(version, {clients, downloads}) {
     return {state: "busy", label: busyPhases[job.phase] + (measured ? " · " + megabytes(job.received) + " of " + megabytes(job.total) : ""),
       percent: measured ? Math.floor(job.received / job.total * 100) : null};
   }
+  if (found.some(isUnread)) return {state: "unread", reason: found.find(isUnread).reason};
   if (found.some(({verification}) => verification === "checking")) return {state: "busy", label: "Checking the installed files", percent: null};
   if (found.length) return {state: "failed", reason: found[0].reason ?? "These game files can't be used."};
   if (!downloads || downloads.blocked) return {state: "missing", reason: downloads?.blocked ?? "This library can't download Factorio."};
@@ -37,14 +38,15 @@ export function versionState(version, {clients, downloads}) {
 export function exportState({version, packId}, status, now = new Date()) {
   const row = status.exports?.find(item => item.version === version && item.packId === packId);
   const at = row?.exportedAt && when(row.exportedAt, now), viewable = !!at;
-  const ready = !!version && packId !== undefined && versionState(version, status).state === "installed";
+  const files = versionState(version, status).state;
+  const ready = !!version && packId !== undefined && ["installed", "unread"].includes(files);
   switch (row?.state) {
     case "working": return {state: "working", caption: "Exporting…", viewable};
     case "ready": return {state: "ready", caption: "Exported " + at, viewable, ready};
     case "changed": return {state: "changed", caption: "Pack changed since " + at, viewable, ready};
     case "failed": return {state: "failed", caption: row.reason ?? "The export failed.", viewable, ready};
     // Without the game files the download button already says what is missing.
-    case "waiting": if (ready && row.reason) return {state: "failed", caption: row.reason, viewable, ready};
+    case "waiting": if (ready && files === "installed" && row.reason) return {state: "failed", caption: row.reason, viewable, ready};
     default: return {state: "none", caption: "Not exported yet", viewable, ready};
   }
 }

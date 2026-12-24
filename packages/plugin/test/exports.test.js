@@ -85,6 +85,16 @@ test("an export that outlasts its request is joined until it ends", async t => {
   await t.waitFor(async () => assert.match((await shown(g))[0], /restarted/));
 });
 
+test("an export that finds unreadable game files says so instead of asking for a download", async t => {
+  const missing = [{kind: "installation", game: version}], reason = "The Factorio files couldn't be read right now.";
+  for (const [clients, shows] of [[[], "Download Factorio 2.1.25 first."],
+    [[{version, verification: "checking", bundled: [], reason}], reason]]) {
+    const f = setup({clients, select: async () => ({phase: "acquiring", missing})});
+    await f.start();
+    await t.waitFor(async () => assert.deepEqual(await shown(f), [shows, true]));
+  }
+});
+
 test("the plugin and the service agree on the name of an exported selection", () => {
   for (const controller of ["clusterio.default", "cluster", "cluster:test", "cluster:2.1.25", "cluster:2.1.25:3"]) {
     const name = exportName(controller, {version: "2.0.76", packId: 12});

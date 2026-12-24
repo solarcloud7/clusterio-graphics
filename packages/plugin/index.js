@@ -27,6 +27,9 @@ const exact = /^\d+\.\d+\.\d+$/, sha256 = /^[a-f0-9]{64}$/;
 export const isVersion = value => exact.test(value);
 export const isDigest = value => sha256.test(value);
 
+// The last look at these Factorio files failed for a moment. The library looks again when an export needs them.
+export const isUnread = ({verification, reason}) => verification === "checking" && !!reason;
+
 const digest = Type.String({pattern: sha256.source});
 const count = Type.Integer({minimum: 0});
 const dimension = Type.Integer({minimum: 1, maximum: 16384});

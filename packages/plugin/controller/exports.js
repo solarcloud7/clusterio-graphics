@@ -1,4 +1,4 @@
-import {ExportRequest} from "../index.js";
+import {ExportRequest, isUnread} from "../index.js";
 import {describeError, explain, plain} from "./failures.js";
 import {missingMods} from "./mods.js";
 import {patiently} from "./patience.js";
@@ -32,8 +32,8 @@ export function exporter({controller, logger, audit, connection, describe, suppl
     const wait = request => patiently(client, name, request, () => {
       if (connection().client !== client) throw plain("The Asset Library was restarted. Start the export again.");
     });
-    const needed = mods.filter(mod => !mod.sha1), installed = (await client.dashboard()).clients
-      .filter(({version, verification}) => version === game && verification === "verified");
+    const found = (await client.dashboard()).clients.filter(({version}) => version === game);
+    const needed = mods.filter(mod => !mod.sha1), installed = found.filter(({verification}) => verification === "verified");
     if (installed.length && !installed.some(({bundled}) => needed.every(({name}) => bundled.some(mod => mod.name === name)))) {
       throw plain("The installed Factorio " + game + " doesn't include Space Age, which this mod pack needs. "
         + "Delete its folder, restart the controller and download it again.");
@@ -46,7 +46,9 @@ export function exporter({controller, logger, audit, connection, describe, suppl
       result = await wait(() => client.retry(name, generation));
     }
     const {revision, missing = [], error} = result;
-    if (missing.some(({kind}) => kind === "installation")) throw plain("Download Factorio " + game + " first.");
+    if (missing.some(({kind}) => kind === "installation")) {
+      throw plain(found.find(isUnread)?.reason ?? "Download Factorio " + game + " first.");
+    }
     if (problem && missing.length) throw problem;
     if (!revision) throw plain(error ?? (missingMods(missing) || "The export didn't finish."));
     return result;

@@ -37,6 +37,7 @@ test("only unfinished work is polled", () => {
   assert.ok(isActive(status({selected: pack({state: "checking"})})));
   assert.ok(isActive(status({selected: pack({state: "resolved", coverage: {...pack().coverage, state: "checking"}})})));
   assert.ok(isActive(status({clients: [client({verification: "checking"})]})));
+  assert.ok(!isActive(status({clients: [client({verification: "checking", reason: "Not right now."})]})), "Nothing happens until an export needs it");
   for (const state of ["ready", "resolved", "incomplete", "failed", "waiting_for_client", "waiting_for_mods"]) {
     assert.ok(!isActive(status({clients: [client()], selected: pack({state})})), state);
   }
