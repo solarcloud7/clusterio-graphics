@@ -67,6 +67,7 @@ try {
     "asset-library/rails/elevated.js", "asset-library/rails/elevated.d.ts",
     "asset-library/rails/signals.js", "asset-library/rails/signals.d.ts",
     "asset-library/machines/index.js", "asset-library/machines/index.d.ts",
+    "asset-library/vehicles/index.js", "asset-library/vehicles/index.d.ts",
     "service/src/definitions/rail-ids.lua", "service/cli/main.js", "service/src/index.js"]) {
     assert.ok((await stat(join(workspace, "packages", path))).size > 0, path);
   }
