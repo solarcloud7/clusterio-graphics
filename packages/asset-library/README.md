@@ -63,6 +63,82 @@ Each error of a connection has a stable `code`, such as `SELECTION_UNAVAILABLE` 
 
 Test your program with `createTestLibrary({icons})` from `@solarcloud7/clusterio-asset-library/testing`. It runs the library's own code with generated pictures, so you need no double that you write yourself. The guide has [a complete test](https://github.com/solarcloud7/clusterio-graphics/blob/main/docs/consumers/integrating.md#test-your-program).
 
+## Machine bodies offline
+
+`@solarcloud7/clusterio-asset-library/machines` says which rectangles of which
+original files make up a machine, and where they go. It works in Node and in
+browsers, reads no files and knows no machine by its name. Give it a resolved
+prototype from the same pack as your textures.
+
+```js
+import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
+
+// `drawLayer` is yours: cut `region` out of the file `filename`, multiply it by `tint`, and draw it with `blend`
+// at x and y, `width` by `height` pixels large. These layers come from back to front.
+export function drawMachine(prototype, drawLayer) {
+  const {layers, gaps, bounds} = machinePicture(prototype, {direction: 4});
+  for (const {path, reason} of gaps) console.warn("Missing in the picture:", path, reason);
+  if (!bounds) return;
+  for (const layer of layers) {
+    // The game picks this color while it runs, such as red or green for a lamp. In white it would be wrong.
+    const color = layer.applyTint ?? layer.recipeTint ?? layer.moduleTint;
+    if (color) console.warn("Left out without its color:", layer.path, color);
+    else drawLayer(layer, bounds.anchorX + layer.x, bounds.anchorY + layer.y);
+  }
+  return {width: bounds.width, height: bounds.height};
+}
+```
+
+To draw on a map, add `x` and `y` to the centre of the entity instead.
+
+Every texture of the prototype ends up in exactly one place:
+
+- `layers` are drawn. Each has a `role`, a word from the same list as for belts
+  and pipes. You get `body` and `glow`, the ordinary artwork. Ask for more with
+  `roles: ["body", "glow", "shadow"]`. The game draws a `glow` once more as a light.
+  Only `body` and `glow` are in drawing order. Factorio doesn't document where it
+  draws a shadow or light among them, so place those yourself.
+- `excluded` are known parts that this picture doesn't show, such as a frozen
+  patch, another direction or a pipe connection.
+- `gaps` are parts that couldn't be selected, also unknown ones from a mod. The
+  layers beside them stay usable. The picture is complete when `gaps` is empty.
+
+Each entry has a `path`, which is a place in the prototype and not a file, and a
+`reason`. `exclusionReasons` and `gapReasons` list all reasons. Later versions can
+add some. An invalid or misspelled option, or a graphics set
+that doesn't exist, returns no layers, and `gaps` only says why.
+
+| Option | Meaning |
+| --- | --- |
+| `direction` | 0 north (default), 4 east, 8 south or 12 west |
+| `pixelsPerTile` | The size of the output. The default is 64, like most original pictures |
+| `frame` | Steps since the start of the animation, from 0. Each layer starts over after its own `frames` steps |
+| `active` | `true` shows the running instead of the idle animation. Effects such as smoke and fire stay excluded |
+| `state`, `waypoint` | A visual state by its name, and a stop of a drill's head. The default is the first one |
+| `wet`, `flipped` | `true` selects another graphics set of the prototype: `wet_mining_graphics_set`, `graphics_set_flipped` or `wet_mining_graphics_set_flipped`. Check that it exists first, because most machines have no flipped set and mirroring the picture would be wrong |
+| `enabledVisuals` | Names of optional parts to show, such as the pipes of a foundry |
+
+To draw other things between the layers, compare their `renderLayer` in
+`renderLayers`, Factorio's own list from back to front.
+
+Colors that depend on the game stay yours. A layer with `applyTint`, `recipeTint` or
+`moduleTint` is finished only when you multiply it by that color too:
+
+| Field | Where the color comes from |
+| --- | --- |
+| `applyTint: "status"` | `status_colors` in the same graphics set of the prototype, such as `idle` or `working` |
+| Other `applyTint` | The ore, the fluid or the visual state, as its name says |
+| `recipeTint` | `crafting_machine_tint` of the recipe |
+| `moduleTint` | `beacon_tint` of the installed module. Without a module it is `no_modules_tint` of the graphics set. Its default is "no color", so leave the layer out then |
+
+`runtimeTint` marks the color of the player or force, and `tintAsOverlay` says how to
+apply it. Machines are at rest: the doors of a silo are
+closed and the slots of a beacon are empty. The crane of an agricultural tower is a
+gap, because the game places its parts in three dimensions.
+
+In a browser without a bundler, serve `machines/`, `images/layers.js` and
+`pipes/index.js` from the same folders as in this package.
+
 ## Ground rail bodies
 
 Use a direct service snapshot to build a static rail catalog. The first explicit

@@ -19,8 +19,8 @@ const pictures = Object.fromEntries(pipePictures.map((name, x) => [name, {filena
 const broken = {...pictures, cross: {filename: "__base__/gone.png", size: 1}};
 const {straight_vertical_single, ...incomplete} = pictures;
 const layered = {...pictures, cross: {filename: "__base__/ignored.png", layers: [
-  {filename: pipes, size: 1, x: 3, draw_as_shadow: true}, {filename: pipes, size: 1, position: [5, 0], x: 0, y: 0, scale: 0.25, tint: {r: 0.5}},
-  {filename: pipes, size: 1, x: 6, draw_as_light: true, blend_mode: "additive"}, {filename: pipes, size: 1, x: 7, draw_as_glow: true}]}};
+  {filename: pipes, size: 1, x: 3, draw_as_shadow: true, draw_as_glow: true}, {filename: pipes, size: 1, position: [5, 0], x: 0, y: 0, scale: 0.25, tint: {r: 0.5}},
+  {filename: pipes, size: 1, x: 6, draw_as_light: true, blend_mode: "additive"}, {filename: pipes, size: 1, x: 7, draw_as_glow: true, draw_as_light: true}]}};
 // A colored mask over the sheet, with its own offset, position and fewer frames.
 const masked = {filename: "__base__/ignored.png", layers: [animation,
   {filename: sheet, size: 1, scale: 1, shift: {x: 0.25, y: -1}, tint: {r: 1}, blend_mode: "additive", y: 1, line_length: 2,

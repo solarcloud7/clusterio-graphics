@@ -3,7 +3,7 @@ export type PipePicture = "straight_vertical_single" | "ending_up" | "ending_rig
   | "straight_vertical" | "corner_down_right" | "t_right" | "ending_left" | "corner_up_left" | "straight_horizontal"
   | "t_up" | "corner_down_left" | "t_left" | "t_down" | "cross";
 
-/** What a layer is. Only a body is ordinary artwork. */
+/** What a layer is. A body is ordinary artwork. So is a glow, which the game then draws once more as a light. */
 export const layerRoles: readonly ["body", "shadow", "light", "glow"];
 export type LayerRole = (typeof layerRoles)[number];
 

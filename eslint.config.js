@@ -24,10 +24,10 @@ export default [
   },
   {
     // The dashboard tests also pass functions to a browser.
-    files: ["packages/plugin/web/**", "packages/plugin/test/*dashboard.browser.mjs"],
+    files: ["packages/plugin/web/**", "packages/*/test/*.browser.mjs"],
     languageOptions: {globals: readable(["document", "window", "getComputedStyle", "innerHeight", "innerWidth",
       "location", "history", "Image", "IntersectionObserver", "ResizeObserver", "requestAnimationFrame",
-      "cancelAnimationFrame"])},
+      "cancelAnimationFrame", "OffscreenCanvas"])},
   },
   {
     // This rule does not know that JSX uses a component.
