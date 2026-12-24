@@ -293,6 +293,7 @@ function watched(t, options) {
     const name = url.split("/").at(-2), state = states[name];
     checks[name] = (checks[name] ?? 0) + 1;
     if (state instanceof Error) throw state;
+    if (state === null) return Response.json(null);
     return typeof state === "number" ? Response.json({error: "Synthetic " + state}, {status: state}) : Response.json({name, phase: state});
   });
   const client = AssetLibrary.connectService({url: "http://127.0.0.1", token: "test", pollMs: 2,
@@ -355,4 +356,68 @@ test("an outage is announced once for all subscriptions, and so is its end", asy
   leave();
   states.a = "ready";
   await t.waitFor(() => assert.equal(restored.mock.callCount(), 3));
+});
+
+test("the end of an outage is announced although a failing selection is no longer followed", async t => {
+  const {client, states, errors, restored, checked} = watched(t);
+  const down = new TypeError("fetch failed"), ignore = () => {};
+  Object.assign(states, {a: down, b: down});
+  const leave = ["a", "b"].map(name => client.forPack(name).onChange(ignore));
+  await checked("a", "b");
+  states.a = "ready";
+  await checked("a", "b");
+  assert.equal(restored.mock.callCount(), 0);
+  leave[1]();
+  await t.waitFor(() => assert.equal(restored.mock.callCount(), 1));
+  // The only selection can be followed again during the same outage, which is no news.
+  states.a = down;
+  await checked("a");
+  leave[0]();
+  client.forPack("a").onChange(ignore);
+  await checked("a");
+  assert.deepEqual(errors.map(error => error.code), ["UNREACHABLE", "UNREACHABLE"]);
+  states.a = "ready";
+  await t.waitFor(() => assert.equal(restored.mock.callCount(), 2));
+  await checked("a");
+  assert.equal(restored.mock.callCount(), 2);
+});
+
+test("a check that can't be made or understood reaches onError and the next one still runs", async t => {
+  const {client, states, errors, restored, checked} = watched(t);
+  states.a = null;
+  const changes = t.mock.fn();
+  client.forPack("a").onChange(changes);
+  await checked("a");
+  assert.deepEqual(errors.map(error => error.code), ["INVALID_RESPONSE"]);
+  await assert.rejects(client.forPack("a").status(), {code: "INVALID_RESPONSE", message: "Unexpected selection answer"});
+  states.a = "ready";
+  await t.waitFor(() => assert.equal(restored.mock.callCount(), 1));
+  states.a = "failed";
+  await t.waitFor(() => assert.equal(changes.mock.callCount(), 1));
+  client.forPack("").onChange(changes);
+  await t.waitFor(() => assert.equal(errors.at(-1).code, "INVALID_ARGUMENT"));
+});
+
+test("a program whose own callbacks throw keeps running and keeps getting changes", async t => {
+  const warned = t.mock.method(process, "emitWarning", () => {});
+  for (const fail of [() => { throw Error("Synthetic callback"); }, async () => { throw Error("Synthetic callback"); }]) {
+    const {client, states, checked} = watched(t, {onError: fail, onRestored: fail});
+    warned.mock.resetCalls();
+    states.a = "acquiring";
+    const seen = [];
+    client.forPack("a").onChange(({phase}) => { seen.push(phase); return fail(); });
+    await checked("a");
+    for (const phase of ["resolving", "ready"]) {
+      states.a = phase;
+      await t.waitFor(() => assert.equal(seen.at(-1), phase));
+    }
+    await t.waitFor(() => assert.equal(warned.mock.callCount(), 2));
+    // The outage and its end call onError and onRestored, whose own error goes to onError again.
+    states.a = 503;
+    await t.waitFor(() => assert.equal(warned.mock.callCount(), 3));
+    states.a = "ready";
+    await t.waitFor(() => assert.equal(warned.mock.callCount(), 4));
+    assert.match(warned.mock.calls[0].arguments[0], /onError failed.*Synthetic callback/);
+    await client.close();
+  }
 });

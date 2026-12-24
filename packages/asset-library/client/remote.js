@@ -1,6 +1,6 @@
 import {beltRuleVersion} from "../belts/index.js";
 import {pipeRuleVersion} from "../pipes/index.js";
-import {isDeepStrictEqual} from "node:util";
+import {format, isDeepStrictEqual} from "node:util";
 import {profileGap} from "../rails/index.js";
 import {digest, limits} from "../reader/internal.js";
 import {signalQuery} from "../reader/selection.js";
@@ -157,9 +157,14 @@ function pinned(io, info, current, report, options) {
   });
 }
 
+// Call a function of the program. Whatever it throws must not end the process or stop the checks.
+async function attempt(call, failed) {
+  try { await call(); } catch (error) { failed(error); }
+}
+
 // An unchanged revision can lose or regain a required file. Share a coverage
 // check across the session's subscribers instead of polling just the pointer.
-function monitor(status, pollMs, health, onError) {
+function monitor(status, pollMs, health, report) {
   const listeners = new Set();
   let last, busy = false;
   // A busy listener gets the latest state when it is done. It never delays the others or the next check.
@@ -170,17 +175,21 @@ function monitor(status, pollMs, health, onError) {
     while (item.next && listeners.has(item)) {
       const next = structuredClone(item.next);
       item.next = undefined;
-      try { await item.listener(next); } catch (error) { if (listeners.has(item)) onError(error); }
+      await attempt(() => item.listener(next), error => { if (listeners.has(item)) report(error); });
     }
     item.busy = false;
   }
   async function poll() {
     if (busy || !listeners.size) return;
     busy = true;
-    const {value, error} = await status().then(value => ({value}), error => ({error}));
-    busy = false;
-    if (!listeners.size) return;
-    if (error) return health.failed(error);
+    try {
+      const value = await status();
+      if (listeners.size) announce(value);
+    } catch (error) {
+      if (listeners.size) health.failed(error);
+    } finally { busy = false; }
+  }
+  function announce(value) {
     health.answered();
     const key = JSON.stringify([value.generation, value.revision, value.phase, value.requirementsKey,
       value.missing, value.gaps, value.error]);
@@ -197,17 +206,25 @@ function monitor(status, pollMs, health, onError) {
 const outage = new Set(["UNREACHABLE", "TIMEOUT", "SERVICE_UNAVAILABLE"]);
 
 // Every subscribed selection notices the same outage at each check. Announce it once, and once when all answer again.
-function failures(onError, onRestored) {
-  const failing = new Map();
+function failures(report, onRestored) {
+  // Nobody checks a selection after its last listener left. What it reported stays open until the next answer.
+  const failing = new Map(), left = new Set();
   return name => ({
     failed(error) {
       const kind = outage.has(error.code) ? "outage" : error.code;
-      const known = [...failing.values()].includes(kind);
+      const known = left.delete(kind) || [...failing.values()].includes(kind);
       failing.set(name, kind);
-      if (!known) onError(error);
+      if (!known) report(error);
     },
-    answered() { if (failing.delete(name) && !failing.size) onRestored(); },
-    forget() { failing.delete(name); },
+    answered() {
+      const open = failing.delete(name) || left.size > 0;
+      left.clear();
+      if (open && !failing.size) onRestored();
+    },
+    forget() {
+      if (failing.has(name)) left.add(failing.get(name));
+      failing.delete(name);
+    },
   });
 }
 
@@ -223,29 +240,37 @@ export function connectService(options) {
     throw failure("INVALID_ARGUMENT", "Invalid poll interval. pollMs needs a whole number above 0.");
   };
   const io = transport(options);
-  const subscriptions = new Map(), healthOf = failures(onError, onRestored);
+  const report = error => void attempt(() => onError(error),
+    failure => process.emitWarning(format("Asset Library: onError failed. %s", failure)));
+  const subscriptions = new Map(), healthOf = failures(report, () => void attempt(onRestored, report));
   const selection = name => "selections/" + segment(name);
   const application = name => "applications/" + segment(name);
-  const pointer = name => io.request(selection(name));
+  const pointer = name => describe(selection(name));
   const reported = new Set();
+
+  async function describe(path) {
+    const answer = await io.request(path);
+    if (!answer || typeof answer !== "object") throw conflict("Unexpected selection answer");
+    return answer;
+  }
 
   // The same icons of a revision stay broken. Say it once, not at every refresh.
   function reportOnce(revision, error) {
     const key = digest(JSON.stringify([revision, error.message, error.icons]));
     if (reported.has(key)) return;
     reported.add(key);
-    onError(error);
+    report(error);
   }
 
   function forPack(name) {
     io.check();
-    const status = () => io.request(selection(name) + "/status");
+    const status = () => describe(selection(name) + "/status");
     const snapshot = async options => pinned(io, await pointer(name), () => pointer(name), reportOnce, options);
     const read = method => async query => (await snapshot())[method](query);
     function onChange(listener) {
       io.check();
       const health = healthOf(name);
-      if (!subscriptions.has(name)) subscriptions.set(name, monitor(status, pollMs, health, onError));
+      if (!subscriptions.has(name)) subscriptions.set(name, monitor(status, pollMs, health, report));
       const group = subscriptions.get(name);
       const item = {listener};
       group.listeners.add(item);
