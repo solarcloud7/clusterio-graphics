@@ -25,7 +25,7 @@ function heat({prototype, exclude, record}, field) {
   const source = prototype[field];
   if (!record(source)) return;
   for (const [key, reason] of [["pipe_covers", "connections"], ["heat_pipe_covers", "connections"],
-    ["heat_picture", "activity"], ["heat_glow", "light"]]) {
+    ["heat_picture", "activity"], ["heat_glow", "activity"]]) {
     if (Object.hasOwn(source, key)) exclude(field + "." + key, reason);
   }
 }
@@ -45,7 +45,7 @@ export function direct(selection) {
       // The common picture selector draws the reactor itself after its lower body.
       if (Object.hasOwn(prototype, "lower_layer_picture")) visit(prototype.lower_layer_picture, "lower_layer_picture");
       if (Object.hasOwn(prototype, "heat_lower_layer_picture")) exclude("heat_lower_layer_picture", "activity");
-      if (Object.hasOwn(prototype, "working_light_picture")) exclude("working_light_picture", "light");
+      if (Object.hasOwn(prototype, "working_light_picture")) exclude("working_light_picture", "activity");
       for (const key of ["connection_patches_connected", "connection_patches_disconnected",
         "heat_connection_patches_connected", "heat_connection_patches_disconnected"]) {
         if (Object.hasOwn(prototype, key)) exclude(key, "connections");

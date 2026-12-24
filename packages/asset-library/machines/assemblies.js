@@ -1,6 +1,6 @@
 const siloExclusions = {
   base_night_sprite: "night",
-  hole_light_sprite: "light",
+  hole_light_sprite: "activity",
   red_lights_back_sprites: "activity",
   red_lights_front_sprites: "activity",
   rocket_glow_overlay_sprite: "activity",

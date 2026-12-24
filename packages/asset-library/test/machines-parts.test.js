@@ -8,7 +8,7 @@ import {fates, unmentioned} from "../../../test/fixtures/machine-parts.mjs";
 const sides = ["north", "east", "south", "west"];
 const graphicsSets = ["graphics_set", "graphics_set_flipped", "wet_mining_graphics_set", "wet_mining_graphics_set_flipped"];
 let count = 0;
-// The name of each generated file says what must happen to it, such as "body-7.png" or "connections-8.png".
+// The name of each generated file says what must happen to it, such as "body-7.png" or "activity-8.png".
 const art = (fate, options) => ({filename: fate + "-" + ++count + ".png", size: 8, ...options});
 const shadow = () => art("shadow", {draw_as_shadow: true});
 const glow = () => art("glow", {draw_as_glow: true, blend_mode: "additive"});
@@ -23,9 +23,9 @@ function machine(type, side) {
     circuit_connector: [{sprites: {main: art("connections")}}], radius_visualisation_picture: art("interface"),
     working_sound: {sound: {filename: "hum.ogg"}}};
   const heat = {pipe_covers: only(() => art("connections")), heat_pipe_covers: art("connections"),
-    heat_picture: art("activity"), heat_glow: art("light")};
+    heat_picture: art("activity"), heat_glow: art("activity")};
   for (const name of sides) for (const key of ["pipe_covers"]) heat[key][name] = art("connections");
-  const visual = {always_draw: true, light: {picture: art("light")},
+  const visual = {always_draw: true, light: {picture: art("light-source")},
     ...Object.fromEntries(sides.map(name => [name + "_animation", name === side ? layers(glow()) : art("direction")]))};
   const set = {idle_animation: only(() => layers(light())), animation: art("activity"), frozen_patch: art("frozen"),
     water_reflection: {pictures: art("reflection")}, working_visualisations: [visual,
@@ -49,14 +49,14 @@ function machine(type, side) {
       ? {structure: layers(), patch: art("body"), fire: art("activity"), fire_glow: art("activity")} : {structure: art("direction")})};
     case "burner-generator": return {...entity, idle_animation: only(() => layers()), animation: art("activity")};
     case "reactor": return {...entity, picture: layers(), lower_layer_picture: art("body"), heat_lower_layer_picture: art("activity"),
-      working_light_picture: art("light"), heat_buffer: heat, energy_source: {fluid_box: box},
+      working_light_picture: art("activity"), heat_buffer: heat, energy_source: {fluid_box: box},
       connection_patches_connected: {sheet: art("connections")}, connection_patches_disconnected: [art("connections")],
       heat_connection_patches_connected: art("connections"), heat_connection_patches_disconnected: art("connections")};
     case "fusion-generator": return {...entity, input_fluid_box: box, graphics_set: Object.fromEntries(sides.map(name =>
-      [name + "_graphics_set", name === side ? {animation: layers(), working_light: art("light"), fusion_effect_uv_map: art("activity"),
+      [name + "_graphics_set", name === side ? {animation: layers(), working_light: art("activity"), fusion_effect_uv_map: art("activity"),
         fluid_input_graphics: [{sprite: art("connections")}, {}]} : {animation: art("direction")}]))};
-    case "fusion-reactor": return {...entity, graphics_set: {structure: only(() => layers()), working_light_pictures: art("light"),
-      fusion_effect_uv_map: art("activity"), light: {picture: art("light")}, connections_graphics: [{pictures: art("connections")}]}};
+    case "fusion-reactor": return {...entity, graphics_set: {structure: only(() => layers()), working_light_pictures: art("activity"),
+      fusion_effect_uv_map: art("activity"), light: {picture: art("light-source")}, connections_graphics: [{pictures: art("connections")}]}};
     case "offshore-pump": return {...entity, placeable_position_visualization: art("interface"), graphics_set: {
       animation: only(() => layers()), base_pictures: only(() => art("body")), glass_pictures: art("body"),
       fluid_animation: art("fluid"), underwater_pictures: art("water")}};
@@ -65,12 +65,12 @@ function machine(type, side) {
     case "asteroid-collector": return {...entity, graphics_set: {animation: only(() => layers()),
       below_arm_pictures: {layers: [art("body", {direction_count: 4}), art("shadow", {draw_as_shadow: true, direction_count: 8})]}, below_ground_pictures: {layers: [art("body", {direction_count: 4})]},
       arm_head_animation: art("activity"), arm_head_top_animation: art("activity"), arm_link: art("activity"),
-      status_lamp_picture_on: art("light"), status_lamp_picture_full: art("light"), status_lamp_picture_off: art("light")}};
+      status_lamp_picture_on: art("activity"), status_lamp_picture_full: art("activity"), status_lamp_picture_off: art("activity")}};
     case "rocket-silo": return {...entity, shadow_sprite: art("shadow"), satellite_shadow_animation: art("shadow"),
       hole_sprite: art("body"), door_back_sprite: art("body"), door_front_sprite: art("body"), robot_door: {animation: layers()},
       base_day_sprite: layers(), arm_01_back_animation: art("body"), arm_02_right_animation: art("body"),
       arm_03_front_animation: art("body"), base_front_sprite: art("body"), satellite_animation: art("body"),
-      base_night_sprite: art("night"), hole_light_sprite: art("light"), red_lights_back_sprites: art("activity"),
+      base_night_sprite: art("night"), hole_light_sprite: art("activity"), red_lights_back_sprites: art("activity"),
       red_lights_front_sprites: art("activity"), rocket_glow_overlay_sprite: art("activity"),
       rocket_shadow_overlay_sprite: art("activity"), hole_frozen: art("frozen"), door_back_frozen: art("frozen"),
       door_front_frozen: art("frozen"), base_frozen: art("frozen"), base_front_frozen: art("frozen"), graphics_set: set};
@@ -135,9 +135,11 @@ test("the check itself notices each layer, exclusion and gap that goes missing",
       assert.notDeepEqual(unmentioned(prototype, less), [], type + " " + path);
       removed++;
     }
-    // One vague gap beside a drawn part doesn't count as a mention of the others.
-    if (picture.layers.some(({path}) => path.startsWith("graphics_set"))) {
-      assert.notDeepEqual(unmentioned(prototype, {...picture, excluded: [], gaps: [{path: "graphics_set", reason: "missing-body"}]}), []);
+    // A vague gap beside a drawn part doesn't count as a mention of another one that was dropped.
+    const [dropped, ...others] = picture.layers.filter(({path}) => path.startsWith("graphics_set"));
+    if (others.length) {
+      const vague = {...picture, layers: picture.layers.filter(layer => layer !== dropped), gaps: [...picture.gaps, {path: "graphics_set", reason: "missing-body"}]};
+      assert.deepEqual(unmentioned(prototype, vague), [dropped.path + ".filename"], type);
     }
   }
   assert.ok(removed > 500);
@@ -156,6 +158,7 @@ const reasons = {
   direction: set({animation: {north: sprite(), east: sprite()}}), fluid: [{type: "offshore-pump", graphics_set: {fluid_animation: sprite()}}],
   "fog-mask": drawn({north_fog_mask: {}}), frozen: [{frozen_patch: sprite()}], "ground-effect": [{integration_patch: sprite()}],
   icon: [{icon: "a.png"}], ignored: set({animation: {layers: [sprite()], filename: "b.png"}}), interface: [{radius_visualisation_picture: sprite()}],
+  "light-source": drawn({light: {picture: sprite()}}),
   modules: beacon({slots: [[{pictures: sprite()}]]}), "named-visual": drawn({enabled_by_name: true, name: "x"}), night: silo({base_night_sprite: sprite()}),
   orientation: [{graphics_set_flipped: {animation: sprite()}}], reflection: [{water_reflection: sprite()}],
   state: set({states: [{name: "x"}, {name: "y"}], working_visualisations: [{always_draw: true, draw_in_states: ["y"], animation: sprite()}]}),

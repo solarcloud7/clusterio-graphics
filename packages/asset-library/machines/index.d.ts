@@ -1,8 +1,8 @@
 import type {layerRoles, LayerRole} from "../pipes/index.js";
 
-/** Why a known part is not in the requested picture. A role stands for a layer that `roles` didn't ask for. */
+/** Why a known part is not in the requested picture. A role means that `roles` didn't ask for it. */
 export const exclusionReasons: readonly [...typeof layerRoles, "activity", "connections", "direction", "fluid", "fog-mask",
-  "frozen", "ground-effect", "icon", "ignored", "interface", "modules", "named-visual", "night", "orientation", "reflection",
+  "frozen", "ground-effect", "icon", "ignored", "interface", "light-source", "modules", "named-visual", "night", "orientation", "reflection",
   "state", "transition", "variation", "water"];
 export type ExclusionReason = (typeof exclusionReasons)[number];
 

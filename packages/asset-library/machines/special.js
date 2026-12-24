@@ -13,7 +13,7 @@ function fusion({set, side, sides, record, root, visit, gap, exclude}) {
     }
     if (!Object.hasOwn(graphics, "animation")) gap(path + ".animation", "missing-body");
     else visit(graphics.animation, path + ".animation");
-    for (const [field, reason] of [["working_light", "light"], ["fusion_effect_uv_map", "activity"],
+    for (const [field, reason] of [["working_light", "activity"], ["fusion_effect_uv_map", "activity"],
       ["fluid_input_graphics", "connections"]]) {
       if (Object.hasOwn(graphics, field)) exclude(path + "." + field, reason);
     }
@@ -73,11 +73,9 @@ export function special(selection) {
           visit(set[key], root + "." + key, {renderLayer: "under-tiles", pick: rotation(options.direction ?? 0)});
         }
       }
-      for (const key of ["arm_head_animation", "arm_head_top_animation", "arm_link"]) {
+      for (const key of ["arm_head_animation", "arm_head_top_animation", "arm_link",
+        "status_lamp_picture_on", "status_lamp_picture_full", "status_lamp_picture_off"]) {
         if (Object.hasOwn(set, key)) exclude(root + "." + key, "activity");
-      }
-      for (const key of ["status_lamp_picture_on", "status_lamp_picture_full", "status_lamp_picture_off"]) {
-        if (Object.hasOwn(set, key)) exclude(root + "." + key, "light");
       }
   }
 }

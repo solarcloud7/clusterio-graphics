@@ -39,7 +39,7 @@ test("the shadow of a collector uses the cell of its direction at every step", (
     height: 252, draw_as_shadow: true, frame_count: 4, line_length: 4, repeat_count: 4, frame_sequence: Array(4).fill(cell)}]});
   const prototype = {type: "asteroid-collector", graphics_set: {animation: {north: side(1), east: side(2), south: side(3), west: side(4)}}};
   for (const [i, x] of [0, 228, 456, 684].entries()) for (let frame = 0; frame < 16; frame++) {
-    const {layers, gaps} = machinePicture(prototype, {direction: i * 4, frame, roles: ["body", "shadow"], includeShadows: true});
+    const {layers, gaps} = machinePicture(prototype, {direction: i * 4, frame, roles: ["body", "shadow"]});
     assert.deepEqual(gaps, []);
     assert.deepEqual([layers[1].frame, layers[1].rect], [i, {x, y: 0, width: 228, height: 252}]);
     assert.equal(layers[0].frame, frame);

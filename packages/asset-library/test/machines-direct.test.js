@@ -85,7 +85,7 @@ test("reactor lower body precedes the main sprite once, excluding heat, lights a
   assert.deepEqual(result.gaps, []);
   assert.deepEqual(paths(result.layers), ["lower_layer_picture", "picture"]);
   assert.deepEqual(result.excluded.map(e => e.reason).sort(),
-    ["activity", "activity", "connections", "connections", "connections", "connections", "light", "light"]);
+    ["activity", "activity", "activity", "activity", "connections", "connections", "connections", "connections"]);
   assert.deepEqual(paths(machinePicture({type: "reactor", picture: sprite("tower")}).layers), ["picture"]);
 });
 

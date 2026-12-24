@@ -23,7 +23,7 @@ test("fusion uses the requested directional animation, independent of connection
     assert.deepEqual(result.layers[0].rect, {x: 8, y: 3, width: 4, height: 3});
     const path = "graphics_set." + side + "_graphics_set.";
     assert.equal(excluded(result)[path + "fluid_input_graphics"], "connections");
-    assert.equal(excluded(result)[path + "working_light"], "light");
+    assert.equal(excluded(result)[path + "working_light"], "activity");
     assert.equal(excluded(result)[path + "fusion_effect_uv_map"], "activity");
     assert.equal(result.excluded.filter(e => e.reason === "direction").length, 3);
   }
@@ -112,7 +112,7 @@ test("collector underbody uses cardinal cells independently of animation time", 
     assert.deepEqual(lower.shift, [0.5, 2]);
     assert.equal(middle.frame, [0, 6, 4, 2][i]);
     assert.equal(result.layers[2].frame, 6);
-    assert.deepEqual(result.excluded.map(e => e.reason).sort(), ["activity", "activity", "activity", "light", "light", "light"]);
+    assert.deepEqual(result.excluded.map(e => e.reason).sort(), Array(6).fill("activity"));
   }
 });
 

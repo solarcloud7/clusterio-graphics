@@ -151,7 +151,7 @@ test("drill machinery uses authored positions, first waypoint, stopped wheels an
   assert.deepEqual(pick.layers[1].shift, [0, -1.125]);
   assert.deepEqual(pick.layers[1].rect, {x: 60, y: 32, width: 12, height: 16});
   assert.equal(pick.layers[1].y, -80);
-  assert.deepEqual(pick.excluded.map(e => e.reason), ["transition", "direction", "light"]);
+  assert.deepEqual(pick.excluded.map(e => e.reason), ["transition", "direction", "light-source"]);
   assert.equal(machinePicture(machine(graphics), {direction: 8, waypoint: 1}).layers[1].y, 0);
   assert.equal(machinePicture(machine(graphics), {direction: 8, waypoint: 2}).gaps[0].reason, "invalid-waypoint");
   const wet = machinePicture({...machine(graphics), wet_mining_graphics_set: {animation: sprite("wet")}}, {wet: true});

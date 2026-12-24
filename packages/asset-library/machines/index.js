@@ -25,7 +25,7 @@ const fields = new Set([...parts, "animation", "idle_animation", "working_visual
   "shift_animation_waypoints", "direction_to_connections_graphics", "no_modules_tint", "glow_color", "flame_position"]);
 const outsideBody = new Map([
   ["integration_patch", "ground-effect"], ["water_reflection", "reflection"], ["frozen_patch", "frozen"],
-  ["working_light_pictures", "light"], ["light", "light"], ["fusion_effect_uv_map", "activity"],
+  ["working_light_pictures", "activity"], ["light", "light-source"], ["fusion_effect_uv_map", "activity"],
   ["connections_graphics", "connections"],
 ]);
 const indirect = new Map([
@@ -175,13 +175,13 @@ export function machinePicture(prototype, options = {}) {
     const key = [side + "_animation", "animation", "picture", "pictures"].find(k => present(v, k));
     if (!key) {
       if (sides.some(k => present(v, k + "_animation"))) return exclude(path, "direction");
-      if (v.light) return exclude(path, "light");
+      if (v.light) return exclude(path, "light-source");
       return gap(path, "unsupported-visual");
     }
     for (const k of sides) {
       if (k !== side && present(v, k + "_animation")) exclude(path + "." + k + "_animation", "direction");
     }
-    if (hasArt(v.light)) exclude(path + ".light", "light");
+    if (hasArt(v.light)) exclude(path + ".light", "light-source");
     const offset = pair(v[side + "_position"] ?? zero);
     if (!vector(offset)) return gap(path, "invalid-transform");
     let delta = zero;

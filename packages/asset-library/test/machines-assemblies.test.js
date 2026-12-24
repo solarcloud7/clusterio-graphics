@@ -53,7 +53,7 @@ test("daylight excludes launch effects, frozen parts and night art independently
   assert.deepEqual(result.gaps, []);
   assert.deepEqual(result.layers.map(p => p.path), ["base_day_sprite"]);
   assert.deepEqual(Object.fromEntries(result.excluded.map(p => [p.path, p.reason])), {
-    base_night_sprite: "night", base_front_frozen: "frozen", hole_light_sprite: "light",
+    base_night_sprite: "night", base_front_frozen: "frozen", hole_light_sprite: "activity",
     red_lights_back_sprites: "activity", rocket_shadow_overlay_sprite: "activity",
     shadow_sprite: "shadow", satellite_shadow_animation: "shadow",
   });
