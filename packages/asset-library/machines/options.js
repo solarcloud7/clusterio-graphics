@@ -1,5 +1,6 @@
 // What an application may ask for. A wrong or misspelled option is refused, because ignoring it would give another picture.
 import {layerRoles} from "../pipes/index.js";
+import {connectionStates} from "./connections.js";
 import {natural} from "./frames.js";
 
 const flag = value => typeof value === "boolean";
@@ -13,6 +14,8 @@ const allowed = {
   wet: [flag, "invalid-flag"],
   flipped: [flag, "invalid-flag"],
   enabledVisuals: [value => Array.isArray(value) && value.every(name => typeof name === "string" && name), "invalid-visuals"],
+  connections: [value => value !== null && typeof value === "object" && !Array.isArray(value) &&
+    Object.values(value).every(state => state === undefined || connectionStates.includes(state)), "invalid-connections"],
   roles: [value => Array.isArray(value) && value.every(role => layerRoles.includes(role)), "invalid-roles"],
 };
 

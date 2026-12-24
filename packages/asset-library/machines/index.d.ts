@@ -7,13 +7,14 @@ export const exclusionReasons: readonly [...typeof layerRoles, "activity", "conn
 export type ExclusionReason = (typeof exclusionReasons)[number];
 
 /** Why a part that is or could be in the picture can't be selected. Later versions can add reasons, so treat an unknown one as a gap too. */
-export const gapReasons: readonly ["ambiguous-empty-style", "empty-layers", "invalid-animation", "invalid-crane",
-  "invalid-direction", "invalid-door", "invalid-flag", "invalid-frame", "invalid-geometry", "invalid-options",
-  "invalid-order", "invalid-origin", "invalid-pixels-per-tile", "invalid-roles", "invalid-sequence", "invalid-state",
-  "invalid-stripes", "invalid-tint", "invalid-transform", "invalid-visuals", "invalid-waypoint", "missing-body",
-  "missing-direction", "missing-file", "missing-graphics", "unknown-option", "unsupported-artwork",
-  "unsupported-crane-geometry", "unsupported-effect", "unsupported-files", "unsupported-group", "unsupported-layer",
-  "unsupported-layout", "unsupported-render-layer", "unsupported-repeat", "unsupported-visual"];
+export const gapReasons: readonly ["ambiguous-empty-style", "empty-layers", "invalid-animation", "invalid-connection",
+  "invalid-connections", "invalid-crane", "invalid-direction", "invalid-door", "invalid-flag", "invalid-frame",
+  "invalid-geometry", "invalid-options", "invalid-order", "invalid-origin", "invalid-pixels-per-tile",
+  "invalid-roles", "invalid-sequence", "invalid-state", "invalid-stripes", "invalid-tint", "invalid-transform",
+  "invalid-visuals", "invalid-waypoint", "missing-body", "missing-connection", "missing-direction", "missing-file",
+  "missing-graphics", "missing-prototype", "unknown-connection", "unknown-option", "unsupported-artwork", "unsupported-connection",
+  "unsupported-crane-geometry", "unsupported-effect", "unsupported-files", "unsupported-fluid", "unsupported-group",
+  "unsupported-layer", "unsupported-layout", "unsupported-render-layer", "unsupported-repeat", "unsupported-visual"];
 export type GapReason = (typeof gapReasons)[number];
 
 /** Factorio's render layers from back to front, for an application that draws other things in between. */
@@ -33,12 +34,48 @@ export const renderLayers: readonly ["zero", "background-transitions", "under-ti
   "higher-selection-box", "collision-selection-box", "arrow", "cursor"];
 export type RenderLayer = (typeof renderLayers)[number];
 
+/** One layer on a map. Every layer of a machine fits, and `{renderLayer: "object"}` is enough for a pipe. */
+export interface MapPart {
+  readonly layer: {readonly renderLayer: RenderLayer; readonly depth?: number; readonly secondaryDrawOrder?: number};
+  /** The position of the entity in tiles, not that of the layer. */
+  readonly x: number;
+  readonly y: number;
+}
+/**
+ * Sorts the parts of a map from back to front: `parts.sort(drawingOrder)`. It compares the render layer, then the
+ * position with the south and then the east in front, and then the secondary order. Equal parts keep their order.
+ * It is for ordinary artwork. Where the game draws shadows and lights isn't documented.
+ */
+export function drawingOrder(a: MapPart, b: MapPart): number;
+
 /** The colors that a recipe or a module offers. */
 export const recipeTints: readonly ["primary", "secondary", "tertiary", "quaternary"];
 export type RecipeTint = (typeof recipeTints)[number];
 /** Other sources of a color, such as the ore below a drill. */
 export const applyTints: readonly ["resource-color", "input-fluid-base-color", "input-fluid-flow-color", "status", "visual-state-color"];
 export type ApplyTint = (typeof applyTints)[number];
+
+/**
+ * What the application knows about a pipe connection: `connected` to a neighbour, `open`, or `unused`. Factorio takes a
+ * fluid box away while the machine has no use for it, such as one that the recipe doesn't need or that of a drill on dry ore.
+ */
+export const connectionStates: readonly ["connected", "open", "unused"];
+export type ConnectionState = (typeof connectionStates)[number];
+
+/** A pipe connection after the entity was mirrored and turned. Positions are in tiles from the centre of the entity. */
+export interface MachineConnection {
+  /** The place of the definition in the prototype, such as `fluid_box.pipe_connections[0]`. It names the connection in the option. */
+  path: string;
+  /** An underground connection leads to a partner further away, on the same line. */
+  type: "normal" | "underground";
+  side: "north" | "east" | "south" | "west";
+  /** The tile inside the entity. */
+  position: [number, number];
+  /** The next tile outside. A neighbour connects from there. */
+  target: [number, number];
+  /** What the option said. Undefined when it isn't known. */
+  state?: ConnectionState;
+}
 
 export interface MachineOptions {
   direction?: 0 | 4 | 8 | 12;
@@ -53,8 +90,15 @@ export interface MachineOptions {
   /** Zero-based stopped drill waypoint. */
   waypoint?: number;
   wet?: boolean;
-  /** Request the flipped graphics set. Check that the prototype has one. A picture is never mirrored. */
+  /** Request the flipped graphics set. Check that the prototype has one. A picture is never mirrored.
+   *  With `connections`, a machine without such a set shows its ordinary one with mirrored connections, as in the game. */
   flipped?: boolean;
+  /**
+   * Adds the pipe ends and covers, and `connections` to the answer. Each key is the `path` of a connection. Pass `{}` to
+   * learn them. One that is missing here and changes the picture is a gap. Storage tanks, underground pipes, pumps and
+   * valves have a picture only with this option.
+   */
+  connections?: Readonly<Record<string, ConnectionState | undefined>>;
   /** Names of optional working visuals enabled by the application. */
   enabledVisuals?: readonly string[];
   /** What to return as layers. Defaults to `["body", "glow"]`, the ordinary artwork. The others are listed in `excluded`. */
@@ -79,6 +123,13 @@ export interface MachineLayer extends LayerStyle {
   height: number;
   renderLayer: RenderLayer;
   secondaryDrawOrder: number;
+  /**
+   * Only with the option `connections`. How far south of the entity's centre the game sorts this layer, in tiles.
+   * A pipe cover stands on the next tile. Everything else has 0. `drawingOrder` uses it.
+   */
+  depth?: number;
+  /** The `path` of the connection that this pipe end or cover belongs to. */
+  connection?: string;
   tintAsOverlay: boolean;
   /** The color of the player or force. */
   runtimeTint: boolean;
@@ -100,6 +151,8 @@ export interface MachinePicture {
   /** `path` is a place in the prototype, or the name of a refused option. */
   gaps: {path: string; reason: GapReason}[];
   excluded: {path: string; reason: ExclusionReason}[];
+  /** Only with the option `connections`. */
+  connections?: MachineConnection[];
 }
 
 export declare function machinePicture(prototype: Record<string, unknown>, options?: MachineOptions): MachinePicture;

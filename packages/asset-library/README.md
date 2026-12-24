@@ -117,9 +117,10 @@ that doesn't exist, returns no layers, and `gaps` only says why.
 | `state`, `waypoint` | A visual state by its name, and a stop of a drill's head. The default is the first one |
 | `wet`, `flipped` | `true` selects another graphics set of the prototype: `wet_mining_graphics_set`, `graphics_set_flipped` or `wet_mining_graphics_set_flipped`. Check that it exists first, because most machines have no flipped set and mirroring the picture would be wrong |
 | `enabledVisuals` | Names of optional parts to show, such as the pipes of a foundry |
+| `connections` | What each pipe connection leads to. See [pipe connections](#pipe-connections) |
 
-To draw other things between the layers, compare their `renderLayer` in
-`renderLayers`, Factorio's own list from back to front.
+To draw other things between the layers, see [several entities](#draw-several-entities).
+`renderLayers` is Factorio's own list from back to front.
 
 Colors that depend on the game stay yours. A layer with `applyTint`, `recipeTint` or
 `moduleTint` is finished only when you multiply it by that color too:
@@ -135,6 +136,73 @@ Colors that depend on the game stay yours. A layer with `applyTint`, `recipeTint
 apply it. Machines are at rest: the doors of a silo are
 closed and the slots of a beacon are empty. The crane of an agricultural tower is a
 gap, because the game places its parts in three dimensions.
+
+### Pipe connections
+
+With the option `connections`, a picture also has the pipe ends and covers of the
+machine. Storage tanks, underground pipes, pumps and valves need it for any picture.
+Ask twice: the first answer says where the connections are, and the second one draws them.
+
+```js
+import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
+
+// `isConnected` is yours. It says whether a neighbour on `target` connects to this side of the machine.
+export function connectedMachine(prototype, options, isConnected) {
+  const {connections} = machinePicture(prototype, {...options, connections: {}});
+  const states = connections.map(({path, side, target}) => [path, isConnected(side, target) ? "connected" : "open"]);
+  return machinePicture(prototype, {...options, connections: Object.fromEntries(states)});
+}
+```
+
+Each connection has a `path`, its `type`, the `side` it leads to, its own tile as
+`position` and the next tile outside as `target`. Both are in tiles from the centre of
+the entity, already turned by `direction` and mirrored by `flipped`. An `underground`
+connection leads to a partner further away on that line.
+
+| State | Meaning |
+| --- | --- |
+| `connected` | A neighbour is connected here |
+| `open` | Nothing is connected |
+| `unused` | The machine doesn't have this connection now: the recipe has no use for it, there is no recipe and the prototype sets `fluid_boxes_off_when_no_fluid_recipe`, or a drill is on dry ore |
+
+If the game tells you the connections of an entity, use that. Two neighbours can also
+stay apart because of their fluids or connection categories. A connection that you
+leave out is a gap when it changes the picture. A misspelled state returns no layers.
+
+Layers of a pipe end or cover have the `path` of their `connection`. The parts that
+`enable_working_visualisations` names are switched on for you.
+
+These stay gaps: the window, the fluid and the flow of a tank or pump, and the
+parts between two fusion reactors. The connections of heat pipes stay in `excluded`.
+Pictures of a pipe itself come from `pipePicture`.
+
+### Draw several entities
+
+`drawingOrder` sorts everything on a map from back to front. Give it each layer with
+the position of its entity.
+
+```js
+import {drawingOrder} from "@solarcloud7/clusterio-asset-library/machines";
+
+// Each entity has its position in tiles and its layers.
+export const sortScene = entities =>
+  entities.flatMap(({x, y, layers}) => layers.map(layer => ({x, y, layer}))).sort(drawingOrder);
+```
+
+It compares, in this order:
+
+1. `renderLayer`
+2. the y of the entity, so the south is in front. A pipe cover counts as standing on the next tile, which its `depth` says
+3. the x of the entity, so the east is in front
+4. `secondaryDrawOrder`
+
+Equal parts keep their order, so pass the layers of an entity as they came. The type of
+an entity, its size and when it was built don't matter. Use the centre of the entity,
+which is its position in the game.
+
+A pipe is `{renderLayer: "object"}`. Rails name theirs in `pictures.render_layers` of
+the prototype. The order is for ordinary artwork, not for shadows and lights. An
+unknown render layer throws a `TypeError`.
 
 In a browser without a bundler, serve `machines/`, `images/layers.js` and
 `pipes/index.js` from the same folders as in this package.
