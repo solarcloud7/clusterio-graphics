@@ -1,6 +1,7 @@
 export {listen} from "./api/http.js";
 import {Refusal} from "./refusal.js";
 import {claim} from "./storage/lease.js";
+import {clearStaging} from "./storage/store.js";
 import {downloads} from "./acquisition/download.js";
 import {sources} from "./acquisition/sources.js";
 import {railMeasurements} from "./definitions/rail-ids.js";
@@ -39,6 +40,7 @@ export async function openService(options) {
 }
 
 async function initialize(store, options) {
+  await clearStaging(store, options.log ?? console.error);
   const original = sources(store, options);
   await original.registry.discover();
   const resolver = definitions(store, original, options);

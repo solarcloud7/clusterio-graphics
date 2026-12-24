@@ -338,3 +338,18 @@ test("a pack is prepared again when another build replaced its client", async t 
   assert.equal((await select()).revision, "3".repeat(64));
   assert.equal(manager.pointer("default").outdated, undefined);
 });
+
+test("one unsupported member is reported by name and doesn't hide the rest of its family", async t => {
+  const f = await scenario(t), sprite = {filename: strip, width: 1, height: 1};
+  const service = await openService({...f.options, run: (binary, args, {cwd}) => emitDump(cwd, {item: {}, recipe: {}, furnace: {
+    a: {animation: sprite}, b: {animation: {...sprite, frame_count: 9999}}, c: {animation: sprite}, d: {animation: {...sprite, filename: "__base__/none.png"}},
+  }})});
+  t.after(() => service.close());
+  await service.importInstallation(f.registration);
+  await service.select("default", {...f.spec, mods: f.spec.mods.filter(m => m.name !== "paint")});
+  await service.declare("atlas", {required: [{kind: "sprite", type: "furnace"}]});
+  const {ready, checked, gaps} = await service.status("default");
+  assert.deepEqual([ready, checked], [false, 4]);
+  assert.deepEqual(gaps.map(({query, missing}) => [query.name, missing.length]), [["b", 1], ["d", 1]]);
+  assert.match(gaps[0].missing[0].reason, /animation range.* b$/);
+});

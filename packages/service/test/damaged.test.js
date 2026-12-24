@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {copyFile, readFile, rm, writeFile} from "node:fs/promises";
+import {copyFile, mkdir, readFile, readdir, rm, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import test from "node:test";
 import {openService} from "../src/index.js";
@@ -85,4 +85,26 @@ test("a damaged list of assignments stops the start, because a guess could show 
   await f.service.close();
   await damage(f.at("assignments.json"), damages[1]);
   await assert.rejects(f.open(), /Damaged.*assignments\.json/);
+});
+
+test("interrupted imports are removed at the next start, and a running one is left alone", async t => {
+  const f = await setup(t), {at} = f, staging = () => readdir(at("staging"));
+  await f.service.close();
+  await mkdir(at("staging", "import-abc"));
+  await writeFile(at("staging", "import-abc", "part"), "half of a file", {mode: 0o444});
+  await writeFile(at("staging", "archive"), "half of an archive");
+  const service = await f.open();
+  assert.deepEqual(await staging(), []);
+  assert.deepEqual(f.lines, []);
+  const sent = Promise.withResolvers();
+  const running = service.importMod(f.paint, async function* () {
+    yield f.bytes.subarray(0, 100);
+    await sent.promise;
+    yield f.bytes.subarray(100);
+  }());
+  await t.waitFor(async () => assert.equal((await staging()).length, 1));
+  await assert.rejects(openService(f.options), /already in use/);
+  assert.equal((await staging()).length, 1);
+  sent.resolve();
+  assert.equal((await running).id, f.paint.id);
 });

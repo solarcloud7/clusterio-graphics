@@ -157,9 +157,12 @@ export function assets(store, engine) {
         const required = level === "required";
         for (const family of declarations[level]) {
           try {
-            for (const query of expand(pack, family)) {
+            for (const {query, reason} of expand(pack, family)) {
               const request = identity(query);
-              if (!planned.has(request)) {
+              if (reason) {
+                planned.set(request, request);
+                seen.set(request, [{reason}]);
+              } else if (!planned.has(request)) {
                 const plan = await verify(planAsset(pack, query), checked);
                 const id = output(pack, query, plan);
                 planned.set(request, id);

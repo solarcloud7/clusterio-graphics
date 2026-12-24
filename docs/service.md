@@ -92,7 +92,7 @@ pnpm service serve 9467
 
 The default listener is `127.0.0.1:9467`. Use an authenticated private network and a TLS reverse proxy for remote clients. The built-in listener speaks HTTP. `FACTORIO_ASSET_HOST` changes the bind address. Every authorized reader can see every retained revision served here, including original PNGs for enabled modules. Give access only to users entitled to the content.
 
-One service process owns the store. In another shell set `FACTORIO_ASSET_URL` to the endpoint and supply the administration credential to use `import`, `inspect`, `repair`, `declare`, `undeclare`, `list`, `status`, `retry` and `remove` remotely. The local commands use the same implementation while the service is stopped. Installation registration, retained captures and permanent cleanup stay local. `Ctrl+C` requests shutdown. After an interruption inspect `writer.lock` and verify the recorded process and all workers have stopped before manually removing a stale lock. Then retry the desired selection. Never share a writable store across processes.
+One service process owns the store. In another shell set `FACTORIO_ASSET_URL` to the endpoint and supply the administration credential to use `import`, `inspect`, `repair`, `declare`, `undeclare`, `list`, `status`, `retry` and `remove` remotely. The local commands use the same implementation while the service is stopped. Installation registration, retained captures and permanent cleanup stay local. `Ctrl+C` requests shutdown. After an interruption inspect `writer.lock` and verify the recorded process and all workers have stopped before manually removing a stale lock. Then retry the desired selection. The next start removes unfinished imports from `staging`. Never share a writable store across processes.
 
 ## Declare installed applications
 
@@ -106,7 +106,7 @@ For example, save this as `atlas.json` and run `pnpm service declare atlas atlas
 }
 ```
 
-Omit `selections` to apply the declaration everywhere. `required` and `optional` accept icon or sprite families, named assets, specific states, and original PNG paths. Membership comes from the effective prototypes. Add `capped: true` to an icon if the application reads it through the controller connection, so coverage checks the [limited size](graphics.md#icon-sizes). An empty required family produces a gap. Coverage can be ready before any transformations. With no declared needs the pack is `resolved` with `untested` coverage. `ready` requires a checked need and no required gaps. Optional gaps remain visible. A disconnect leaves declarations installed. `pnpm service undeclare atlas` explicitly removes one.
+Omit `selections` to apply the declaration everywhere. `required` and `optional` accept icon or sprite families, named assets, specific states, and original PNG paths. Membership comes from the effective prototypes. Add `capped: true` to an icon if the application reads it through the controller connection, so coverage checks the [limited size](graphics.md#icon-sizes). An empty required family produces a gap. So does each member the library can't draw, with its name, and the rest of the family is still checked. Coverage can be ready before any transformations. With no declared needs the pack is `resolved` with `untested` coverage. `ready` requires a checked need and no required gaps. Optional gaps remain visible. A disconnect leaves declarations installed. `pnpm service undeclare atlas` explicitly removes one.
 
 ## Ground rail evidence
 
