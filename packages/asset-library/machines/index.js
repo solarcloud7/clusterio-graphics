@@ -191,6 +191,8 @@ export function machinePicture(prototype, options = {}) {
     }
     visit(v[key], path + "." + key, {
       offset: [offset[0] + delta[0], offset[1] + delta[1]],
+      // These frames follow the way between two stops, not the clock.
+      frame: v.frame_based_on_shift_animation_progress ? 0 : undefined,
       renderLayer: v.render_layer ?? "object",
       order: v[side + "_secondary_draw_order"] ?? v.secondary_draw_order ?? 0,
       recipeTint: v.apply_recipe_tint, applyTint: v.apply_recipe_tint ? undefined : v.apply_tint,

@@ -89,6 +89,12 @@ test("the first layer sets the pace of all layers, and a parked part has a singl
     .map(({frame, frames}) => [frame, frames]), [[0, 1]]);
 });
 
+test("the wheels of a drill that stands at a stop don't turn with the animation", () => {
+  const wheels = {always_draw: true, animated_shift: true, frame_based_on_shift_animation_progress: true, animation: sprite({frame_count: 3})};
+  const prototype = {graphics_set: {animation: sprite({frame_count: 3}), working_visualisations: [wheels]}};
+  assert.deepEqual(machinePicture(prototype, {frame: 2}).layers.map(({frame, frames}) => [frame, frames]), [[2, 3], [0, 1]]);
+});
+
 test("a glow is offered as such, because Factorio draws it like a body and as a light", () => {
   const lamp = {layers: [sprite(), sprite({draw_as_glow: true, blend_mode: "additive"}), sprite({draw_as_light: true})]};
   assert.deepEqual(picture(lamp).excluded.map(({reason}) => reason), ["glow", "light"]);
