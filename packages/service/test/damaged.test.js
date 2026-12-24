@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile} from "node:fs/promises";
+import fsPromises, {copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import test from "node:test";
 import {openService} from "../src/index.js";
 import {item, scenario, settings} from "../../../test/fixtures/lifecycle.mjs";
+import {failing} from "./faulty.mjs";
 
 async function setup(t) {
   const f = await scenario(t), lines = [];
@@ -64,6 +65,22 @@ test("a damaged source is left out of the list, logged once, and the others stay
   // Sending the mod again repairs it.
   await service.importMod(f.paint, [f.bytes]);
   assert.equal((await service.listSources()).length, 2);
+});
+
+test("a busy system never counts as a damaged file", async t => {
+  const f = await setup(t), {at, lines} = f;
+  const busy = part => failing(t, fsPromises, "readFile", path => path.includes(part), "EMFILE");
+  await f.service.close();
+  let restore = busy("/installations/");
+  await assert.rejects(f.open(), {code: "EMFILE"});
+  restore();
+  const service = await f.open();
+  restore = busy("/manifests/" + f.paint.id);
+  await assert.rejects(service.listSources(), {code: "EMFILE"});
+  restore();
+  assert.equal((await service.listSources()).length, 2);
+  assert.deepEqual(lines, []);
+  assert.deepEqual(await readdir(at("installations")), [f.game + ".json"]);
 });
 
 test("a selection that can't be read doesn't stop the check of the others", async t => {

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
 import fsPromises, {cp, mkdir, readFile, readdir, rename, rm, writeFile} from "node:fs/promises";
-import fs from "node:fs";
-import {syncBuiltinESMExports} from "node:module";
 import {join} from "node:path";
 import {Readable} from "node:stream";
 import {openService} from "../src/index.js";
 import {base, emitDump, game, image, installation} from "../../../test/fixtures/installation.mjs";
+import {failing, fault, replace} from "./faulty.mjs";
 
 async function mounted(t) {
   const f = await installation(t);
@@ -184,14 +184,6 @@ test("shared checks count once overall and once per declaring application, polls
   assert.equal(stats.processing.decodes, 0);
 });
 
-const fault = (code, syscall, path) => Object.assign(new Error(code + ": failed, " + syscall + " '" + path + "'"), {code, syscall, path});
-function replace(t, owner, name, method) {
-  const {mock} = t.mock.method(owner, name, method);
-  syncBuiltinESMExports();
-  const restore = () => { mock.restore(); syncBuiltinESMExports(); };
-  t.after(restore);
-  return restore;
-}
 // Fail like a busy system whenever one file is looked at, until the returned function is called.
 function interrupt(t, path, code = "EMFILE") {
   const real = fsPromises.lstat;
@@ -497,4 +489,28 @@ test("a verified client with a file that can't be read says so, is logged once a
   again();
   assert.equal((await api.select("pack4", another(4))).phase, "resolved");
   assert.equal(api.dashboard().clients[0].reason, null);
+});
+
+test("an intact list of clients that can't be read stops the start and stays as it is", async t => {
+  const f = await mounted(t), first = await openService(f.options);
+  await first.close();
+  const file = join(f.options.directory, "clients.json"), before = await readFile(file, "utf8");
+  for (const code of ["EACCES", "EIO", "EMFILE"]) {
+    const restore = failing(t, fsPromises, "readFile", path => path.endsWith("/clients.json"), code);
+    await assert.rejects(openService(f.options).then(api => api.close()), {code});
+    restore();
+    assert.equal(await readFile(file, "utf8"), before);
+  }
+});
+
+test("a busy system never counts as missing artwork in the status", async t => {
+  const f = await mounted(t), api = await openService({...f.options, ...quick});
+  t.after(() => api.close());
+  await api.declare("chat", {required: [query]});
+  assert.equal((await api.select(selection, spec, {packId: 1})).phase, "ready");
+  const restore = interrupt(t, f.file);
+  await assert.rejects(api.status(selection), {code: "EMFILE"});
+  assert.equal(api.dashboard().selected.state, "ready");
+  restore();
+  assert.deepEqual((await api.status(selection)).gaps, []);
 });
