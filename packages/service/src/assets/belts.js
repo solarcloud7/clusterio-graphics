@@ -20,7 +20,7 @@ function belt(pack, prototype, type) {
   const layers = layersOf(pack, set.animation_set, {rotation: 0, frame: 0}).map(({sprite, entry, region, style, source}) => {
     // Nothing says how a belt would treat these, and a guess could show the wrong frame.
     check((sprite.run_mode ?? "forward") === "forward" && !sprite.frame_sequence && (sprite.animation_speed ?? 1) === 1
-      && (sprite.variation_count ?? 1) === 1, "Unsupported belt animation");
+      && sprite.max_advance === undefined, "Unsupported belt animation");
     const own = sprite.frame_count ?? 1, count = own * (sprite.repeat_count ?? 1);
     frames ??= count;
     check(Number.isSafeInteger(count) && count > 0 && count === frames, "Unequal belt layers");

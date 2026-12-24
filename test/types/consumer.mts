@@ -138,17 +138,17 @@ export async function signal(prototype: Record<string, unknown>) {
     selectSignal(table, {...placement, color: "blue"})?.["elevated-rail-screw"]];
 }
 
-import {BeltRole, BeltShape, LayerRole, beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";
+import {beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";
 import {pipePicture} from "@solarcloud7/clusterio-asset-library/pipes";
 async function beltsAndPipes() {
   const snapshot = await AssetLibrary.connectService({url: "http://localhost", token: "x"}).forPack("default").snapshot();
   const [belt] = (await snapshot.getBelts()).rows;
-  const {parts, unknown} = beltParts(belt, {direction: 4, shape: BeltShape.left, frame: beltFrame(belt, {tick: 3, x: 1, y: 2})});
+  const {parts, unknown} = beltParts(belt, {direction: 4, shape: "left", frame: beltFrame(belt, {tick: 3, x: 1, y: 2})});
   const [{image, region: {left}}] = parts[0].layers, end: "start" | "end" | undefined = unknown[0];
-  if (parts[0].role === BeltRole.body) await image.toPNG();
+  if (parts[0].role === "body") await image.toPNG();
   const [pipe] = (await snapshot.getPipes()).rows;
   const [layer] = pipe.pictures[pipePicture({north: true, east: false, south: false, west: true})];
-  const png: Buffer | undefined = layer.role === LayerRole.shadow ? undefined : await layer.image.toPNG();
+  const png: Buffer | undefined = layer.role === "shadow" ? undefined : await layer.image.toPNG();
   // @ts-expect-error A misspelled value is found before it runs.
   if (layer.role === "shade") return;
   // @ts-expect-error A belt leads in one of four directions.

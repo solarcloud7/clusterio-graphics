@@ -4,8 +4,8 @@ import {join} from "node:path";
 import test from "node:test";
 import Ajv from "ajv";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
-import {BeltShape, LayerRole, beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";
-import {pipePicture, pipePictures} from "@solarcloud7/clusterio-asset-library/pipes";
+import {beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";
+import {layerRoles, pipePicture, pipePictures} from "@solarcloud7/clusterio-asset-library/pipes";
 import {listen, openService} from "../../packages/service/src/index.js";
 import {emitDump, image} from "../fixtures/installation.mjs";
 import {prototypes, scenario, settings} from "../fixtures/lifecycle.mjs";
@@ -25,8 +25,9 @@ const layered = {...pictures, cross: {filename: "__base__/ignored.png", layers: 
 const masked = {filename: "__base__/ignored.png", layers: [animation,
   {filename: sheet, size: 1, scale: 1, shift: {x: 0.25, y: -1}, tint: {r: 1}, blend_mode: "additive", y: 1, line_length: 2,
     frame_count: 1, repeat_count: 2, direction_count: 20}]};
-const refused = {backward: {run_mode: "backward"}, sequence: {frame_sequence: [1, 2]}, timed: {animation_speed: 2}, small: {direction_count: 19},
-  uneven: {layers: [animation, {...animation, frame_count: 1}]}, outside: {y: 1}, nested: {layers: [{layers: [animation]}]}};
+const refused = {backward: {run_mode: "backward"}, sequence: {frame_sequence: [1, 2]}, timed: {animation_speed: 2}, capped: {max_advance: 0.2}, small: {direction_count: 19},
+  uneven: {layers: [animation, {...animation, frame_count: 1}]}, outside: {y: 1}, nested: {layers: [{...animation, layers: [animation]}]}};
+const beyond = {...pictures, t_up: {filename: pipes, size: 1, x: 16}};
 
 async function run(binary, args, {cwd}) {
   await emitDump(cwd, {...prototypes(), "transport-belt": {slow: belt(), odd: belt({east_index: 4, south_index: 1, alternate: true}),
@@ -34,7 +35,7 @@ async function run(binary, args, {cwd}) {
     ...Object.fromEntries(Object.entries(refused).map(([name, extra]) => [name, belt({animation_set: {...animation, ...extra}})])),
     single: belt({alternate: true, animation_set: {...animation, frame_count: 1}}), row: belt({east_index: 21}),
     lost: belt({animation_set: {...animation, filename: "__base__/none.png"}})},
-  splitter: {split: belt()}, pipe: {pipe: {pictures}, broken: {pictures: broken}, incomplete: {pictures: incomplete}}, "infinity-pipe": {layered: {pictures: layered}}});
+  splitter: {split: belt()}, pipe: {pipe: {pictures}, broken: {pictures: broken}, incomplete: {pictures: incomplete}, beyond: {pictures: beyond}}, "infinity-pipe": {layered: {pictures: layered}}});
 }
 
 async function setup(t) {
@@ -70,7 +71,7 @@ test("every belt comes with its original sheet, and each shape names its own pix
   assert.deepEqual(rows.map(({type, name}) => type + "/" + name),
     ["transport-belt/slow", "transport-belt/odd", "transport-belt/masked", "transport-belt/still", "splitter/split"]);
   assert.deepEqual(Object.fromEntries(gaps.map(({name, reason}) => [name, reason])), {
-    bare: "Missing belt sheet", backward: "Unsupported belt animation", sequence: "Unsupported belt animation", timed: "Unsupported belt animation",
+    bare: "Missing belt sheet", backward: "Unsupported belt animation", sequence: "Unsupported belt animation", timed: "Unsupported belt animation", capped: "Unsupported belt animation",
     small: "Invalid belt row", uneven: "Unequal belt layers", outside: "Frame outside original", nested: "Unsupported sprite definition",
     single: "Unsupported belt animation", row: "Invalid belt row", lost: "Missing original"});
   const [slow, odd, , still, split] = rows, [layer] = slow.layers;
@@ -80,7 +81,7 @@ test("every belt comes with its original sheet, and each shape names its own pix
   // Row and frame of each part, read from the pixels themselves.
   const drawn = (belt, state) => Promise.all(beltParts(belt, state).parts.map(({layers: [{image, region}]}) => redAt(image, region)));
   assert.deepEqual(await drawn(slow, {direction: 4, inputs: 0, outputs: 0}), [28, 0, 38]);
-  assert.deepEqual(await drawn(slow, {direction: 8, shape: BeltShape.right, inputs: 1, outputs: 1, frame: 1}), [23]);
+  assert.deepEqual(await drawn(slow, {direction: 8, shape: "right", inputs: 1, outputs: 1, frame: 1}), [23]);
   // Each half has one frame here, so only the tile decides.
   assert.deepEqual(await Promise.all([0, 1].map(x => drawn(odd, {direction: 4, inputs: 1, outputs: 1, frame: beltFrame(odd, {tick: 4, x})}))), [[6], [7]]);
   assert.equal(split.rows.east_to_north, undefined, "Only belts can curve");
@@ -89,7 +90,7 @@ test("every belt comes with its original sheet, and each shape names its own pix
 test("a belt with a colored mask keeps the color, place and frames of each layer", async t => {
   const f = await setup(t), {rows} = await (await f.connect().principal().snapshot()).getBelts();
   const belt = rows.find(({name}) => name === "masked"), [{layers: [base, mask]}] = beltParts(belt, {direction: 12, inputs: 1, outputs: 1, frame: 1}).parts;
-  assert.deepEqual([base.tint, base.blend, base.shift, base.role], [[1, 1, 1, 1], "normal", [0, 0], LayerRole.body]);
+  assert.deepEqual([base.tint, base.blend, base.shift, base.role], [[1, 1, 1, 1], "normal", [0, 0], "body"]);
   assert.deepEqual([mask.tint, mask.blend, mask.shift, mask.scale], [[1, 0, 0, 1], "additive", [0.25, -1], 1]);
   // West is the second row. The mask starts one pixel lower, has one frame and puts two rows beside each other.
   assert.deepEqual([await redAt(base.image, base.region), await redAt(mask.image, mask.region)], [3, 3]);
@@ -99,15 +100,16 @@ test("a belt with a colored mask keeps the color, place and frames of each layer
 test("each combination of connected sides has a pipe picture", async t => {
   const f = await setup(t), {rows: [pipe, layered], gaps} = await (await f.connect().principal().snapshot()).getPipes();
   assert.deepEqual(gaps, [{type: "pipe", name: "broken", reason: "Missing original"},
-    {type: "pipe", name: "incomplete", reason: "Missing pipe picture straight_vertical_single"}]);
+    {type: "pipe", name: "incomplete", reason: "Missing pipe picture straight_vertical_single"},
+    {type: "pipe", name: "beyond", reason: "Frame outside original"}]);
   for (let i = 0; i < 16; i++) {
     const name = pipePicture({north: !!(i & 1), east: !!(i & 2), south: !!(i & 4), west: !!(i & 8)});
     const [layer] = pipe.pictures[name];
     assert.equal(await redAt(layer.image, layer.region), 100 + i, name);
-    assert.deepEqual([layer.shift, layer.role], [[0, 0.5], LayerRole.body]);
+    assert.deepEqual([layer.shift, layer.role], [[0, 0.5], "body"]);
   }
   const layers = layered.pictures.cross;
-  assert.deepEqual(layers.map(({role}) => role), [LayerRole.shadow, LayerRole.body, LayerRole.light, LayerRole.glow]);
+  assert.deepEqual(layers.map(({role}) => role), ["shadow", "body", "light", "glow"]);
   assert.deepEqual(await Promise.all(layers.map(({image, region}) => redAt(image, region))), [103, 105, 106, 107]);
   assert.deepEqual([layers[1].tint, layers[1].scale, layers[2].blend], [[0.5, 0, 0, 1], 0.25, "additive"]);
   assert.throws(() => pipePicture({north: true, east: false, south: false}), TypeError);
@@ -154,6 +156,7 @@ test("both answers follow the published contract", async t => {
   const f = await setup(t), ajv = new Ajv({strictRequired: false})
     .addSchema(JSON.parse(await readFile(new URL("../../contracts/asset-service.v1.json", import.meta.url))), "api");
   const {revision} = await f.service.pointer("default");
+  assert.deepEqual(ajv.getSchema("api#/definitions/layerStyle").schema.properties.role.enum, layerRoles);
   for (const kind of ["belts", "pipes"]) {
     const check = ajv.getSchema("api#/definitions/" + kind), answer = await f.service[kind](revision);
     assert.ok(check(answer), JSON.stringify(check.errors));

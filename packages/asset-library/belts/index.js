@@ -1,15 +1,13 @@
 // Belt rules without any image, map or service. The application knows where a belt is and what it connects to.
 // These rules say which part of the original sheet shows that.
-export {LayerRole} from "../pipes/index.js";
-
 export const beltRuleVersion = 1;
-export const BeltShape = Object.freeze({straight: "straight", left: "left", right: "right"});
-export const BeltRole = Object.freeze({start: "start", body: "body", end: "end"});
+export const beltShapes = Object.freeze(["straight", "left", "right"]);
+export const beltRoles = Object.freeze(["start", "body", "end"]);
 
 const sides = {0: "north", 4: "east", 8: "south", 12: "west"};
 const step = {north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0]};
 // Where a belt comes from, seen from where it leads.
-const turns = {[BeltShape.straight]: 8, [BeltShape.right]: 4, [BeltShape.left]: -4};
+const turns = {straight: 8, right: 4, left: -4};
 const amount = value => Number.isSafeInteger(value) && value >= 0;
 
 function fail(message) {
@@ -37,18 +35,18 @@ export function beltRegion({rows, frames}, {layout}, row, frame) {
 // `inputs` and `outputs` count the belts it is connected to. An open end needs an extra part on the next tile, placed
 // by `offset` in tiles. A count that isn't known is listed in `unknown`, so that the application decides instead of
 // drawing a wrong end.
-export function beltParts(belt, {direction, shape = BeltShape.straight, inputs, outputs, frame = 0}) {
+export function beltParts(belt, {direction, shape = "straight", inputs, outputs, frame = 0}) {
   if (!Number.isInteger(direction) || !Object.hasOwn(sides, direction)) fail("Invalid belt direction");
-  if (!Object.hasOwn(turns, shape)) fail("Invalid belt shape");
+  if (!beltShapes.includes(shape)) fail("Invalid belt shape");
   for (const count of [inputs, outputs]) if (count !== undefined && !amount(count)) fail("Invalid belt connection count");
   const to = sides[direction], from = sides[(direction + turns[shape] + 16) % 16];
   const part = (role, row, offset) => ({role, row, offset,
     layers: belt.layers.map(layer => ({...layer, region: beltRegion(belt, layer, row, frame)}))});
-  const parts = [part(BeltRole.body, shape === BeltShape.straight ? to : from + "_to_" + to, [0, 0])];
-  if (inputs === 0) parts.unshift(part(BeltRole.start, "starting_" + from, step[from]));
-  if (outputs === 0) parts.push(part(BeltRole.end, "ending_" + to, step[to]));
+  const parts = [part("body", shape === "straight" ? to : from + "_to_" + to, [0, 0])];
+  if (inputs === 0) parts.unshift(part("start", "starting_" + from, step[from]));
+  if (outputs === 0) parts.push(part("end", "ending_" + to, step[to]));
   const unknown = [];
-  if (inputs === undefined) unknown.push(BeltRole.start);
-  if (outputs === undefined) unknown.push(BeltRole.end);
+  if (inputs === undefined) unknown.push("start");
+  if (outputs === undefined) unknown.push("end");
   return {parts, unknown};
 }

@@ -23,9 +23,10 @@ function isAnswer(row, revision, {kind, type, name, path, state}) {
   return row.name === name && (type === undefined || row.type === type);
 }
 
+const incompatible = message => Object.assign(new Error(message), {code: "INCOMPATIBLE_SERVICE"});
+
 function requireSupport(supported, feature) {
-  if (!supported) throw Object.assign(new Error("Upgrade the Asset Library service. It does not support " + feature),
-    {code: "INCOMPATIBLE_SERVICE"});
+  if (!supported) throw incompatible("Upgrade the Asset Library service. It does not support " + feature);
 }
 
 // An older service ignores a size limit and returns the full image.
@@ -79,7 +80,8 @@ function pinned(io, info, current, onError, {capped} = {}) {
       requireSupport(!(error.status === 404 && error.message === "Unknown service request"), kind);
       throw error;
     });
-    requireSupport(answer.ruleVersion === ruleVersion, "these rules for " + kind);
+    if (answer.ruleVersion !== ruleVersion) throw incompatible("The Asset Library service has other rules for " + kind
+      + " than this package. Use the same version of both");
     if (answer.revision !== revision) throw conflict("Unexpected " + kind + " answer");
     // The library shares the download when several layers use one sheet.
     const withImages = layers => layers.map(({source: {path, ...source}, ...layer}) => ({...layer, source: {path, ...source},

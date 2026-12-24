@@ -54,17 +54,17 @@ flowchart LR
 ```
 
 ```js
-import {BeltShape, LayerRole, beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";
+import {beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";
 import {pipePicture} from "@solarcloud7/clusterio-asset-library/pipes";
 
 const {rows: belts, gaps} = await snapshot.getBelts();
 const belt = belts.find(({name}) => name === "turbo-transport-belt");
 const sheet = await belt.layers[0].image.toPNG(); // The game's own file, nothing is cut
 const frame = beltFrame(belt, {tick, x, y});
-const {parts, unknown} = beltParts(belt, {direction: 4, shape: BeltShape.straight, inputs: 0, outputs: 1, frame});
+const {parts, unknown} = beltParts(belt, {direction: 4, shape: "straight", inputs: 0, outputs: 1, frame});
 for (const {offset, layers} of parts) {
   for (const {role, region, scale, shift, tint, blend, image} of layers) {
-    if (role !== LayerRole.shadow) draw(image, region, {x: x + offset[0] + shift[0], y: y + offset[1] + shift[1], scale, tint, blend});
+    if (role === "body") draw(image, region, {x: x + offset[0] + shift[0], y: y + offset[1] + shift[1], scale, tint, blend});
   }
 }
 
@@ -73,7 +73,7 @@ const layers = pipes[0].pictures[pipePicture({north: true, east: false, south: t
 ```
 
 - `beltParts` returns the parts from back to front. An open end reaches onto the next tile, `offset` tiles away.
-- Each part and each pipe picture has layers from back to front. Most have one. A mod can add a colored one, so apply `tint` and `blend`. Only `LayerRole.body` is ordinary artwork.
+- Each part and each pipe picture has layers from back to front. Most have one. A mod can add a colored one, so apply `tint` and `blend`. Only the role `body` is ordinary artwork. The others are `shadow`, `light` and `glow`.
 - Give `inputs` and `outputs` only when they are known. Otherwise the end is listed in `unknown`, and Atlas decides.
 - The rules need no network and no Node, so a page can load `belts/index.js` and `pipes/index.js`. Keep the two folders beside each other.
 - Without `tick`, a belt shows its first frame. Turbo belts use the other half of their frames on every second tile.

@@ -1,10 +1,8 @@
-import {LayerRole} from "@solarcloud7/clusterio-asset-library/pipes";
 import {check} from "../storage/store.js";
 import {sourceFile} from "./selection.js";
 import {frame} from "./sprites.js";
 
-const roleOf = sprite => sprite.draw_as_shadow ? LayerRole.shadow : sprite.draw_as_light ? LayerRole.light
-  : sprite.draw_as_glow ? LayerRole.glow : LayerRole.body;
+const roleOf = sprite => sprite.draw_as_shadow ? "shadow" : sprite.draw_as_light ? "light" : sprite.draw_as_glow ? "glow" : "body";
 
 // The layers of one picture, from back to front. Factorio ignores everything beside `layers`.
 export function layersOf(pack, picture, options = {}) {

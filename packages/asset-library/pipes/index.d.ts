@@ -4,8 +4,8 @@ export type PipePicture = "straight_vertical_single" | "ending_up" | "ending_rig
   | "t_up" | "corner_down_left" | "t_left" | "t_down" | "cross";
 
 /** What a layer is. Only a body is ordinary artwork. */
-export const LayerRole: {readonly body: "body"; readonly shadow: "shadow"; readonly light: "light"; readonly glow: "glow"};
-export type LayerRole = typeof LayerRole[keyof typeof LayerRole];
+export const layerRoles: readonly ["body", "shadow", "light", "glow"];
+export type LayerRole = (typeof layerRoles)[number];
 
 export interface Region { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
 

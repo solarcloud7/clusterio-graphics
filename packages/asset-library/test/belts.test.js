@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {BeltRole, BeltShape, LayerRole, beltFrame, beltParts, beltRegion} from "../belts/index.js";
+import {beltFrame, beltParts, beltRegion} from "../belts/index.js";
 
 const names = ["east", "west", "north", "south", "east_to_north", "north_to_east", "west_to_north", "north_to_west", "south_to_east",
   "east_to_south", "south_to_west", "west_to_south", "starting_south", "ending_south", "starting_west", "ending_west",
   "starting_north", "ending_north", "starting_east", "ending_east"];
 const stock = (frames, speed, alternate = false) => ({rows: Object.fromEntries(names.map((row, i) => [row, i])), frames,
-  framesPerTick: speed * 32, alternate, layers: [{role: LayerRole.body, scale: 0.5, shift: [0, 0], tint: [1, 1, 1, 1], blend: "normal",
+  framesPerTick: speed * 32, alternate, layers: [{role: "body", scale: 0.5, shift: [0, 0], tint: [1, 1, 1, 1], blend: "normal",
     layout: {left: 0, top: 0, width: 128, height: 128, columns: frames, frames}}]});
 
 test("frames and parts match belts that were photographed in the game", () => {
@@ -15,8 +15,8 @@ test("frames and parts match belts that were photographed in the game", () => {
     [stock(32, 0.09375), 3.5, [0, 3, 0, 3, 6]], [stock(64, 0.125, true), 11.5, [0, 4, 0, 4, 8]]];
   const strip = [
     [0, 3.5, {direction: 4, inputs: 0, outputs: 1}, 0, [["starting_west", -1], ["east", 0]]],
-    [1, 3.5, {direction: 8, shape: BeltShape.right, inputs: 1, outputs: 1}, 32, [["west_to_south", 0]]],
-    [1, 4.5, {direction: 4, shape: BeltShape.left, inputs: 1, outputs: 1}, 0, [["north_to_east", 0]]],
+    [1, 3.5, {direction: 8, shape: "right", inputs: 1, outputs: 1}, 32, [["west_to_south", 0]]],
+    [1, 4.5, {direction: 4, shape: "left", inputs: 1, outputs: 1}, 0, [["north_to_east", 0]]],
     [2, 4.5, {direction: 4, inputs: 1, outputs: 0}, 32, [["east", 0], ["ending_east", 1]]],
   ];
   for (const [belt, x0, frames] of sampled) for (const east of [0, 1]) for (const [i, tick] of [63, 64, 95, 96, 97].entries()) {
@@ -38,15 +38,15 @@ test("every direction and curve starts and ends on the right side", () => {
   const rows = (direction, shape) => beltParts(belt, {direction, shape, inputs: 0, outputs: 0}).parts.map(({row}) => row);
   assert.deepEqual([0, 4, 8, 12].map(direction => rows(direction)), [["starting_south", "north", "ending_north"],
     ["starting_west", "east", "ending_east"], ["starting_north", "south", "ending_south"], ["starting_east", "west", "ending_west"]]);
-  assert.deepEqual([0, 4, 8, 12].map(direction => rows(direction, BeltShape.right)[1]),
+  assert.deepEqual([0, 4, 8, 12].map(direction => rows(direction, "right")[1]),
     ["east_to_north", "south_to_east", "west_to_south", "north_to_west"]);
-  assert.deepEqual([0, 4, 8, 12].map(direction => rows(direction, BeltShape.left)[1]),
+  assert.deepEqual([0, 4, 8, 12].map(direction => rows(direction, "left")[1]),
     ["west_to_north", "north_to_east", "east_to_south", "south_to_west"]);
 });
 
 test("unknown connections stay unknown and wrong input is refused", () => {
   const belt = stock(16, 0.03125);
-  assert.deepEqual(beltParts(belt, {direction: 4}).unknown, [BeltRole.start, BeltRole.end]);
+  assert.deepEqual(beltParts(belt, {direction: 4}).unknown, ["start", "end"]);
   assert.deepEqual(beltParts(belt, {direction: 4}).parts.map(({role}) => role), ["body"]);
   assert.equal(beltFrame(belt), 0);
   // Every second tile differs, also left of and above the middle of the map.
