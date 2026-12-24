@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {once} from "node:events";
+import {rm} from "node:fs/promises";
 import {get} from "node:http";
 import test from "node:test";
 import {AssetLibrary, serviceParts} from "@solarcloud7/clusterio-asset-library";
@@ -28,6 +29,8 @@ async function setup(t, open = listen) {
   t.after(async () => {
     for (const session of sessions) await session.close();
     await stop();
+    // A last read can still have written something after the folder was removed the first time.
+    await rm(f.dir, {recursive: true, force: true, maxRetries: 4});
   });
   return {...f, service, http, client, stop};
 }

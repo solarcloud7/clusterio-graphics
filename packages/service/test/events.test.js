@@ -87,7 +87,11 @@ test("a preparation is announced when it starts and when it ends", async t => {
 
 test("a file that is deleted or repaired on the disk is announced, although nobody asks again", async t => {
   const f = await scenario(t), service = await openService({...f.options, watchMs: 10});
-  t.after(() => service.close());
+  t.after(async () => {
+    await service.close();
+    // The last look can still have written something after the folder was removed the first time.
+    await rm(f.dir, {recursive: true, force: true, maxRetries: 4});
+  });
   await service.importInstallation(f.registration);
   await service.importMod(f.paint, [f.bytes]);
   await service.select("default", f.spec);
