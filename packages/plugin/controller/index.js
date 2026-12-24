@@ -29,6 +29,8 @@ const failureState = ({status, code}) =>
 
 const checking = "The mod pack is being checked.";
 
+const conflictAttempts = 3;
+
 // The states of a synchronization that ends with artwork.
 const finished = new Set(["ready", "resolved", "incomplete"]);
 
@@ -206,7 +208,17 @@ export default async function setupController({controller, plugin, logger: outpu
     if (!job.held) publish(job, result);
   }
 
+  // An earlier change can still be on its way to the library, so its answer to the next one is a conflict. Read the
+  // selection again then. Two controllers with the same selection must not go on like that forever.
   async function synchronize(job) {
+    for (let attempt = 1;; attempt++) {
+      try { return await reconcile(job); } catch (error) {
+        if (error?.code !== "CONFLICT" || attempt === conflictAttempts || stopped || job !== current) throw error;
+      }
+    }
+  }
+
+  async function reconcile(job) {
     const {client, name, spec} = job;
     const live = () => !stopped && job === current;
     const before = await client.pointer(name);

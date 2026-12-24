@@ -1129,6 +1129,61 @@ test("the answer after an upload is checked like the first one", async t => {
   assert.equal(f.provider.status(1).detail, "The Asset Library has something else than this controller selected.");
 });
 
+test("two quick changes of the pack don't get in each other's way", async t => {
+  const f = await environment(t, undefined, {retryMs: 3_600_000}), {fetch} = globalThis;
+  await f.wait(1);
+  for (const [first, method] of [[null, "DELETE"], [2, "POST"]]) {
+    const [asked, read, done] = Array.from({length: 3}, () => Promise.withResolvers()), statuses = [];
+    // The first change reaches the library only after the second one has read the selection.
+    const {mock} = t.mock.method(globalThis, "fetch", async (url, options) => {
+      if (options.method === "GET") {
+        const second = f.provider.principal() === 1, reply = await fetch(url, options);
+        if (second) read.resolve();
+        return reply;
+      }
+      const held = !statuses.length;
+      if (held) {
+        assert.equal(options.method, method);
+        statuses.push("held");
+        asked.resolve();
+        await read.promise;
+      } else await done.promise;
+      const reply = await fetch(url, options);
+      if (held) done.resolve();
+      else statuses.push(reply.status);
+      return reply;
+    });
+    f.log.length = 0;
+    await f.choose(first);
+    await asked.promise;
+    await f.choose(1);
+    await f.wait(1);
+    mock.restore();
+    assert.deepEqual(statuses, ["held", 409, 200]);
+    assert.ok(f.provider.catalog(1));
+    assert.deepEqual(f.log.map(([level]) => level), ["info"], "Only the change itself is logged");
+  }
+});
+
+test("a lasting conflict with another controller ends after a few attempts and is announced once", async t => {
+  const f = await environment(t, undefined, {retryMs: 3_600_000}), {fetch} = globalThis;
+  await f.wait(1);
+  let writes = 0;
+  t.mock.method(globalThis, "fetch", (url, options) => {
+    if (options.method === "GET") return fetch(url, options);
+    writes++;
+    return respond(409)();
+  });
+  await f.choose(2);
+  for (let i = 1; i <= 2; i++) {
+    await f.wait(2, "waiting");
+    assert.equal(writes, 3 * i);
+    assert.equal(f.provider.status(2).detail, "The Asset Library has something else than this controller selected.");
+    assert.deepEqual(f.warnings, ["Asset Library synchronization failed. Synthetic 409"]);
+    if (i === 1) await f.hooks.modsUpdated.invoke();
+  }
+});
+
 test("a synchronization that timed out ends when a newer one replaced it", async t => {
   const f = await environment(t), {fetch} = globalThis;
   await f.wait(1);
