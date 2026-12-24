@@ -78,11 +78,10 @@ test("a missing color channel is 0, a missing alpha is full and values above one
 });
 
 test("the first layer sets the pace of all layers, and a parked part has a single step", () => {
-  const layers = [{layers: [sprite({frame_count: 2, animation_speed: 0.5, max_advance: 1})]}, sprite({frame_count: 2, animation_speed: 3})];
-  const pace = ({speed, maxAdvance}) => [speed, maxAdvance];
-  assert.deepEqual(picture({layers}).layers.map(pace), [[0.5, 1], [0.5, 1]]);
-  assert.deepEqual(picture(sprite()).layers.map(pace), [[1, undefined]]);
-  for (const odd of [{animation_speed: 0}, {max_advance: -1}, {repeat_count: 0}, {run_mode: "random"}]) {
+  const layers = [{layers: [sprite({frame_count: 2, animation_speed: 0.5})]}, sprite({frame_count: 2, animation_speed: 3})];
+  assert.deepEqual(picture({layers}).layers.map(({animationSpeed}) => animationSpeed), [0.5, 0.5]);
+  assert.equal(picture(sprite()).layers[0].animationSpeed, 1);
+  for (const odd of [{animation_speed: 0}, {repeat_count: 0}, {run_mode: "random"}]) {
     assert.equal(picture(sprite(odd)).gaps[0].reason, "invalid-animation", JSON.stringify(odd));
   }
   assert.deepEqual(machinePicture({type: "rocket-silo", arm_01_back_animation: sprite({frame_count: 8})}, {frame: 5}).layers

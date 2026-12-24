@@ -63,9 +63,8 @@ export interface MachineLayer {
   rect: {x: number; y: number; width: number; height: number};
   /** How many steps the layer has before it starts over. 1 for a part that doesn't move with `frame`. */
   frames: number;
-  /** Steps for each tick at normal speed, and the most steps in one tick if the game limits them. */
-  speed: number;
-  maxAdvance?: number;
+  /** Factorio's `animation_speed`. How fast a machine really moves also depends on other values of its prototype and the game. */
+  animationSpeed: number;
   scale: number;
   /** Combined centre offset in tiles. */
   shift: [number, number];

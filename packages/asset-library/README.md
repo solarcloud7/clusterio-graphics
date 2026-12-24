@@ -96,7 +96,7 @@ doesn't exist, returns no layers, and `gaps` only says why.
 | --- | --- |
 | `direction` | 0 north (default), 4 east, 8 south or 12 west |
 | `resolution` | Pixels for each tile, divided by 32. The default is 2 |
-| `frame` | Steps since the start of the animation, from 0. Each layer starts over after its own `frames` steps and moves `speed` steps for each tick at normal speed |
+| `frame` | Steps since the start of the animation, from 0. Each layer starts over after its own `frames` steps |
 | `active` | `true` shows the running instead of the idle animation. Effects such as smoke and fire stay excluded |
 | `state`, `waypoint` | A visual state by its name, and a stop of a drill's head. The default is the first one |
 | `wet`, `flipped` | `true` selects the graphics set that the prototype has for it |

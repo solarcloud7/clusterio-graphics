@@ -96,8 +96,8 @@ export function machinePicture(prototype, options = {}) {
     if (typeof source === "string") return gap(path, source);
     const tint = color(sprite.tint);
     if (!tint.every(Number.isFinite)) return gap(path, "invalid-tint");
-    const {animation_speed: speed = 1, max_advance: maxAdvance} = context.clock ?? sprite;
-    if (![speed, maxAdvance ?? 1].every(value => Number.isFinite(value) && value > 0)) return gap(path, "invalid-animation");
+    const animationSpeed = (context.clock ?? sprite).animation_speed ?? 1;
+    if (!Number.isFinite(animationSpeed) || animationSpeed <= 0) return gap(path, "invalid-animation");
     const own = pair(sprite.shift ?? zero);
     const scale = sprite.scale ?? 1;
     if (!vector(own) || !Number.isFinite(scale) || scale <= 0) return gap(path, "invalid-transform");
@@ -113,7 +113,7 @@ export function machinePicture(prototype, options = {}) {
     }
     // A parked part keeps its frame, whatever `frame` the application asks for.
     const frames = context.frame === undefined ? source.frames : 1;
-    layers.push({path, role, ...source, frames, speed, maxAdvance, scale, shift, x, y, width, height,
+    layers.push({path, role, ...source, frames, animationSpeed, scale, shift, x, y, width, height,
       renderLayer: context.renderLayer, secondaryDrawOrder: context.order, blend,
       tint, tintAsOverlay: !!sprite.tint_as_overlay, runtimeTint: !!sprite.apply_runtime_tint,
       recipeTint: context.recipeTint, applyTint: context.applyTint});
