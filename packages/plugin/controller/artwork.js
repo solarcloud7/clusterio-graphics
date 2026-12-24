@@ -1,11 +1,15 @@
 import {randomUUID} from "node:crypto";
 import {ArtworkRequest} from "../index.js";
+import {pairKey} from "./exports.js";
 import {explain, isTimeout, isUnanswered} from "./failures.js";
 
 // Bound each control message. Retain a verified response only while it is
 // crossing the link. Subsequent chunks never cause another service read.
 const chunk = 384 * 1024;
 const maxBytes = 128 * 1024 ** 2, maxTransfers = 128;
+
+// The client package refuses such a picture before it asks the library.
+const isUnshowable = ({status, message}) => !status && message === "Invalid image descriptor";
 
 export function attachArtwork(controller, failures, current, items, setup) {
   const transfers = new Map();
@@ -37,8 +41,11 @@ export function attachArtwork(controller, failures, current, items, setup) {
   controller.handle(ArtworkRequest, async (request, src) => {
     const client = current();
     if (!client) return {state: "unconfigured", error: setup()};
-    const {action, id, file, transfer, offset} = request;
+    const {action, id, file, pair, transfer, offset, items: wanted} = request;
     const listing = action === "items" || action === "pictures", area = listing ? "items" : "files";
+    // One damaged picture must not count as repaired because another one works.
+    const operation = JSON.stringify([action, id, file?.sha256, pair && pairKey(pair), wanted]);
+    const answered = () => failures.worked(area, operation);
     try {
       let result;
       if (action === "next") {
@@ -47,7 +54,7 @@ export function attachArtwork(controller, failures, current, items, setup) {
         return send(transfer, state);
       }
       if (action === "sources") result = {sources: await client.listSources()};
-      else if (listing) result = await items.handle(request, src);
+      else if (listing) result = await items.handle(request, src, answered);
       else if (action === "list") result = await client.listArtwork(id, request);
       else {
         let occupied = pending;
@@ -68,12 +75,13 @@ export function attachArtwork(controller, failures, current, items, setup) {
         if (original.work) result.work = original.work;
       }
       if (client !== current()) return replaced();
-      failures.worked(area);
+      if (!listing) answered();
       return result;
     } catch (error) {
       if (client !== current()) return replaced();
       if (error.exportFailed) return {error: error.message};
-      failures.failed(area, error);
+      if (isUnshowable(error)) return {error: "This picture is too large or too damaged to be shown."};
+      failures.failed(area, error, operation);
       if (error.status === 401 || error.status === 403) return {error: "Service denied access to retained artwork."};
       if (isTimeout(error)) return {error: "The Asset Library timed out. Try again shortly."};
       if (isUnanswered(error)) {

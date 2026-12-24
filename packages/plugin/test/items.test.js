@@ -163,6 +163,43 @@ test("an outage is announced once for the whole plugin, and so is its end", asyn
   assert.deepEqual(lines(), ["warn fetch failed", "info reached again"]);
 });
 
+test("only an answer of the library ends an outage or a failure in the log", async t => {
+  const f = await fixture(t), pair = {packId: 1, version: f.pack.factorioVersion};
+  await f.available();
+  const {snapshot} = await f.list();
+  // While the page is open during an outage, it lists the names it already has.
+  const offline = intercept(t, () => true, async () => { throw new TypeError("fetch failed", {cause: {code: "ECONNREFUSED"}}); });
+  for (let i = 0; i < 3; i++) {
+    assert.ok((await f.pictures(snapshot, "iron-plate")).error);
+    assert.equal((await f.list()).total, 8);
+    assert.equal((await f.pictures(snapshot, "unknown")).pictures[0].state, "missing");
+  }
+  offline.restore();
+  assert.deepEqual(f.log.splice(0), [["warn", "Asset Library items failed. fetch failed (ECONNREFUSED)"]]);
+  assert.ok((await f.pictures(snapshot, "iron-plate")).pictures);
+  assert.deepEqual(f.log.splice(0), [["info", "The Asset Library can be reached again."]]);
+  // One picture that always fails and another one that works don't take turns in the log.
+  const broken = intercept(t, (url, {body}) => url.endsWith("/batch") && body.includes("copper-plate"), respond(503));
+  for (let i = 0; i < 3; i++) {
+    assert.ok((await f.pictures(snapshot, "copper-plate")).error);
+    assert.ok((await f.pictures(snapshot, "iron-plate", "copper-plate")).error);
+    assert.ok((await f.pictures(snapshot, "iron-plate")).pictures);
+  }
+  assert.deepEqual(f.log.splice(0), [["warn", "Asset Library items failed. Synthetic 503"]]);
+  broken.restore();
+  assert.ok((await f.pictures(snapshot, "copper-plate")).pictures);
+  assert.deepEqual(f.log, []);
+  assert.ok((await f.pictures(snapshot, "iron-plate", "copper-plate")).pictures);
+  assert.deepEqual(f.log.splice(0), [["info", "Asset Library items works again."]]);
+  // An export of another pack answers for itself.
+  const refused = intercept(t, url => url.endsWith("/dashboard"), respond(503));
+  for (let i = 0; i < 3; i++) assert.ok((await f.list({pair})).error);
+  refused.restore();
+  assert.deepEqual(f.log.splice(0), [["warn", "Asset Library items failed. Synthetic 503"]]);
+  assert.equal((await f.list({pair})).total, 8);
+  assert.deepEqual(f.log, [["info", "Asset Library items works again."]]);
+});
+
 test("a list that failed to load is asked for again", async t => {
   const f = await fixture(t);
   await f.available();

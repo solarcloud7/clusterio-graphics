@@ -940,6 +940,15 @@ test("a failed download, account test, pack and connection are logged", async t 
   assert.deepEqual(await f.request(AccountCheckRequest, {}), {error: "The Asset Library couldn't test the account."});
   assert.equal(f.warnings.at(-1), "Asset Library account test failed. Synthetic 500");
   refused.restore();
+  // A new failure after an answer is news again, even if the answer was a refusal.
+  const answers = t.mock.method(globalThis, "fetch", async () => Response.json({ok: false, reason: "Wrong password", refused: true})).mock;
+  await f.request(AccountCheckRequest, {});
+  answers.restore();
+  assert.deepEqual(f.log.at(-1), ["info", "Asset Library account test works again."]);
+  const second = t.mock.method(globalThis, "fetch", respond(500)).mock;
+  await f.request(AccountCheckRequest, {});
+  second.restore();
+  assert.equal(f.warnings.filter(text => /account test failed/.test(text)).length, 2);
   f.fields["asset_library.service_url"] = "not an address";
   await f.hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
   assert.equal(f.warnings.at(-1), "The address or token of the Asset Library is invalid.");

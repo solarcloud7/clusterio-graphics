@@ -69,6 +69,7 @@ export function attachStatus(controller, failures, current, account = () => unde
       }
       const {version, edition = "expansion"} = wanted;
       const {ok, reason, refused: denied} = await client.checkAccount({version, edition, username: credentials.username, token: credentials.token});
+      failures.worked("account test");
       if (!ok) [error, refused] = [reason, !!denied];
     } catch (failure) {
       failures.failed("account test", failure);

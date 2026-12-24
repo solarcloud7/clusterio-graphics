@@ -57,16 +57,20 @@ export function itemReader(current, openSnapshot, limits = {active: new Map(), t
     return opened;
   }
 
-  async function list({search, category, offset, limit, snapshot}) {
+  // `answered` reports an answer of the library. A list that is already here is none.
+  async function list({search, category, offset, limit, snapshot}, answered) {
     const {publication, pack} = current();
     if (!publication) return snapshot ? changed() : unavailable(current());
     const opened = open(publication);
     if (snapshot && snapshot !== opened.id) return changed();
+    const loading = !opened.loaded;
     let ready;
     try { ready = await opened.ready; } catch (error) {
       if (current().publication !== publication) return changed();
       throw error;
     }
+    opened.loaded = true;
+    if (loading) answered();
     if (!isCurrent(opened)) return changed();
     const wanted = words(search);
     const found = [...ready.rows.values()].filter(row =>
@@ -85,16 +89,20 @@ export function itemReader(current, openSnapshot, limits = {active: new Map(), t
     return png.length > maxPicture ? {...item, state: "failed"} : {...item, width, height, png: png.toString("base64")};
   }
 
-  async function pictures({snapshot, items}) {
+  async function pictures({snapshot, items}, answered) {
     const opened = view;
     if (!opened || opened.id !== snapshot || !isCurrent(opened)) return changed();
     const ready = await opened.ready;
     const result = [];
+    let asked = false;
     for (const item of items) {
       // Only names from the list reach the service.
       let picture = {...item, state: "missing"};
       if (ready.rows.has(key(item))) {
-        try { picture = await read(ready.snapshot, item); } catch (error) {
+        try {
+          picture = await read(ready.snapshot, item);
+          asked = true;
+        } catch (error) {
           if (isCurrent(opened) && affectsAll(error)) throw error;
           picture = {...item, state: "failed"};
         }
@@ -102,18 +110,19 @@ export function itemReader(current, openSnapshot, limits = {active: new Map(), t
       if (!isCurrent(opened)) return changed();
       result.push(picture);
     }
+    if (asked) answered();
     return {pictures: result};
   }
 
   return {
     clear() { view = undefined; },
     has: id => view?.id === id,
-    async handle(request, src) {
+    async handle(request, src, answered = () => {}) {
       const own = active.get(src.id) ?? 0;
       if (own >= perConnection || limits.total >= inTotal) return {error: "The library is busy. Try again shortly."};
       active.set(src.id, own + 1);
       limits.total++;
-      try { return await (request.action === "items" ? list(request) : pictures(request)); }
+      try { return await (request.action === "items" ? list(request, answered) : pictures(request, answered)); }
       finally {
         limits.total--;
         if (active.get(src.id) > 1) active.set(src.id, active.get(src.id) - 1);
@@ -146,11 +155,16 @@ export function itemReaders(current, openSnapshot, openPair) {
       main.clear();
       others.clear();
     },
-    async handle(request, src) {
+    async handle(request, src, answered = () => {}) {
       const {action, pair, snapshot} = request;
-      if (action === "items" && pair) return (await reader(pair)).handle(request, src);
+      if (action === "items" && pair) {
+        const found = await (await reader(pair)).handle(request, src);
+        // Finding the export always asks the library.
+        if (!found.error) answered();
+        return found;
+      }
       const opened = action === "pictures" && [...others.values()].find(({items}) => items.has(snapshot));
-      return (opened ? opened.items : main).handle(request, src);
+      return (opened ? opened.items : main).handle(request, src, answered);
     },
   };
 }

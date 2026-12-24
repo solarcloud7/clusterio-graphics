@@ -9,7 +9,7 @@ import {attachArtwork} from "../controller/artwork.js";
 import {failureLog} from "../controller/failures.js";
 import {ArtworkRequest} from "../index.js";
 import {artworkClient} from "../web/artwork.js";
-import {artworkFixture, recorder} from "./artwork-fixture.mjs";
+import {artworkFixture, icon, recorder} from "./artwork-fixture.mjs";
 
 test("the dashboard bridge fetches original chunks once through a control link with no default", async t => {
   const {control, service, http, directory, fields, hooks} = await artworkFixture(t);
@@ -80,6 +80,35 @@ test("a file transfer belongs to the user who opened it", async t => {
   assert.deepEqual(Buffer.concat([first, rest].map(({part}) => Buffer.from(part, "base64"))), f.bytes);
   assert.equal(rest.transfer, undefined);
   assert.match((await f.next(1, first)).error, /expired/, "A finished transfer can't be read again");
+});
+
+test("one damaged file is logged once, however often the others work", async t => {
+  const {control, service, log} = await artworkFixture(t), read = data => control.send(new ArtworkRequest(data));
+  const bytes = await archive(3, {"a.png": icon(1), "b.png": icon(2)});
+  const {id} = await service.importMod({...mod, sha1: hash("sha1", bytes)}, [bytes]);
+  const {files: [a, b]} = await read({action: "list", id, search: "", offset: 0, limit: 2});
+  const {fetch} = globalThis;
+  const {mock} = t.mock.method(globalThis, "fetch", (url, options) =>
+    url.includes(a.sha256) ? Response.json({error: "Synthetic"}, {status: 500}) : fetch(url, options));
+  for (let i = 0; i < 3; i++) {
+    assert.ok((await read({action: "open", id, file: a})).error);
+    assert.ok((await read({action: "open", id, file: b})).part);
+    assert.ok((await read({action: "sources"})).sources);
+  }
+  assert.deepEqual(log.splice(0), [["warn", "Asset Library files failed. Synthetic"]]);
+  mock.restore();
+  assert.ok((await read({action: "open", id, file: a})).part);
+  assert.deepEqual(log, [["info", "Asset Library files works again."]]);
+});
+
+test("a picture that can't be shown is refused without a failure in the log", async t => {
+  const {control, log} = await artworkFixture(t);
+  for (const change of [{width: 16384, height: 16384}, {size: 0}, {size: 65 * 1024 ** 2}]) {
+    const file = {path: "a.png", sha256: "a".repeat(64), size: 1, width: 1, height: 1, ...change};
+    assert.deepEqual(await control.send(new ArtworkRequest({action: "open", id: "b".repeat(64), file})),
+      {error: "This picture is too large or too damaged to be shown."});
+  }
+  assert.deepEqual(log, []);
 });
 
 test("the number and size of file transfers are limited, and a finished one makes room", async t => {

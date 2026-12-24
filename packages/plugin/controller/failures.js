@@ -13,6 +13,9 @@ export function tidy(logger) {
   return {error: write("error"), warn: write("warn"), audit: write("audit"), info: write("info")};
 }
 
+// Someone can ask for any number of files. Forgetting the oldest failure only means that it is logged again.
+const remembered = 500;
+
 // Name each network failure. An unrecognized failure says nothing about the service.
 const networkErrors = new Set(["ECONNREFUSED", "ECONNRESET", "ECONNABORTED", "EPIPE", "ETIMEDOUT", "EHOSTUNREACH",
   "ENETUNREACH", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT",
@@ -51,24 +54,28 @@ export function explain(error) {
 }
 
 // Log a failure once, until its reason changes or it works again. While the library can't be reached, everything
-// fails and the network names one reason after another, so that counts as a single failure.
+// fails and the network names one reason after another, so that counts as a single failure. An `area` can have
+// several operations, such as one for each file. One that works says nothing about the others.
 export function failureLog(logger) {
   const told = new Map();
 
-  function tell(area, text, {key = text, outage = false, unexpected} = {}) {
+  function tell(area, text, {key = text, outage = false, unexpected, operation = area} = {}) {
     if (!areas.includes(area)) throw new Error("Unknown area " + area);
-    const known = told.get(key);
-    told.set(key, {affected: new Set(known?.affected).add(area), outage});
-    if (known && !known.again) return;
+    const known = [...told.values()].some(failure => failure.key === key && !failure.again), id = JSON.stringify([operation, key]);
+    told.delete(id);
+    told.set(id, {operation, key, outage});
+    if (told.size > remembered) told.delete(told.keys().next().value);
+    if (known) return;
     if (unexpected) logger.error(text, unexpected);
     else logger.warn(text);
   }
 
-  // Forget the failures that ended, and say whether there were any.
+  // Forget the failures that ended, and say whether none of the others has the same reason.
   function end(ended) {
-    const keys = [...told].filter(([, failure]) => ended(failure)).map(([key]) => key);
-    for (const key of keys) told.delete(key);
-    return keys.length > 0;
+    const gone = [...told].filter(([, failure]) => ended(failure));
+    for (const [id] of gone) told.delete(id);
+    const left = new Set([...told.values()].map(({key}) => key));
+    return gone.some(([, {key}]) => !left.has(key));
   }
 
   function answered() {
@@ -79,18 +86,19 @@ export function failureLog(logger) {
 
   return {
     tell,
-    failed(area, error) {
+    failed(area, error, operation = area) {
       const {reason, status, local, code} = error, key = describeError(error), outage = isOutage(error) && !status;
       if (status || local) answered();
       if (outage && [...told.values()].some(failure => failure.outage && !failure.again)) return;
       const expected = isUnanswered(error) || reason || status || code === "INCOMPATIBLE_SERVICE";
-      tell(area, "Asset Library " + area + " failed. " + key, {key, outage, unexpected: expected ? undefined : error});
+      tell(area, "Asset Library " + area + " failed. " + key, {key, outage, operation, unexpected: expected ? undefined : error});
     },
-    worked(area) {
+    // Only call this after an answer of the library, never for one that was already here.
+    worked(area, operation = area) {
       const back = answered();
-      if (end(({affected}) => affected.has(area)) && !back) logger.info("Asset Library " + area + " works again.");
+      if (end(failure => failure.operation === operation) && !back) logger.info("Asset Library " + area + " works again.");
     },
-    forget(area) { end(({affected}) => affected.has(area)); },
+    forget(area) { end(({operation}) => operation === area); },
     // Somebody who asks for another try wants to see how it went.
     again() { for (const failure of told.values()) failure.again = true; },
   };
