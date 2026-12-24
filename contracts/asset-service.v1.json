@@ -137,6 +137,43 @@
         }}
       }
     },
+    "machineQueries": {"type": "array", "minItems": 1, "maxItems": 256, "items": {
+      "type": "object", "required": ["type", "name"],
+      "properties": {"type": {"$ref": "#/definitions/name"}, "name": {"$ref": "#/definitions/name"}, "options": {"type": "object"}}
+    }},
+    "machineNotes": {"type": "array", "items": {
+      "type": "object", "required": ["path", "reason"], "properties": {"path": {"type": "string"}, "reason": {"type": "string"}}
+    }},
+    "machines": {
+      "type": "object", "required": ["revision", "rows"],
+      "properties": {
+        "revision": {"$ref": "#/definitions/digest"},
+        "rows": {"type": "array", "minItems": 1, "maxItems": 256, "items": {
+          "type": "object", "required": ["type", "name", "layers", "bounds", "gaps", "excluded"],
+          "properties": {
+            "type": {"$ref": "#/definitions/name"}, "name": {"$ref": "#/definitions/name"},
+            "gaps": {"$ref": "#/definitions/machineNotes"}, "excluded": {"$ref": "#/definitions/machineNotes"},
+            "bounds": {"type": ["object", "null"], "required": ["width", "height", "anchorX", "anchorY"], "additionalProperties": {"type": "integer"}},
+            "layers": {"type": "array", "items": {
+              "allOf": [{"$ref": "#/definitions/layerStyle"}], "required": ["path", "region", "frames", "x", "y", "width", "height", "renderLayer", "secondaryDrawOrder"],
+              "properties": {
+                "path": {"type": "string"}, "region": {"$ref": "#/definitions/region"}, "frames": {"$ref": "#/definitions/positive"},
+                "x": {"type": "integer"}, "y": {"type": "integer"}, "width": {"$ref": "#/definitions/positive"}, "height": {"$ref": "#/definitions/positive"},
+                "renderLayer": {"type": "string"}, "secondaryDrawOrder": {"type": "integer"}, "depth": {"type": "number"}, "connection": {"type": "string"}
+              }
+            }},
+            "connections": {"type": "array", "items": {
+              "type": "object", "required": ["path", "type", "side", "position", "target"],
+              "properties": {
+                "path": {"type": "string"}, "type": {"enum": ["normal", "underground"]}, "side": {"enum": ["north", "east", "south", "west"]},
+                "position": {"$ref": "#/definitions/vector"}, "target": {"$ref": "#/definitions/vector"},
+                "state": {"enum": ["connected", "open", "unused"]}
+              }
+            }}
+          }
+        }}
+      }
+    },
     "railHeading": {"enum": [0, 2, 4, 6, 8, 10, 12, 14]},
     "railProfile": {
       "type": "object",

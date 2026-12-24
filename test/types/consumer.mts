@@ -205,6 +205,24 @@ export function machine(prototype: Record<string, unknown>, options: MachineOpti
   return layers.map(({role, filename, region, x, y, tint: [red]}) => ({role, filename, region, x: x + bounds.anchorX, y: y + bounds.anchorY, red}));
 }
 
+import {drawingOrder, type ConnectionState, type MapPart} from "@solarcloud7/clusterio-asset-library/machines";
+export async function besidePipe(prototype: Record<string, unknown>, state: ConnectionState) {
+  const {connections = []} = machinePicture(prototype, {direction: 4, connections: {}});
+  const states = Object.fromEntries(connections.map(({path, target: [x]}) => [path, x > 0 ? state : "open" as const]));
+  const snapshot = await AssetLibrary.connectService({url: "http://localhost", token: "x"}).forPack("default").snapshot();
+  const [{layers, gaps}] = await snapshot.getMachines([{type: "storage-tank", name: "storage-tank", options: {connections: states}}]);
+  // @ts-expect-error A misspelled state is found before it runs.
+  machinePicture(prototype, {connections: {"fluid_box.pipe_connections[0]": "closed"}});
+  // @ts-expect-error A query names its type.
+  await snapshot.getMachines([{name: "storage-tank"}]);
+  if (gaps.some(({reason}) => reason === "unknown-connection")) return;
+  const png: Buffer = await layers[0].image.toPNG();
+  const parts: MapPart[] = [...layers.map(layer => ({x: 1, y: 2, layer})), {x: 1, y: 4, layer: {renderLayer: "object"}}];
+  // @ts-expect-error The position belongs to the part, not to the layer.
+  parts.push({layer: layers[0]});
+  return {png, scene: parts.sort(drawingOrder), source: layers[0].source.path};
+}
+
 import {beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";
 import {pipePicture} from "@solarcloud7/clusterio-asset-library/pipes";
 async function beltsAndPipes() {

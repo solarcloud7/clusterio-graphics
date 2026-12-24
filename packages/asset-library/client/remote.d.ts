@@ -1,4 +1,5 @@
 import type {BeltLayer, BeltTable} from "../belts/index.js";
+import type {MachineLayer, MachineOptions, MachinePicture} from "../machines/index.js";
 import type {LayerStyle, PipePicture, Region} from "../pipes/index.js";
 import type {Columns1, Dir16, RailProfile} from "../rails/index.js";
 import type {AssetErrorCode, AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, ServicePart, Signal} from "../index.js";
@@ -165,6 +166,11 @@ export type Belt = BeltTable<BeltLayer & WithSheet>;
 export interface PipeLayer extends LayerStyle, WithSheet { readonly region: Region }
 export interface Pipe { readonly type: string; readonly name: string; readonly pictures: Readonly<Record<PipePicture, readonly PipeLayer[]>> }
 
+export interface MachineQuery { type: string; name: string; options?: MachineOptions }
+export interface Machine extends Omit<MachinePicture, "layers"> {
+  readonly type: string; readonly name: string; readonly layers: readonly (MachineLayer & WithSheet)[];
+}
+
 export interface ServiceSnapshot extends ServiceReader {
   readonly name: string;
   readonly identity: string;
@@ -175,6 +181,8 @@ export interface ServiceSnapshot extends ServiceReader {
   getBelts(): Promise<{rows: readonly Belt[]; gaps: readonly TableGap[]}>;
   /** Every kind of pipe with a named picture for each combination of sides. `pipePicture` names it. */
   getPipes(): Promise<{rows: readonly Pipe[]; gaps: readonly TableGap[]}>;
+  /** The answers of `machinePicture` in the order of the queries, each layer with its original sheet. */
+  getMachines(queries: readonly MachineQuery[]): Promise<readonly Machine[]>;
   /** Explicitly request ground rail data. The first request may run a private measurement. */
   railProfile(): Promise<RailProfile & {definitionIdentity: DefinitionIdentity}>;
   /** Both checks contact the service. A failed connection rejects. */

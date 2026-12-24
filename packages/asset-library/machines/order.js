@@ -14,9 +14,21 @@ export const renderLayers = Object.freeze(["zero", "background-transitions", "un
   "explosion", "projectile", "smoke", "air-object", "air-entity-info-icon", "light-effect", "selection-box",
   "higher-selection-box", "collision-selection-box", "arrow", "cursor"]);
 
-const position = new Map(renderLayers.map((name, i) => [name, i]));
+const places = new Map(renderLayers.map((name, i) => [name, i]));
 
-// From back to front. Parts of one render layer follow `secondary_draw_order`, and equal ones keep their order.
-// Factorio doesn't document where it draws shadows and lights, so this holds for ordinary artwork only.
-export const drawingOrder = layers => layers.toSorted((a, b) =>
-  position.get(a.renderLayer) - position.get(b.renderLayer) || a.secondaryDrawOrder - b.secondaryDrawOrder);
+function place({renderLayer}) {
+  const found = places.get(renderLayer);
+  if (found === undefined) throw new TypeError("Unknown render layer: " + renderLayer);
+  return found;
+}
+
+// Which of two parts of a map is further in front. `x` and `y` are the position of the entity that the part belongs to.
+// The README says which of these steps are certain.
+export const drawingOrder = (a, b) =>
+  place(a.layer) - place(b.layer) ||
+  a.y + (a.layer.depth ?? 0) - b.y - (b.layer.depth ?? 0) ||
+  a.x - b.x ||
+  (a.layer.secondaryDrawOrder ?? 0) - (b.layer.secondaryDrawOrder ?? 0);
+
+// The parts of one entity. Equal ones keep the order of the prototype.
+export const entityOrder = layers => layers.toSorted((a, b) => drawingOrder({layer: a, x: 0, y: 0}, {layer: b, x: 0, y: 0}));

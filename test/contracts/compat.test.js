@@ -119,7 +119,7 @@ test("programs and test doubles compiled with the types of 0.8.0 still compile",
   const root = "@solarcloud7/clusterio-asset-library", lines = [], names = [];
   // Added since, and never optional. A double of a service snapshot or of a service client needs them too.
   lines.push(`declare module "./released/types/client/remote.js" { interface ServiceSnapshot
-    extends Pick<import("${root}").ServiceSnapshot, "getBelts" | "getPipes"> {} interface AssetService
+    extends Pick<import("${root}").ServiceSnapshot, "getBelts" | "getPipes" | "getMachines"> {} interface AssetService
     extends Pick<import("${root}").AssetService, "onChange"> {} }`.replaceAll("\n", ""));
   // An optional member could vanish without breaking either assignment, so compare the names as well.
   lines.push("type Fits<Given extends Wanted, Wanted> = Given;", "type Lost<Then, Now> = Exclude<keyof Then, keyof Now>;");

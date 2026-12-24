@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {applyTints, exclusionReasons, gapReasons, machinePicture, recipeTints, renderLayers} from "@solarcloud7/clusterio-asset-library/machines";
+import {applyTints, connectionStates, exclusionReasons, gapReasons, machinePicture, recipeTints, renderLayers} from "@solarcloud7/clusterio-asset-library/machines";
 import {layerRoles} from "@solarcloud7/clusterio-asset-library/pipes";
 import {fates, unmentioned} from "../../../test/fixtures/machine-parts.mjs";
 
@@ -151,6 +151,9 @@ const body = options => set({animation: sprite(options)});
 const drawn = visual => set({animation: sprite(), working_visualisations: [{always_draw: true, animation: sprite(), ...visual}]});
 const silo = fields => [{type: "rocket-silo", base_day_sprite: sprite(), ...fields}];
 const beacon = (...styles) => [{type: "beacon", graphics_set: {animation_list: [{animation: sprite()}], module_visualisations: styles}}];
+const joined = connection => [{type: "valve", fluid_box: {pipe_covers: sprite(), pipe_connections: [connection]}}, {connections: {}}];
+// Only the service knows whether a prototype exists.
+const serviceReasons = ["missing-prototype"];
 const reasons = {
   // Exclusions
   body: [{graphics_set: {animation: sprite()}}, {roles: ["shadow"]}], shadow: body({draw_as_shadow: true}), light: body({draw_as_light: true}),
@@ -167,7 +170,11 @@ const reasons = {
   water: [{type: "offshore-pump", graphics_set: {underwater_pictures: sprite()}}],
   // Gaps
   "ambiguous-empty-style": beacon({use_for_empty_slots: true}, {use_for_empty_slots: true}), "empty-layers": set({animation: {layers: []}}),
-  "invalid-animation": body({run_mode: "sideways"}), "invalid-crane": [{type: "agricultural-tower"}], "invalid-direction": [{}, {direction: 2}],
+  "invalid-animation": body({run_mode: "sideways"}), "invalid-crane": [{type: "agricultural-tower"}],
+  "invalid-connection": joined({direction: 2, position: [0, 0]}), "invalid-connections": [{}, {connections: {"fluid_box.pipe_connections[0]": "closed"}}],
+  "missing-connection": [{}, {connections: {"fluid_box.pipe_connections[0]": "open"}}], "unknown-connection": joined({direction: 0, position: [0, 0]}),
+  "unsupported-connection": joined({connection_type: "linked", linked_connection_id: 1}),
+  "unsupported-fluid": [{type: "storage-tank", pictures: {picture: sprite(), window_background: sprite()}}, {connections: {}}], "invalid-direction": [{}, {direction: 2}],
   "invalid-door": silo({robot_door: 1}), "invalid-flag": [{}, {wet: 1}], "invalid-frame": [{}, {frame: -1}], "invalid-options": [{}, null], "invalid-geometry": body({width: 9}),
   "invalid-order": drawn({secondary_draw_order: 0.5}), "invalid-origin": body({x: -8}), "invalid-pixels-per-tile": [{}, {pixelsPerTile: 0}],
   "invalid-roles": [{}, {roles: ["shade"]}], "invalid-sequence": body({frame_sequence: [2]}), "invalid-state": [{graphics_set: {}}, {state: "x"}],
@@ -182,7 +189,7 @@ const reasons = {
 };
 
 test("each reason in the lists is given for the case it names, and no other word exists", () => {
-  assert.deepEqual(Object.keys(reasons).sort(), [...exclusionReasons, ...gapReasons].sort());
+  assert.deepEqual(Object.keys(reasons).sort(), [...exclusionReasons, ...gapReasons].filter(reason => !serviceReasons.includes(reason)).sort());
   for (const [reason, [prototype, options]] of Object.entries(reasons)) {
     const picture = machinePicture(prototype, options), list = gapReasons.includes(reason) ? "gaps" : "excluded";
     assert.ok(picture[list].some(part => part.reason === reason), reason + " " + JSON.stringify(picture));
@@ -199,4 +206,5 @@ test("the type declarations contain the same words as the lists", () => {
   assert.deepEqual(words("renderLayers"), renderLayers);
   assert.deepEqual(words("recipeTints"), recipeTints);
   assert.deepEqual(words("applyTints"), applyTints);
+  assert.deepEqual(words("connectionStates"), connectionStates);
 });

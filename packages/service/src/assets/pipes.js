@@ -1,9 +1,7 @@
-import {pipePictures, pipeRuleVersion} from "@solarcloud7/clusterio-asset-library/pipes";
+import {pipePictures, pipeRuleVersion, pipeTypes} from "@solarcloud7/clusterio-asset-library/pipes";
 import {check} from "../storage/store.js";
 import {checkRegion} from "./selection.js";
 import {layersOf, tables} from "./tables.js";
-
-const types = ["pipe", "infinity-pipe"];
 
 function pipe(pack, {pictures}) {
   return {pictures: Object.fromEntries(pipePictures.map(name => {
@@ -16,4 +14,4 @@ function pipe(pack, {pictures}) {
 }
 
 // Every kind of pipe of a pack in one answer, with a named picture for each combination of connected sides.
-export const pipeTables = pack => tables(pack, pipeRuleVersion, type => types.includes(type), pipe);
+export const pipeTables = pack => tables(pack, pipeRuleVersion, type => pipeTypes.includes(type), pipe);
