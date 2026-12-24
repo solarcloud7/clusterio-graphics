@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import fsPromises, {cp, mkdir, readFile, readdir, rename, rm, writeFile} from "node:fs/promises";
+import fs from "node:fs";
 import {syncBuiltinESMExports} from "node:module";
 import {join} from "node:path";
+import {Readable} from "node:stream";
 import {openService} from "../src/index.js";
 import {base, emitDump, game, image, installation} from "../../../test/fixtures/installation.mjs";
 
@@ -182,18 +184,30 @@ test("shared checks count once overall and once per declaring application, polls
   assert.equal(stats.processing.decodes, 0);
 });
 
-// Fail like a busy system whenever one file is looked at, until the returned function is called.
-function interrupt(t, path, code = "EMFILE") {
-  const real = fsPromises.lstat;
-  const {mock} = t.mock.method(fsPromises, "lstat", async (file, ...rest) => {
-    if (file === path) throw Object.assign(new Error(code + ": failed, lstat '" + file + "'"), {code, syscall: "lstat", path: file});
-    return real(file, ...rest);
-  });
+const fault = (code, syscall, path) => Object.assign(new Error(code + ": failed, " + syscall + " '" + path + "'"), {code, syscall, path});
+function replace(t, owner, name, method) {
+  const {mock} = t.mock.method(owner, name, method);
   syncBuiltinESMExports();
   const restore = () => { mock.restore(); syncBuiltinESMExports(); };
   t.after(restore);
   return restore;
 }
+// Fail like a busy system whenever one file is looked at, until the returned function is called.
+function interrupt(t, path, code = "EMFILE") {
+  const real = fsPromises.lstat;
+  return replace(t, fsPromises, "lstat", async (file, ...rest) => {
+    if (file === path) throw fault(code, "lstat", file);
+    return real(file, ...rest);
+  });
+}
+// The file is there and looks the same, but its contents can't be read. A bad sector and a wrong permission do this.
+function unreadable(t, path, code) {
+  const real = fs.createReadStream;
+  return replace(t, fs, "createReadStream", (file, ...rest) =>
+    file === path ? new Readable({read() { this.destroy(fault(code, "read", file)); }}) : real(file, ...rest));
+}
+// The controller asks again every 30 seconds.
+const minute = 60_000, synchronize = 30_000;
 const quick = {settleMs: 5, recheckMs: 0};
 // Another pack needs a new Factorio run, which looks at every file of the client.
 const another = number => ({...spec, settings: Buffer.from([2, 0, 1, 0, 25, 0, 0, 0, 0, number]).toString("base64")});
@@ -280,4 +294,127 @@ test("a damaged list of clients is made again from the client folder, and the st
     await api.close();
     assert.equal(await readFile(file, "utf8").then(raw => JSON.parse(raw).value.length), 1);
   }
+});
+
+test("a client with a file that can't be read is read ever more rarely, and recovers by itself", async t => {
+  t.mock.timers.enable({apis: ["Date"], now: Date.now()});
+  for (const [code, verification] of [["EIO", "rejected"], ["EMFILE", "checking"]]) {
+    const f = await mounted(t), lines = [], restore = unreadable(t, f.file, code);
+    const api = await openService({...f.options, settleMs: 5, log: line => lines.push(line)});
+    t.after(() => api.close());
+    const files = () => api.stats().acquisition.verifiedFiles, start = files();
+    const total = (await readdir(f.dir, {recursive: true, withFileTypes: true})).filter(entry => entry.isFile()).length;
+    for (let i = 0; i < 240; i++) {
+      t.mock.timers.tick(synchronize);
+      assert.equal((await api.select(selection, spec, {packId: 1})).phase, "acquiring");
+    }
+    assert.equal(api.dashboard().clients[0].verification, verification);
+    // The waits of two hours are 10 seconds, then twice as long each time, and half an hour at most.
+    assert(files() - start <= 11 * total, code + " led to " + (files() - start) + " files read");
+    assert.equal(lines.length, 1, "Logged once: " + lines);
+    restore();
+    t.mock.timers.tick(31 * minute);
+    assert.equal((await api.select(selection, spec, {packId: 1})).phase, "resolved");
+    assert.equal(api.dashboard().clients[0].verification, "verified");
+    await api.close();
+  }
+});
+
+test("a repaired permission is noticed at once, because the folder looks different", async t => {
+  t.mock.timers.enable({apis: ["Date"], now: Date.now()});
+  const f = await mounted(t), restore = unreadable(t, f.file, "EACCES");
+  const api = await openService({...f.options, settleMs: 5, log() {}});
+  t.after(() => api.close());
+  const select = () => api.select(selection, spec, {packId: 1});
+  for (let i = 0; i < 40; i++) {
+    t.mock.timers.tick(synchronize);
+    await select();
+  }
+  restore();
+  const now = new Date();
+  await fsPromises.utimes(f.file, now, now);
+  t.mock.timers.tick(synchronize);
+  assert.equal((await select()).phase, "resolved");
+});
+
+test("a client that stays wrong is read once, and only looked at now and then", async t => {
+  t.mock.timers.enable({apis: ["Date"], now: Date.now()});
+  const f = await mounted(t), api = await openService({...f.options, settleMs: 5});
+  t.after(() => api.close());
+  const {revision} = await api.select(selection, spec, {packId: 1});
+  const files = () => api.stats().acquisition.verifiedFiles, read = async () => (await api.batch(revision, [query]))[0].gaps.length;
+  await writeFile(f.file, image([99]));
+  assert.equal(await read(), 1);
+  assert.equal(await read(), 1);
+  const refused = files();
+  for (let i = 0; i < 20; i++) {
+    t.mock.timers.tick(synchronize);
+    assert.equal(await read(), 1);
+    await api.select("other", another(1));
+  }
+  assert.equal(files(), refused, "Files that were refused are not read again");
+  // Between two looks nobody touches the folder, even when the files are right again.
+  await writeFile(f.file, image([33]));
+  assert.equal(await read(), 1);
+  assert.equal(files(), refused);
+  t.mock.timers.tick(10_000);
+  assert.equal(await read(), 0);
+  assert(files() > refused);
+});
+
+test("an error that isn't about the contents never refuses an intact client", async t => {
+  t.mock.timers.enable({apis: ["Date"], now: Date.now()});
+  const f = await mounted(t), icons = join(f.dir, "data/base/graphics/icons");
+  let restore = interrupt(t, icons, "EIO");
+  const api = await openService({...f.options, settleMs: 5, log() {}});
+  t.after(() => api.close());
+  assert.doesNotMatch(api.dashboard().clients[0].reason, /base graphics/);
+  restore();
+  t.mock.timers.tick(minute);
+  assert.equal((await api.select(selection, spec, {packId: 1})).phase, "resolved");
+  // A shared folder disappears while it is read, and comes back with the same files.
+  const {revision} = api.pointer(selection), read = async () => (await api.batch(revision, [query]))[0].gaps.length;
+  await writeFile(f.file, image([99]));
+  assert.equal(await read(), 1);
+  await writeFile(f.file, image([33]));
+  let back;
+  const stream = fs.createReadStream;
+  restore = replace(t, fs, "createReadStream", (file, ...rest) => {
+    if (file !== f.file) return stream(file, ...rest);
+    back = interrupt(t, f.file, "ENOENT");
+    return new Readable({read() { this.destroy(fault("ENOENT", "open", file)); }});
+  });
+  t.mock.timers.tick(minute);
+  assert.equal(await read(), 1);
+  assert(back, "The folder wasn't read");
+  restore();
+  back();
+  t.mock.timers.tick(minute);
+  assert.equal(await read(), 0);
+});
+
+test("a full disk doesn't stop a client from recovering, nor make it read again and again", async t => {
+  t.mock.timers.enable({apis: ["Date"], now: Date.now()});
+  const f = await mounted(t), lines = [], api = await openService({...f.options, settleMs: 5, log: line => lines.push(line)});
+  t.after(() => api.close());
+  const {revision} = await api.select(selection, spec, {packId: 1});
+  const files = () => api.stats().acquisition.verifiedFiles, read = async () => (await api.batch(revision, [query]))[0].gaps.length;
+  const total = (await readdir(f.dir, {recursive: true, withFileTypes: true})).filter(entry => entry.isFile()).length;
+  await writeFile(f.file, image([99]));
+  assert.equal(await read(), 1);
+  await writeFile(f.file, image([33]));
+  const real = fsPromises.writeFile, before = files();
+  const restore = replace(t, fsPromises, "writeFile", async (file, ...rest) => {
+    if (String(file).startsWith(f.options.directory)) throw fault("ENOSPC", "write", file);
+    return real(file, ...rest);
+  });
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(synchronize);
+    assert.equal(await read(), 0);
+  }
+  assert.equal(api.dashboard().clients[0].verification, "verified");
+  assert.equal(files() - before, total, "The client was read once");
+  assert.match(lines.join(), /clients\.json.*ENOSPC/);
+  assert(!lines.join().includes(f.options.directory));
+  restore();
 });

@@ -46,7 +46,7 @@ async function site(t, {respond, sums} = {}) {
   t.after(() => { server.closeAllConnections(); server.close(); });
   const clientRoot = join(f.dir, "clients");
   await mkdir(clientRoot);
-  const options = {directory: join(f.dir, "private"), clientRoot, clientDownloads: true, retryMs: 5, settleMs: 20,
+  const options = {directory: join(f.dir, "private"), clientRoot, clientDownloads: true, retryMs: 5, settleMs: 20, recheckMs: 0,
     factorioUrl: "http://127.0.0.1:" + server.address().port, run: (_, __, {cwd}) => emitDump(cwd, {item: {}, recipe: {}})};
   const api = await openService(options);
   t.after(() => api.close());

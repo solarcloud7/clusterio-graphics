@@ -49,7 +49,8 @@ export function sources(store, options = {}) {
 
   async function publish(value) {
     const id = identity(value);
-    await writeRecord(manifestPath(id), value);
+    // Finding a known client again needs no free disk space.
+    if (!await readRecord(manifestPath(id), id).catch(() => undefined)) await writeRecord(manifestPath(id), value);
     known.delete(id);
     return id;
   }
@@ -175,7 +176,10 @@ export function sources(store, options = {}) {
       }
     }
     await scan("");
-    check((await lstat(join(source, "data/base/graphics/icons")).catch(() => null))?.isDirectory(),
+    const icons = await lstat(join(source, "data/base/graphics/icons")).catch(error => {
+      if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+    });
+    check(icons?.isDirectory(),
       "Missing base graphics. A full Factorio client is required, not a headless server.");
     check(files.includes(binary) && files.includes("doc-html/runtime-api.json"),
       "Missing Factorio executable or runtime API");
