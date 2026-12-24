@@ -1,6 +1,6 @@
 import {createHash, hash, randomUUID} from "node:crypto";
 import {createReadStream, createWriteStream} from "node:fs";
-import {chmod, link, lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile} from "node:fs/promises";
+import {chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile} from "node:fs/promises";
 import {basename, dirname, join, resolve} from "node:path";
 import {Transform} from "node:stream";
 import {pipeline} from "node:stream/promises";
@@ -84,10 +84,18 @@ export async function stage(root, stream, {limit, archive = false, png = false, 
   }
 }
 
+// Everything the service puts into its staging folder: single files, and a folder for each import.
+export const stagedFolder = root => mkdtemp(join(root, "staging", "import-"));
+const isStagedFile = name => /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(name);
+const isStagedFolder = async path => /^import-[a-zA-Z0-9]{6}$/.test(basename(path))
+  && (await readdir(path).catch(() => ["unreadable"])).every(isStagedFile);
+
 // Remove what an interrupted import left. Only the owner of the storage may do this, because another one could be importing.
 export async function clearStaging({root}, log) {
   const directory = join(root, "staging");
   for (const name of await readdir(directory)) {
+    // Anything else belongs to somebody who used this folder for something of their own.
+    if (!isStagedFile(name) && !await isStagedFolder(join(directory, name))) continue;
     await rm(join(directory, name), {recursive: true, force: true, maxRetries: 3})
       .catch(error => log("The rest of an interrupted import couldn't be removed. " + describe(error)));
   }

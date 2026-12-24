@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import {copyFile, mkdir, readFile, readdir, rm, writeFile} from "node:fs/promises";
+import {randomUUID} from "node:crypto";
+import {copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import test from "node:test";
 import {openService} from "../src/index.js";
@@ -90,11 +91,17 @@ test("a damaged list of assignments stops the start, because a guess could show 
 test("interrupted imports are removed at the next start, and a running one is left alone", async t => {
   const f = await setup(t), {at} = f, staging = () => readdir(at("staging"));
   await f.service.close();
-  await mkdir(at("staging", "import-abc"));
-  await writeFile(at("staging", "import-abc", "part"), "half of a file", {mode: 0o444});
-  await writeFile(at("staging", "archive"), "half of an archive");
+  const left = await mkdtemp(at("staging", "import-"));
+  await writeFile(join(left, randomUUID()), "half of a file", {mode: 0o444});
+  await writeFile(at("staging", randomUUID()), "half of an archive");
+  // Somebody else's files stay, such as in a storage folder that was used for something before.
+  const foreign = ["import-list.txt", "important", "notes-" + randomUUID()];
+  for (const name of foreign) await writeFile(at("staging", name), "mine");
+  await mkdir(at("staging", "import-backup"));
+  await writeFile(at("staging", "import-backup", "save.zip"), "mine");
   const service = await f.open();
-  assert.deepEqual(await staging(), []);
+  assert.deepEqual(await staging(), [...foreign, "import-backup"].sort());
+  for (const name of await staging()) await rm(at("staging", name), {recursive: true});
   assert.deepEqual(f.lines, []);
   const sent = Promise.withResolvers();
   const running = service.importMod(f.paint, async function* () {

@@ -1,9 +1,9 @@
 import {createReadStream} from "node:fs";
-import {lstat, mkdtemp, readFile, readdir, realpath, rm} from "node:fs/promises";
+import {lstat, readFile, readdir, realpath, rm} from "node:fs/promises";
 import {isAbsolute, join, relative, resolve, sep} from "node:path";
 import yauzl from "yauzl";
 import {categories, isModRoot, textureSize} from "@solarcloud7/clusterio-asset-library/offline";
-import {check, digest, identity, isDigest, maxArchive, maxTexture, readRecord, skip, stage, writeRecord} from "../storage/store.js";
+import {check, digest, identity, isDigest, maxArchive, maxTexture, readRecord, skip, stage, stagedFolder, writeRecord} from "../storage/store.js";
 import {forEachLimit} from "../concurrency.js";
 import {Refusal, accept} from "../refusal.js";
 import {clients} from "./clients.js";
@@ -124,7 +124,7 @@ export function sources(store, options = {}) {
   // Files already retained need only their identities. New files are moved,
   // never copied, from the private staging area after validation.
   async function importing(work) {
-    const directory = await mkdtemp(join(root, "staging", "import-"));
+    const directory = await stagedFolder(root);
     const pending = new Map();
     async function receive(stream, options) {
       const data = await stage(root, stream, {...options, directory});
