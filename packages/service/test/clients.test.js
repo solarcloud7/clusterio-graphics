@@ -438,3 +438,63 @@ test("a client that recovered is not reported as missing, and a later failure ke
   assert.deepEqual([phase, missing], ["failed", undefined]);
   assert.match(error, /Factorio stopped/);
 });
+
+test("a verified client with a file that can't be read says so, is logged once and keeps its other artwork", async t => {
+  t.mock.timers.enable({apis: ["Date"], now: Date.now()});
+  const f = await mounted(t), lines = [], other = join(f.dir, "data/base/other.png");
+  await writeFile(other, image([44]));
+  const api = await openService({...f.options, settleMs: 5, log: line => lines.push(line)});
+  t.after(() => api.close());
+  const {revision} = await api.select(selection, spec, {packId: 1});
+  const total = (await readdir(f.dir, {recursive: true, withFileTypes: true})).filter(entry => entry.isFile()).length;
+  const restore = unreadable(t, other, "EIO"), start = api.stats().acquisition.verifiedFiles;
+  for (let i = 0; i < 240; i++) {
+    t.mock.timers.tick(synchronize);
+    const {phase, error} = await api.select(selection, another(1), {packId: 1});
+    assert.deepEqual([phase, error], ["failed", "The Factorio files can't be read. The library's log says why."]);
+  }
+  assert(api.stats().acquisition.verifiedFiles - start <= 11 * total);
+  const {clients: [client], selected} = api.dashboard();
+  assert.deepEqual([client.verification, client.reason, selected.reason], ["verified", ...Array(2).fill("The Factorio files can't be read. The library's log says why.")]);
+  assert.equal(lines.length, 1, "Logged once: " + lines);
+  assert.match(lines[0], /renamed.*EIO read/);
+  assert.deepEqual((await api.batch(revision, [query]))[0].gaps, []);
+  restore();
+  t.mock.timers.tick(31 * minute);
+  assert.equal((await api.select(selection, another(1), {packId: 1})).phase, "resolved");
+  assert.equal(api.dashboard().clients[0].reason, null);
+  // One picture whose place can't even be looked at.
+  const free = interrupt(t, f.file, "EACCES");
+  for (let i = 0; i < 3; i++) assert.equal((await api.batch(revision, [{...query, layersOnly: true}]))[0].gaps.length, 1);
+  assert.equal(lines.length, 2, "Logged once more: " + lines);
+  assert.match(api.dashboard().clients[0].reason, /can't be read/);
+  assert.equal((await api.status(selection)).missing, undefined);
+  free();
+  assert.deepEqual((await api.batch(revision, [query]))[0].gaps, []);
+  assert.equal(api.dashboard().clients[0].reason, null);
+  // A client that was read again starts from the beginning, so the same trouble is logged again.
+  const fail = async number => {
+    const works = unreadable(t, other, "EIO");
+    assert.equal((await api.select("pack" + number, another(number))).phase, "failed");
+    works();
+  };
+  await fail(2);
+  assert.equal(lines.length, 3);
+  await fsPromises.utimes(f.file, new Date(), new Date());
+  await api.batch(revision, [query]);
+  assert.equal(api.dashboard().clients[0].verification, "changed");
+  t.mock.timers.tick(minute);
+  await api.status(selection);
+  assert.deepEqual([api.dashboard().clients[0].verification, lines.length], ["verified", 3]);
+  await fail(3);
+  assert.equal(lines.length, 4);
+  // A complete read settles the trouble with a single picture as well.
+  t.mock.timers.tick(minute);
+  assert.equal((await api.select("pack3", another(3))).phase, "resolved");
+  const again = interrupt(t, f.file, "EACCES");
+  await api.batch(revision, [query]);
+  assert.match(api.dashboard().clients[0].reason, /can't be read/);
+  again();
+  assert.equal((await api.select("pack4", another(4))).phase, "resolved");
+  assert.equal(api.dashboard().clients[0].reason, null);
+});
