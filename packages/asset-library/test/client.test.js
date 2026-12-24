@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import {once} from "node:events";
+import {createReadStream} from "node:fs";
 import {createServer} from "node:http";
+import {Readable} from "node:stream";
 import test from "node:test";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {image, sha} from "../../../test/fixtures/installation.mjs";
@@ -74,6 +76,36 @@ test("each failed request has a stable code beside its status, name and cause", 
     await assert.rejects(client.pointer("default"), expected);
     mock.restore();
   }
+});
+
+test("a value or file that can't be sent is the caller's mistake and not an outage", async t => {
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on("end", () => { response.writeHead(200, {"content-type": "application/json"}); response.end("{}"); });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const client = AssetLibrary.connectService({url: "http://127.0.0.1:" + server.address().port, token: "test"});
+  t.after(() => client.close());
+  const pin = {name: "paint", version: "1.0.0", sha1: "a".repeat(40)}, circular = {};
+  circular.self = circular;
+  for (const value of [circular, {build: 5n}]) await assert.rejects(client.inspect(value), {code: "INVALID_ARGUMENT", name: "TypeError"});
+  const upload = stream => client.upload(pin, stream);
+  await assert.rejects(upload(createReadStream(import.meta.filename + ".absent")), error => {
+    assert.deepEqual([error.code, error.cause.code], ["INVALID_ARGUMENT", "ENOENT"]);
+    return true;
+  });
+  const used = Readable.from([Buffer.from("zip")]);
+  await upload(used);
+  await assert.rejects(upload(used), {code: "INVALID_ARGUMENT", message: /already read/});
+  for (const read of ["getIcon", "getSignalIcon"]) {
+    const {mock} = t.mock.method(globalThis, "fetch", async () => Response.json({name: "default", revision: "a".repeat(64), generation: "g"}));
+    await assert.rejects(client.principal()[read](), {code: "INVALID_ARGUMENT", name: "TypeError"});
+    mock.restore();
+  }
+  server.removeAllListeners("request").on("request", request => request.socket.destroy());
+  await assert.rejects(upload(Readable.from([Buffer.from("zip")])), {code: "UNREACHABLE"});
 });
 
 test("a slow answer and a closed connection have codes of their own", async t => {

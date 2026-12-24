@@ -1,5 +1,6 @@
+import {Readable} from "node:stream";
 import {digest} from "../reader/internal.js";
-import {coded, failure, statusCode} from "../errors.js";
+import {coded, failure, hasCode, invalid, networkCode, statusCode} from "../errors.js";
 import {fromPNG} from "../images/image.js";
 
 export const sha = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -29,10 +30,13 @@ function validateOptions({url, token, timeoutMs, cacheBytes}) {
 
 // Our own errors have a code already. The rest come from the network or from an answer that is not JSON.
 function explain(error, closed) {
-  if (typeof error.code === "string") return error;
+  if (hasCode(error)) return error;
   if (closed) return coded("CLOSED", error);
-  if (error.name === "TimeoutError") return coded("TIMEOUT", error);
-  return coded(error instanceof SyntaxError ? "INVALID_RESPONSE" : "UNREACHABLE", error);
+  return coded(error instanceof SyntaxError ? "INVALID_RESPONSE" : networkCode(error) ?? "UNREACHABLE", error);
+}
+
+function encoded(value) {
+  try { return JSON.stringify(value); } catch (error) { throw coded("INVALID_ARGUMENT", error); }
 }
 
 export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 1024 ** 2}) {
@@ -61,11 +65,17 @@ export function transport({url, token, timeoutMs = 360_000, cacheBytes = 32 * 10
       shutdown.signal, AbortSignal.timeout(timeoutMs)])};
     if (value !== undefined) {
       headers["content-type"] = binary ? "application/zip" : "application/json";
-      options.body = binary ? value : JSON.stringify(value);
+      if (binary && Readable.isDisturbed(value)) throw invalid("The stream was already read or closed");
+      options.body = binary ? value : encoded(value);
       if (binary) options.duplex = "half";
+      // The upload reports an unreadable file. Without a listener it would also end the process.
+      if (binary) value.on?.("error", () => {});
     }
     stats.requests++;
-    const response = await fetch(base + path, options);
+    const response = await fetch(base + path, options).catch(error => {
+      // An unreadable file also makes `fetch` fail, but it says nothing about the service.
+      throw value?.errored && error.cause === value.errored ? coded("INVALID_ARGUMENT", error) : error;
+    });
     if (!response.ok) {
       /** @type {any} */
       const reason = await response.json().catch(() => undefined);

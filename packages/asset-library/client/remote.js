@@ -3,7 +3,7 @@ import {pipeRuleVersion} from "../pipes/index.js";
 import {format, isDeepStrictEqual} from "node:util";
 import {profileGap} from "../rails/index.js";
 import {digest, limits} from "../reader/internal.js";
-import {signalQuery} from "../reader/selection.js";
+import {checked, signalQuery} from "../reader/selection.js";
 import {uniqueIcons} from "../images/core.js";
 import {failure, invalid} from "../errors.js";
 import {segment, sha, transport} from "./transport.js";
@@ -102,7 +102,7 @@ function pinned(io, info, current, report, options) {
     Object.entries(pipe.pictures).map(([name, layers]) => [name, withImages(layers)]))}));
 
   async function getIcon(query) {
-    if (query.source !== undefined && query.source !== "enhanced") throw invalid("Unknown icon source");
+    if (checked(query).source !== undefined && query.source !== "enhanced") throw invalid("Unknown icon source");
     return (await batch([{...query, kind: "icon", capped}]))[0].image;
   }
 
@@ -151,7 +151,7 @@ function pinned(io, info, current, report, options) {
     name, revision, identity: generation, packId, definitionIdentity: info.definitionIdentity,
     batch: queries => batch(queries), railProfile, getBelts, getPipes, getIcon, listIcons, getInventory, isCurrent,
     async assertCurrent() { if (!await isCurrent()) throw failure("STALE", "Stale asset snapshot"); },
-    getSignalIcon: signal => getIcon(signalQuery(signal)),
+    async getSignalIcon(signal) { return getIcon(signalQuery(signal)); },
     async getLayers(query) { return (await batch([{...query, kind: "sprite"}]))[0]; },
     async getOriginal(path) { return (await batch([{kind: "original", path}]))[0].image; },
   });

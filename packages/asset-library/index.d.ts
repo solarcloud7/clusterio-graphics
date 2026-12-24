@@ -25,7 +25,7 @@ export interface AssetImage {
 
 /** What went wrong, for a program. The message is for people and can change. */
 export const errorCodes: readonly [
-  /** An option, name or query of this call is wrong. The message names it. */
+  /** An option, name, query or file of this call is wrong. The message says what. */
   "INVALID_ARGUMENT",
   /** This connection was closed. */
   "CLOSED",
@@ -48,7 +48,7 @@ export const errorCodes: readonly [
   "CONFLICT",
   /** The service refused the request for another reason, which the message gives. */
   "REQUEST_REFUSED",
-  /** The service can't answer right now. Try again later. */
+  /** The service can't answer right now, or the plugin is connecting to it again. Try again later. */
   "SERVICE_UNAVAILABLE",
   /** The service failed. Its log says why. */
   "SERVICE_FAILED",

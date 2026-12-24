@@ -92,6 +92,24 @@ test("Chat Relay accepts large artwork through the controller while direct clien
   }
 });
 
+test("a read that is cut off by a new service address asks for a new snapshot", async t => {
+  const {connection, fields, rebuild} = await openController(t, await open(t));
+  const plate = {type: "item", name: "iron-plate"};
+  const snapshot = await connection.principal().snapshot(), image = await snapshot.getIcon(plate);
+  // Nothing answers from now on, so both reads are pending when the plugin closes its session.
+  let asked = 0;
+  t.mock.method(globalThis, "fetch", (url, {signal}) => new Promise((_, reject) => {
+    asked++;
+    signal.addEventListener("abort", () => reject(signal.reason));
+  }));
+  const pending = [snapshot.getIcon({type: "item", name: "shared"}), image.toPNG()]
+    .map(read => assert.rejects(read, {code: "STALE"}));
+  await t.waitFor(() => assert.equal(asked, 2));
+  fields["asset_library.service_url"] = "http://127.0.0.1:1";
+  void rebuild();
+  await Promise.all(pending);
+});
+
 test("a consumer learns why there is no artwork, and a listener hears of it with the new state", async t => {
   const f = await open(t);
   const {connection, fields, rebuild} = await openController(t, f);

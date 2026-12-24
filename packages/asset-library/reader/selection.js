@@ -6,7 +6,9 @@ import {limits} from "./internal.js";
  * @param {any} reader
  * @param {{category?: string, type?: string, name?: string, source?: string}} query
  */
-function lookup(reader, {category, type, name, source}) {
+function lookup(reader, query) {
+  const {category, name, source} = checked(query);
+  let {type} = query;
   if ((type === undefined) === (category === undefined)) throw invalid("Specify either type or category");
   if (source !== undefined && source !== "enhanced") throw invalid("Unknown icon source");
   if (!reader || typeof name !== "string" || !name) return undefined;
@@ -19,7 +21,13 @@ function lookup(reader, {category, type, name, source}) {
   if (pixels) return fromPixels(pixels, "enhanced");
 }
 
-export function signalQuery({type = "item", name}) {
+export function checked(query) {
+  if (!query || typeof query !== "object") throw invalid("Expected a query with a name");
+  return query;
+}
+
+export function signalQuery(signal) {
+  const {type = "item", name} = checked(signal);
   const category = type === "virtual" ? "virtual-signal" : type;
   return typeof category === "string" && Object.hasOwn(limits, category) ? {category, name} : {type, name};
 }

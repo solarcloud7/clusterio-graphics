@@ -108,12 +108,12 @@ export async function readIcon(options, query) {
 
 | Code | Meaning |
 | --- | --- |
-| `INVALID_ARGUMENT` | An option, name or query of this call is wrong. The message names it, but never repeats a token |
+| `INVALID_ARGUMENT` | An option, name, query or file of this call is wrong. The message says what, but never repeats a token |
 | `SELECTION_UNAVAILABLE` | The selection has no artwork yet. `phase` is `unselected`, `acquiring`, `resolving` or `failed`. `reason` explains it, and `missing` lists files it waits for |
 | `STALE` | Newer artwork replaced this snapshot, or its artwork was withdrawn. Take a new snapshot |
 | `CONFLICT` | The selection changed in the meantime |
 | `UNREACHABLE`, `TIMEOUT` | The request did not get through, or took longer than `timeoutMs`. `cause` has the network error |
-| `SERVICE_UNAVAILABLE` | The service can't answer right now. Try again later |
+| `SERVICE_UNAVAILABLE` | The service can't answer right now, or the Asset Library plugin is connecting to it again. Try again later |
 | `SERVICE_FAILED` | The service failed. Its log says why |
 | `UNAUTHORIZED`, `FORBIDDEN` | The token is unknown, or does not allow this |
 | `NOT_FOUND`, `REQUEST_REFUSED` | The service does not know this, or refused it. The message says why |
@@ -122,7 +122,7 @@ export async function readIcon(options, query) {
 | `CLOSED` | The connection was closed |
 | `INCOMPLETE_INVENTORY` | Only for `onError`. `icons` lists what `getInventory` left out |
 
-A refused request also has the HTTP `status`. File readers and offline builds throw ordinary errors without these codes. TypeScript users can import `AssetError` and `AssetErrorCode`.
+A refused request also has the HTTP `status`. Some other errors have an invented `status` of 409 for older programs, so new code should compare `code` only. File readers and offline builds throw ordinary errors without these codes. TypeScript users can import `AssetError` and `AssetErrorCode`.
 
 ## How the library finds the plugin
 

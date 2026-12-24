@@ -1,7 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {digest} from "../reader/internal.js";
 import {createPack, createSnapshot} from "../reader/selection.js";
-import {coded, failure, invalid, statusCode} from "../errors.js";
+import {coded, failure, hasCode, invalid, networkCode, statusCode} from "../errors.js";
 
 /** @type {typeof import("../index.js").packStates} */
 export const packStates = Object.freeze([
@@ -94,7 +94,9 @@ export async function connect({controller, plugins, logger}) {
       if (typeof listener !== "function") throw invalid("Expected a listener");
       return watch(kind, id).onChange(listener);
     });
-    return Object.freeze({...pack, status: async () => status(kind, id)});
+    return Object.freeze({...pack, async status() {
+      try { return status(kind, id); } catch (error) { throw explain(error); }
+    }});
   }
 
   // Ask the plugin each time. Its state can change while the artwork stays the same.
@@ -109,6 +111,18 @@ export async function connect({controller, plugins, logger}) {
     if (!exists && packId === controller.config.get("controller.default_mod_pack_id")) return without("This mod pack does not exist.");
     const {state, detail} = provider.status?.(packId) ?? {state: "unknown", detail: "The plugin does not report its state."};
     return {packId, state: packStates.includes(state) ? state : "unknown", available: !!publication, reason: detail || undefined};
+  }
+
+  // The service client gives each error a code. The plugin's own errors have none, and neither has a plugin
+  // from before there were codes.
+  function explain(error, replaced = false) {
+    // The plugin ends its session when the address of the service changes. This connection stays open.
+    const ended = !closed && (error?.code === "CLOSED" || error?.name === "AbortError");
+    if (hasCode(error) && !ended) return error;
+    const code = closed ? "CLOSED" : replaced ? "STALE" : ended ? "SERVICE_UNAVAILABLE"
+      : networkCode(error) ?? statusCode(error?.status);
+    if (!ended && Object.isExtensible(error)) return coded(code, error);
+    return failure(code, ended ? "The plugin closed its connection to the service" : String(error?.message ?? error), {cause: error});
   }
 
   function watch(kind, id) {
@@ -134,40 +148,39 @@ export async function connect({controller, plugins, logger}) {
     }
     async function snapshot() {
       pinned = true;
-      const captured = refresh();
+      let captured;
+      try { captured = refresh(); } catch (error) { throw explain(error); }
       const assertCurrent = () => {
         if (refresh() !== captured) throw failure("STALE", "Stale asset snapshot");
       };
-      // Errors of the service arrive with their code. The plugin's own errors have none.
       async function answer(read) {
         try { return await read(); } catch (error) {
-          if (typeof error?.code === "string" || !Object.isExtensible(error)) throw error;
           // Compare without a refresh. The caller gets this error before listeners hear of a change.
-          const current = !closed && same(captured, resolve(controller, kind, id, provider));
-          throw coded(closed ? "CLOSED" : current ? statusCode(error.status) : "STALE", error);
+          throw explain(error, !same(captured, resolve(controller, kind, id, provider)));
         }
       }
-      if (captured.publication && provider.openSnapshot) {
-        const remote = await answer(() => provider.openSnapshot(captured.publication));
-        assertCurrent();
-        // The controller-facing compatibility API protects a current approval.
-        // Long-running jobs pin directly through connectService instead.
-        const guarded = method => async value => {
-          assertCurrent();
-          const result = await answer(() => remote[method](value));
-          assertCurrent();
-          return result;
-        };
-        return Object.freeze({
-          packId: captured.packId, identity: captured.identity, assertCurrent,
-          get definitionIdentity() { assertCurrent(); return structuredClone(remote.definitionIdentity); },
-          getIcon: guarded("getIcon"), getSignalIcon: guarded("getSignalIcon"),
-          listIcons: guarded("listIcons"), getInventory: guarded("getInventory"),
-        });
-      }
-      const reader = captured.publication && await answer(() => provider.openReader(captured.publication));
+      // An image downloads its pixels later, so it can fail later too.
+      const picture = image => image && Object.freeze({...image,
+        toPNG: () => answer(image.toPNG), toRGBA: () => answer(image.toRGBA)});
+      const {packId, identity, publication} = captured;
+      const source = await answer(async () => publication && provider.openSnapshot ? provider.openSnapshot(publication)
+        : createSnapshot({packId, identity, assertCurrent, reader: publication && await provider.openReader(publication)}));
       assertCurrent();
-      return createSnapshot({packId: captured.packId, identity: captured.identity, reader, assertCurrent});
+      // The controller-facing compatibility API protects a current approval.
+      // Long-running jobs pin directly through connectService instead.
+      const guarded = method => async value => {
+        assertCurrent();
+        const result = await answer(() => source[method](value));
+        assertCurrent();
+        return result;
+      };
+      const pictured = read => async query => picture(await read(query));
+      return Object.freeze({
+        packId, identity, assertCurrent,
+        get definitionIdentity() { assertCurrent(); return structuredClone(source.definitionIdentity); },
+        getIcon: pictured(guarded("getIcon")), getSignalIcon: pictured(guarded("getSignalIcon")),
+        listIcons: guarded("listIcons"), getInventory: guarded("getInventory"),
+      });
     }
     function onChange(listener) {
       refresh();

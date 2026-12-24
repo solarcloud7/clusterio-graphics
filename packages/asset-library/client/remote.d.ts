@@ -21,7 +21,8 @@ export interface ServiceOptions {
 /** Errors of a service or controller connection. File readers and builds have no codes. */
 export interface AssetError extends Error {
   code: AssetErrorCode;
-  /** The HTTP status, or 409 if an answer does not belong to the selection. */
+  /** The HTTP status. Some errors without an HTTP answer have an invented 409, which stays for programs from before
+   *  there was a `code`. New code should compare `code` only. */
   status?: number;
   phase?: Selection["phase"];
   reason?: string;

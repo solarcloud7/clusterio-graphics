@@ -209,6 +209,54 @@ test("errors of a controller connection have codes, also those that the plugin r
   await assert.rejects(pack.snapshot(), {code: "CLOSED"});
 });
 
+test("an error of a plugin without codes gets the code that its cause deserves", async t => {
+  const {open, provider, publications} = await setup(t);
+  const connection = await open(), pack = connection.forPack(1);
+  const refused = Object.assign(Error("connect"), {code: "ECONNREFUSED"});
+  for (const [error, expected] of [
+    [new TypeError("fetch failed", {cause: refused}), {code: "UNREACHABLE", cause: refused}],
+    [new TypeError("terminated"), {code: "UNREACHABLE"}],
+    [new DOMException("Too slow", "TimeoutError"), {code: "TIMEOUT", name: "TimeoutError"}],
+    [Object.assign(Error("Denied"), {status: 403}), {code: "FORBIDDEN", status: 403}],
+    // Its own code is none of ours. A consumer could not look it up.
+    [Object.assign(Error("Disk"), {code: "ENOENT"}), {code: "SERVICE_FAILED", message: "Disk"}],
+    [Object.freeze(Error("Frozen")), {code: "SERVICE_FAILED", message: "Frozen"}],
+    ["Only text", {code: "SERVICE_FAILED", message: "Only text"}],
+  ]) {
+    provider.openReader = async () => { throw error; };
+    await assert.rejects(pack.snapshot(), expected);
+    provider.status = () => { throw error; };
+    await assert.rejects(pack.status(), expected);
+  }
+  provider.catalog = () => { throw Error("Synthetic catalog"); };
+  await assert.rejects(pack.snapshot(), {code: "SERVICE_FAILED", message: "Synthetic catalog"});
+  await assert.rejects(pack.status(), {code: "SERVICE_FAILED"});
+  provider.catalog = id => publications.get(id);
+});
+
+test("a read that the plugin cut off is never blamed on the open connection", async t => {
+  const {open, provider, publications} = await setup(t);
+  const connection = await open(), pack = connection.forPack(1);
+  const cut = [Object.assign(Error("Asset Library connection closed"), {code: "CLOSED"}), new DOMException("This operation was aborted", "AbortError")];
+  let error;
+  const read = async () => { throw error; };
+  provider.openSnapshot = async () => ({getIcon: async () => ({width: 1, height: 1, toPNG: read, toRGBA: read}), listIcons: read});
+  for (error of cut) {
+    publications.set(1, {packId: 1});
+    const snapshot = await pack.snapshot(), image = await snapshot.getIcon(planet);
+    for (const call of [() => snapshot.listIcons("item"), image.toPNG, image.toRGBA]) {
+      await assert.rejects(call(), {code: "SERVICE_UNAVAILABLE", message: "The plugin closed its connection to the service", cause: error});
+    }
+    // The address of the service changed, so its artwork is withdrawn as well.
+    publications.delete(1);
+    await assert.rejects(image.toPNG(), {code: "STALE"});
+  }
+  publications.set(1, {packId: 1});
+  const image = await pack.getIcon(planet);
+  await connection.close();
+  await assert.rejects(image.toPNG(), {code: "CLOSED"});
+});
+
 test("a pack without artwork says its state and the reason, and asks the plugin each time", async t => {
   const {open, provider, publications, config, controller} = await setup(t);
   const alone = await (await open(null)).principal().status();
