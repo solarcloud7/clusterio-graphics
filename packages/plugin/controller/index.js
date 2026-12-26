@@ -494,10 +494,8 @@ export default async function setupController({controller, plugin, logger: outpu
         throw error;
       }
     };
-    const icon = read => observe(async query => {
-      const image = await read(query);
-      return image && Object.freeze({...image, toPNG: observe(image.toPNG), toRGBA: observe(image.toRGBA)});
-    });
+    const picture = image => image && Object.freeze({...image, toPNG: observe(image.toPNG), toRGBA: observe(image.toRGBA)});
+    const icon = read => observe(async query => picture(await read(query)));
     // This reads the selection itself, so any failure but an outage counts, as in a synchronization.
     // Afterwards one unusable image says nothing about the selection.
     const snapshot = await observe(async () => {
@@ -512,6 +510,7 @@ export default async function setupController({controller, plugin, logger: outpu
       getIcon: icon(snapshot.getIcon), getSignalIcon: icon(snapshot.getSignalIcon),
       listIcons: observe(snapshot.listIcons), getInventory: observe(snapshot.getInventory),
       ...(snapshot.getIconMenu && {getIconMenu: observe(snapshot.getIconMenu)}),
+      ...(snapshot.getIcons && {getIcons: observe(async queries => (await snapshot.getIcons(queries)).map(picture))}),
     });
   }
 

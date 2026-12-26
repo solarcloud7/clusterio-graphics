@@ -163,8 +163,14 @@ function pinned(io, info, current, report, options) {
     return {groups: answer.groups, unplaced: answer.unplaced};
   }
 
+  async function getIcons(queries) {
+    if (!Array.isArray(queries)) throw invalid("Expected a list of icon queries");
+    const rows = await batch(queries.map(query => ({...iconQuery(query), kind: "icon", capped})));
+    return rows.map(row => row.image);
+  }
+
   async function getIcon(query) {
-    return (await batch([{...iconQuery(query), kind: "icon", capped}]))[0].image;
+    return (await getIcons([query]))[0];
   }
 
   async function listIcons(category) {
@@ -210,7 +216,7 @@ function pinned(io, info, current, report, options) {
   }
   return Object.freeze({
     name, revision, identity: generation, packId, definitionIdentity: info.definitionIdentity,
-    batch: queries => batch(queries), railProfile, getBelts, getPipes, getVehicles, getMachines, getIcon, listIcons, getInventory, getIconMenu, isCurrent,
+    batch: queries => batch(queries), railProfile, getBelts, getPipes, getVehicles, getMachines, getIcon, getIcons, listIcons, getInventory, getIconMenu, isCurrent,
     async assertCurrent() { if (!await isCurrent()) throw failure("STALE", "Stale asset snapshot"); },
     async getSignalIcon(signal) { return getIcon(signalQuery(signal)); },
     async getLayers(query) { return (await batch([{...query, kind: "sprite"}]))[0]; },
@@ -376,9 +382,9 @@ export function connectService(options) {
     // It has no selection, so there is nothing to compare for freshness or a rail profile.
     openRevision(revision, options) {
       if (!sha(revision)) throw conflict("Asset selection unavailable", "INVALID_ARGUMENT");
-      const {batch, getIcon, getSignalIcon, listIcons, getInventory, getIconMenu, getLayers, getOriginal} =
+      const {batch, getIcon, getIcons, getSignalIcon, listIcons, getInventory, getIconMenu, getLayers, getOriginal} =
         pinned(io, {revision, generation: revision, iconLimits: true}, undefined, reportOnce, options);
-      return Object.freeze({revision, batch, getIcon, getSignalIcon, listIcons, getInventory, getIconMenu, getLayers, getOriginal});
+      return Object.freeze({revision, batch, getIcon, getIcons, getSignalIcon, listIcons, getInventory, getIconMenu, getLayers, getOriginal});
     },
     list: () => io.request("selections"),
     dashboard: () => io.request("dashboard"),

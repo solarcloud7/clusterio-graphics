@@ -86,6 +86,8 @@ export interface AssetSnapshot extends AssetReader {
   /** Ordered references for this snapshot. Missing on older providers and offline catalogs.
    *  An older service answers undefined. Use getIcon for the optional group icons. */
   getIconMenu?(categories: readonly string[]): Promise<IconMenu | undefined>;
+  /** In request order, with undefined for missing icons. Optional on older providers and offline readers. */
+  getIcons?(queries: readonly IconQuery[]): Promise<readonly (AssetImage | undefined)[]>;
   /** Compare within this open pack. Replacements and revocations change the identity. */
   readonly identity: string;
   readonly packId?: number;

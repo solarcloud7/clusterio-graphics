@@ -160,6 +160,10 @@ These [four test cases](../../test/selection.test.js) use `await pack.getIcon({c
 | `await image.toPNG()` | Fresh PNG Buffer. Its `length` is the encoded byte count. Original textures retain the exact file bytes. |
 | `await image.toRGBA()` | Fresh row-major, straight-alpha RGBA Buffer of `width × height × 4` bytes |
 
+## Read several icons together
+
+Use `await snapshot.getIcons(queries)` for a group of visible icons. Supply the same queries as for `getIcon`. The results follow the input order, including duplicates and `undefined` for missing artwork. The client groups up to 256 lookups per request. Pixel downloads are still lazy. A service failure rejects the request. Check the snapshot before using the result. Older controller providers and offline readers can omit this method, so check for it before use.
+
 ## Read a pack's icon menu
 
 Call `await snapshot.getIconMenu?.(["item", "fluid", "entity"])` on the same snapshot as `getInventory`. Older controller providers and offline catalogs lack this method. Older services return `undefined`. In either case the inventory remains usable. A pack without item groups returns an empty `groups` list.
