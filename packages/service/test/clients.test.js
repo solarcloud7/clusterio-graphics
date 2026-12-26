@@ -81,6 +81,22 @@ test("shared preparation spans batches, includes group icons and tolerates missi
   assert.equal(api.stats().processing.visualDigests, 2);
 });
 
+test("a failed digest does not hide a readable menu icon", async t => {
+  const f = await mounted(t);
+  const api = await openService({...f.options, run: (_, args, {cwd}) =>
+    emitDump(cwd, {item: {}, recipe: {}, "item-group": {one: {icon: "__base__/unused.png"}}})});
+  t.after(() => api.close());
+  const {revision} = await api.select(selection, spec, {packId: 1});
+  const icon = {type: "item-group", name: "one"};
+  const restore = failing(t, fsPromises, "mkdir", path => path.includes("/operations/"), "ENOSPC");
+  const [result] = await api.batch(revision, [{...icon, kind: "icon", capped: true, digest: true}]);
+  restore();
+  assert.ok(result.image);
+  assert.deepEqual(result.gaps.map(gap => gap.role), ["digest"]);
+  const menu = await api.iconMenu(revision, ["item"], {capped: true});
+  assert.deepEqual(menu.groups[0].icon, icon);
+});
+
 test("mounted builds use no game objects, reuse a saved dump and serve verified originals after restart", async t => {
   const f = await mounted(t);
   const api = await openService(f.options);

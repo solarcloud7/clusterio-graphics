@@ -216,7 +216,8 @@ export function assets(store, engine) {
       const query = {kind: "icon", type: match.type, name: match.name, capped};
       const plan = await verify(planAsset(pack, query, match), checked);
       const id = output(pack, query, plan);
-      return !plan.gaps.length && !failures.layers.has(id) && !failures.image.has(id) && !failures.digest.has(id);
+      return !plan.gaps.length && !failures.layers.has(id) && !failures.image.has(id)
+        && (match.type === "item-group" || !failures.digest.has(id));
     });
   }
 

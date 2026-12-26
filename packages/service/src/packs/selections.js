@@ -194,9 +194,9 @@ export async function selections(store, sources, definitions, assets, downloads,
             const currentSelection = () => get(name)?.generation === generation;
             if (prepareIcons) await assets.prepareIcons(result, currentSelection);
             if (!currentSelection()) return confirmed(name, generation);
-            await publish({phase: "available", revision: result.revision, resolution: resolution(attempt),
+            const published = await publish({phase: "available", revision: result.revision, resolution: resolution(attempt),
               definitionIdentity: {...result.definitionIdentity, mods: spec.mods}});
-            await remember(name, selected, result.revision);
+            if (published?.generation === generation) await remember(name, selected, result.revision);
           }
         }
       } catch (error) {
