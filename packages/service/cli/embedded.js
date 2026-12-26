@@ -13,7 +13,7 @@ process.once("message", async ({service, credentials}) => {
   process.once("disconnect", stop);
   process.once("SIGTERM", stop);
   try {
-    api = await openService({...service, program: "embedded.js"});
+    api = await openService({prepareIcons: true, ...service, program: "embedded.js"});
     server = await listen(api, {...credentials, host: "127.0.0.1", port: 0});
     process.send({url: server.url});
   } catch (error) {

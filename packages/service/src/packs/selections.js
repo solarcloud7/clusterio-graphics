@@ -36,7 +36,7 @@ const visible = ({observation, resolution, previousRevision, ...rest} = {}) => r
 // Serialize just the durable pointer updates. Resolution and reading are
 // independent. A slow completion may publish its revision, never a newer pointer.
 export async function selections(store, sources, definitions, assets, downloads,
-  {log = console.error, announce = () => {}, listening = () => false} = {}) {
+  {log = console.error, announce = () => {}, listening = () => false, prepareIcons = false} = {}) {
   const file = join(store.root, "assignments.json");
   let state = {selections: {}, applications: {}, prepared: {}, ...await readRecord(file)};
   let tail = Promise.resolve();
@@ -191,6 +191,9 @@ export async function selections(store, sources, definitions, assets, downloads,
           if (current?.generation === generation) {
             const result = await definitions.resolve(spec, retained, attempt);
             sources.registry.confirm(retained.game.id, result.definitionIdentity);
+            const currentSelection = () => get(name)?.generation === generation;
+            if (prepareIcons) await assets.prepareIcons(result, currentSelection);
+            if (!currentSelection()) return confirmed(name, generation);
             await publish({phase: "available", revision: result.revision, resolution: resolution(attempt),
               definitionIdentity: {...result.definitionIdentity, mods: spec.mods}});
             await remember(name, selected, result.revision);

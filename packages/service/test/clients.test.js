@@ -34,6 +34,53 @@ const spec = {game, mods: [base]};
 const query = {kind: "icon", category: "item", name: "iron"};
 const selection = "clusterio.default";
 
+test("a new pack prepares shared icons before publication and reuses them across consumers and restarts", async t => {
+  const f = await mounted(t);
+  const options = {...f.options, prepareIcons: true};
+  const api = await openService(options);
+  t.after(() => api.close());
+  const select = () => api.select(selection, spec, {packId: 1});
+  const [first, second] = await Promise.all([select(), select()]);
+  assert.equal(first.phase, "resolved", first.error);
+  assert.equal(first.revision, second.revision);
+  const before = api.stats().processing;
+  assert.equal(before.visualDigests, 1);
+  await select();
+  assert.deepEqual(api.stats().processing, before);
+  const [icon] = await api.batch(first.revision, [{...query, capped: true, digest: true}]);
+  assert.ok(icon.image && icon.digest);
+  assert.equal(api.stats().processing.visualDigests, before.visualDigests);
+  await api.close();
+
+  const reopened = await openService({...options, run: assert.fail});
+  t.after(() => reopened.close());
+  const saved = await reopened.select(selection, spec, {packId: 1});
+  assert.equal(saved.revision, first.revision);
+  assert.equal(reopened.stats().processing.preparedReads, 0);
+  const [again] = await reopened.batch(saved.revision, [{...query, capped: true, digest: true}]);
+  assert.equal(again.digest, icon.digest);
+  assert.equal(reopened.stats().processing.visualDigests, 0);
+});
+
+test("shared preparation spans batches, includes group icons and tolerates missing artwork", async t => {
+  const f = await mounted(t);
+  const item = Object.fromEntries(Array.from({length: 257}, (_, i) => ["i" + i, {icon: "__base__/unused.png"}]));
+  item.broken = {icon: "__base__/absent.png"};
+  await writeFile(join(f.dir, "data/base/group.png"), image([81]));
+  const api = await openService({...f.options, prepareIcons: true, run: (_, args, {cwd}) =>
+    emitDump(cwd, {item, recipe: {}, "item-group": {one: {icon: "__base__/group.png"}}})});
+  t.after(() => api.close());
+  const {revision, phase, error} = await api.select(selection, spec, {packId: 1});
+  assert.equal(phase, "resolved", error);
+  assert.equal(api.stats().processing.visualDigests, 2);
+  const [missing, valid, group] = await api.batch(revision, [
+    {...query, name: "broken"}, {...query, name: "i99"}, {kind: "icon", type: "item-group", name: "one"},
+  ].map(row => ({...row, capped: true, digest: true})));
+  assert.ok(missing.gaps.length);
+  assert.ok(valid.digest && group.digest && group.digest !== valid.digest);
+  assert.equal(api.stats().processing.visualDigests, 2);
+});
+
 test("mounted builds use no game objects, reuse a saved dump and serve verified originals after restart", async t => {
   const f = await mounted(t);
   const api = await openService(f.options);
