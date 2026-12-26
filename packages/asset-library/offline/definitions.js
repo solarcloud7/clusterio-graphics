@@ -261,6 +261,8 @@ export async function resolveVerified({directory, request, settings, timeoutMs =
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2 ** 31 - 1) throw new Error("Invalid dump timeout");
   if (request.inputKey !== sha(JSON.stringify(request.inputs))) throw new Error("Invalid definition key");
   const output = resolve(directory, request.inputKey);
+  // A read-only lookup must never queue a launch or make a concurrent repair fail.
+  if (request.cacheOnly) return readOrDump(output, request, settings, timeoutMs, run);
   // Coalesce overlapping callers but give each its own parsed, mutable data.
   const pending = active.get(output);
   if (pending) await pending;
@@ -288,6 +290,7 @@ async function readOrDump(output, request, settings, timeoutMs, run) {
   } catch (error) {
     if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
   }
+  if (request.cacheOnly) throw new Error("Saved definitions are missing or damaged");
   // A service queues only a cache miss. Start workspace checks and timing after the wait.
   const dump = () => execute(request, settings, timeoutMs, run);
   const {runtime, bytes, prototypes} = await (request.schedule ? request.schedule(dump) : dump());

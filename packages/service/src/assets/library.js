@@ -3,6 +3,7 @@ import {accept, passing} from "../refusal.js";
 import {identity} from "../storage/store.js";
 import {forEachLimit, limitConcurrency} from "../concurrency.js";
 import {original} from "../processing/images.js";
+import {iconMenu} from "./menu.js";
 import {railway} from "./sprites.js";
 import {expand, members, planAsset, sourceFile, validateBatch, validateQuery} from "./selection.js";
 
@@ -189,5 +190,15 @@ export function assets(store, engine) {
     return {ready: coverage.state === "complete", gaps, checked: seen.size, coverage, applications: summaries};
   }
 
-  return {batch, list, image, coverage};
+  function menu(pack, categories, {capped} = {}) {
+    const checked = new Map();
+    return iconMenu(pack, categories, async match => {
+      const query = {kind: "icon", type: match.type, name: match.name, capped};
+      const plan = await verify(planAsset(pack, query, match), checked);
+      const id = output(pack, query, plan);
+      return !plan.gaps.length && !failures.layers.has(id) && !failures.image.has(id) && !failures.digest.has(id);
+    });
+  }
+
+  return {batch, list, image, coverage, menu};
 }

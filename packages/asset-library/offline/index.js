@@ -5,4 +5,4 @@ export {artwork, color, composite, layoutIcon} from "../images/layers.js";
 export {layerRole, sheetCell, sheetOf} from "../images/layers.js";
 export {isModRoot, texturePath} from "./sources.js";
 export {textureSize} from "../images/image.js";
-export {limits} from "../reader/internal.js";
+export {iconLimit, limits} from "../reader/internal.js";

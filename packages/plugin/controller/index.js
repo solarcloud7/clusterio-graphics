@@ -511,6 +511,7 @@ export default async function setupController({controller, plugin, logger: outpu
       definitionIdentity: snapshot.definitionIdentity,
       getIcon: icon(snapshot.getIcon), getSignalIcon: icon(snapshot.getSignalIcon),
       listIcons: observe(snapshot.listIcons), getInventory: observe(snapshot.getInventory),
+      ...(snapshot.getIconMenu && {getIconMenu: observe(snapshot.getIconMenu)}),
     });
   }
 

@@ -12,6 +12,17 @@ export type Signal = {name: string; type?: string; quality?: string};
 export type IconEntry = {type: string; category: string; name: string; source: IconSource};
 export type InventoryIcon = IconEntry & {digest: string};
 
+export type IconMenuMember = Pick<IconEntry, "type" | "category" | "name">;
+export interface IconMenu {
+  readonly groups: readonly {
+    id: string;
+    localeKey: string;
+    icon?: {type: "item-group"; name: string};
+    subgroups: readonly {id: string; members: readonly IconMenuMember[]}[];
+  }[];
+  readonly unplaced: readonly (IconMenuMember & {reason: string})[];
+}
+
 export interface AssetImage {
   readonly width: number;
   readonly height: number;
@@ -72,6 +83,9 @@ export interface AssetReader {
 }
 
 export interface AssetSnapshot extends AssetReader {
+  /** Ordered references for this snapshot. Missing on older providers and offline catalogs.
+   *  An older service answers undefined. Use getIcon for the optional group icons. */
+  getIconMenu?(categories: readonly string[]): Promise<IconMenu | undefined>;
   /** Compare within this open pack. Replacements and revocations change the identity. */
   readonly identity: string;
   readonly packId?: number;

@@ -9,6 +9,11 @@ export const limits = Object.freeze({
   item: 64, fluid: 64, recipe: 64, "virtual-signal": 64, entity: 64, quality: 64, "asteroid-chunk": 64,
   technology: 128, achievement: 128, "space-location": 128,
 });
+// Navigation icons are served on demand. They aren't another offline inventory category.
+export function iconLimit(type, category) {
+  return type === "item-group" ? 128 : Object.hasOwn(limits, category) ? limits[category] : undefined;
+}
+
 export const digest = data => createHash("sha256").update(data).digest("hex");
 
 function check(condition, message) {

@@ -212,6 +212,7 @@ export async function connect({controller, plugin, plugins, logger}) {
         get definitionIdentity() { assertCurrent(); return structuredClone(source.definitionIdentity); },
         getIcon: pictured(guarded("getIcon")), getSignalIcon: pictured(guarded("getSignalIcon")),
         listIcons: guarded("listIcons"), getInventory: guarded("getInventory"),
+        ...(has(source, "getIconMenu") && {getIconMenu: guarded("getIconMenu")}),
       });
     }
     function onChange(listener) {

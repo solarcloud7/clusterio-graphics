@@ -467,6 +467,41 @@
       "type": "object", "required": ["application", "installed"],
       "properties": {"application": {"$ref": "#/definitions/label"}, "installed": {"type": "boolean"}}
     },
+    "iconCategories": {"type": "array", "maxItems": 256, "items": {"$ref": "#/definitions/name"}},
+    "menuMember": {
+      "type": "object", "required": ["category", "type", "name"],
+      "properties": {
+        "category": {"$ref": "#/definitions/name"}, "type": {"$ref": "#/definitions/name"}, "name": {"$ref": "#/definitions/name"}
+      }
+    },
+    "menuGroup": {
+      "type": "object", "required": ["id", "localeKey", "subgroups"],
+      "properties": {
+        "id": {"$ref": "#/definitions/name"}, "localeKey": {"type": "string", "minLength": 1},
+        "icon": {
+          "type": "object", "required": ["type", "name"],
+          "properties": {"type": {"const": "item-group"}, "name": {"$ref": "#/definitions/name"}}
+        },
+        "subgroups": {"type": "array", "items": {
+          "type": "object", "required": ["id", "members"],
+          "properties": {
+            "id": {"$ref": "#/definitions/name"},
+            "members": {"type": "array", "items": {"$ref": "#/definitions/menuMember"}}
+          }
+        }}
+      }
+    },
+    "iconMenu": {
+      "type": "object", "required": ["revision", "groups", "unplaced"],
+      "properties": {
+        "revision": {"$ref": "#/definitions/digest"},
+        "groups": {"type": "array", "items": {"$ref": "#/definitions/menuGroup"}},
+        "unplaced": {"type": "array", "items": {
+          "type": "object", "allOf": [{"$ref": "#/definitions/menuMember"}], "required": ["reason"],
+          "properties": {"reason": {"$ref": "#/definitions/name"}}
+        }}
+      }
+    },
     "icons": {
       "type": "array",
       "items": {
