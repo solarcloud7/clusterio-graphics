@@ -207,11 +207,14 @@ export async function connect({controller, plugin, plugins, logger}) {
         return result;
       };
       const pictured = ask => async query => picture(await ask(query));
+      const icons = guarded("getIcons");
       return Object.freeze({
         packId, identity, assertCurrent,
         get definitionIdentity() { assertCurrent(); return structuredClone(source.definitionIdentity); },
         getIcon: pictured(guarded("getIcon")), getSignalIcon: pictured(guarded("getSignalIcon")),
         listIcons: guarded("listIcons"), getInventory: guarded("getInventory"),
+        ...(has(source, "getIconMenu") && {getIconMenu: guarded("getIconMenu")}),
+        ...(has(source, "getIcons") && {getIcons: async queries => (await icons(queries)).map(picture)}),
       });
     }
     function onChange(listener) {

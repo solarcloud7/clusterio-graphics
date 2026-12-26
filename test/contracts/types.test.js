@@ -63,6 +63,7 @@ test("the objects and answers of the service client match their types", async t 
   for (const source of await client.listSources()) add("ArtworkSource", source);
   const snapshot = await pack.snapshot();
   add("ServiceSnapshot", snapshot);
+  add("IconMenu", await snapshot.getIconMenu(["item", "entity"]));
   rows.push(["ReturnType<library.AssetService[\"openRevision\"]>", client.openRevision(selected.revision)]);
   for (const result of await snapshot.batch([{...item, digest: true, capped: true}, signal,
     {kind: "original", path: strip}, {...item, name: "absent"}])) {

@@ -31,6 +31,7 @@ Request and Answer name a definition in the schema. Path values follow the same 
 | DELETE | `applications/{name}` | — | `application` | Withdraw requirements |
 | POST | `revisions/{revision}/batch` | `batch` | `results` | One to 256 asset requests, results in request order |
 | POST | `revisions/{revision}/rail-profile` | — | `railProfile` | [Ground rail bodies](../docs/service.md#ground-rail-evidence). The first request can run a private measurement. No body is needed |
+| POST | `revisions/{revision}/icon-menu` | `iconCategories` | `iconMenu` | Ordered groups, subgroups and prototype references for up to 256 categories. `?capped=true` checks artwork at the controller limits. No rendering or game launch |
 | GET | `revisions/{revision}/icons/{category}` | — | `icons` | Names, types, input identities and gaps without rendering. `?capped=true` plans each icon at its limited size |
 | GET | `revisions/{revision}/belts` | — | `belts` | Every kind of belt with its original sheets, the row of each direction, curve and end, and its animation |
 | GET | `revisions/{revision}/pipes` | — | `pipes` | Every kind of pipe with a named picture for each combination of connected sides |

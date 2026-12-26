@@ -1,4 +1,4 @@
-import {artwork, layoutIcon, limits, texturePath} from "@solarcloud7/clusterio-asset-library/offline";
+import {artwork, iconLimit, layoutIcon, texturePath} from "@solarcloud7/clusterio-asset-library/offline";
 import {Refusal, accept} from "../refusal.js";
 import {check} from "../storage/store.js";
 import {groundTypes} from "../definitions/rail-ids.js";
@@ -64,6 +64,10 @@ function iconSpec(prototype, map = false) {
   return artwork(prototype, map ? "starmap_" : "");
 }
 
+export function declaresIcon(category, prototype) {
+  return !!(iconSpec(prototype) || category === "space-location" && iconSpec(prototype, true));
+}
+
 export function* members(pack, query) {
   const groups = pack.defines.prototypes;
   const types = query.type ? [query.type] : Object.keys(own(groups, query.category) ?? {}).sort();
@@ -76,8 +80,7 @@ export function* members(pack, query) {
       if (!prototype) continue;
       // Family membership for icons means prototypes declaring icon artwork.
       // Named requirements still identify an existing prototype without art.
-      if (!query.name && query.kind === "icon" && !iconSpec(prototype)
-        && !(category === "space-location" && iconSpec(prototype, true))) continue;
+      if (!query.name && query.kind === "icon" && !declaresIcon(category, prototype)) continue;
       yield {type, category, name, prototype};
     }
   }
@@ -143,7 +146,7 @@ export function planAsset(pack, query, match) {
       }
       plan.type = match.type;
       plan.name = match.name;
-      const cap = capped ? own(limits, match.category) : undefined;
+      const cap = capped ? iconLimit(match.type, match.category) : undefined;
       if (kind === "icon") plan.size = icons(pack, match, add, gap, cap);
       else plan.bodyDirection = spriteLayers(match.prototype, state ?? {}, add, gap, match.type);
     }

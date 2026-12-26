@@ -5,6 +5,8 @@ import type {LayerRole, Region} from "../pipes/index.js";
 
 /** The largest side of a capped icon, by category. */
 export const limits: Readonly<Record<string, number>>;
+/** Size bound for a capped service query, including navigation artwork. @internal */
+export function iconLimit(type: string, category?: string): number | undefined;
 
 /** @internal */
 export type Prototypes = Record<string, Record<string, number>>;
@@ -79,6 +81,8 @@ export interface DefinitionRequest extends RunRequest {
   inputs: Pick<DefinitionIdentity,
     "game" | "mods" | "executableSha256" | "runtimeApiSha256" | "scriptsSha256" | "settingsSha256">;
   inputKey: string;
+  /** Fail on a cache miss instead of running the game. */
+  cacheOnly?: boolean;
   defines: {prototypes: Prototypes};
   schedule?: <T>(run: () => Promise<T>) => Promise<T>;
 }

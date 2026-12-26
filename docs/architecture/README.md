@@ -27,7 +27,7 @@ One Node service owns a private storage directory. The [controller plugin](../..
 
 1. [Acquisition](../../packages/service/src/acquisition/sources.js) verifies complete source trees. An administrator registers a full Factorio client locally, either in place or as a stored copy. The service unpacks pinned mod archives into shared file objects.
 2. [Resolution](../../packages/service/src/definitions/resolve.js) checks for matching definitions. On a miss the full client runs `--dump-data` against the selected files with private settings and output.
-3. [Assignments](../../packages/service/src/packs/selections.js) connect a named selection to an immutable revision. A generation check prevents an older job from replacing a newer selection. Coverage checks declared needs without preparing pixels.
+3. [Assignments](../../packages/service/src/packs/selections.js) connect a named selection to an immutable revision. A generation check prevents an older job from replacing a newer selection. Before publication, the controller and CLI prepare [shared icons](../service.md#shared-icons-on-first-selection) for new selections. Coverage checks remain separate and only check declared needs.
 4. [Selection](../../packages/service/src/assets/selection.js) interprets the effective prototype. [Image processing](../../packages/service/src/processing/images.js) shares crops, resizes, tints and composites across requests to that service.
 5. The [transport](../../packages/asset-library/client/transport.js) fetches image bytes on use, verifies them and maintains a bounded cache. Applications control scene layout, reviews and presentation.
 

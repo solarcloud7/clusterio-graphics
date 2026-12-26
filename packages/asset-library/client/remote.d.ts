@@ -2,7 +2,7 @@ import type {BeltLayer, BeltTable} from "../belts/index.js";
 import type {MachineLayer, MachineOptions, MachinePicture} from "../machines/index.js";
 import type {LayerStyle, PipePicture, Region} from "../pipes/index.js";
 import type {Columns1, Dir16, RailProfile} from "../rails/index.js";
-import type {AssetErrorCode, AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconQuery, ModPin, ServicePart, Signal} from "../index.js";
+import type {AssetErrorCode, AssetImage, AssetReader, DefinitionIdentity, IconEntry, IconMenu, IconQuery, ModPin, ServicePart, Signal} from "../index.js";
 import type {VehicleGapReason, VehicleType} from "../vehicles/index.js";
 import type {Readable} from "node:stream";
 
@@ -184,6 +184,9 @@ export interface Machine extends Omit<MachinePicture, "layers"> {
 }
 
 export interface ServiceSnapshot extends ServiceReader {
+  /** Group and subgroup order with concrete prototype references. Undefined on older services. */
+  getIconMenu?(categories: readonly string[]): Promise<IconMenu | undefined>;
+  getIcons?(queries: readonly IconQuery[]): Promise<readonly (ServiceImage | undefined)[]>;
   readonly name: string;
   readonly identity: string;
   readonly revision: string;
@@ -333,7 +336,7 @@ export interface AssetService {
   forPack(name: string): ServicePack;
   /** Read one saved result, such as a `prepared` row of the dashboard, even after its selection changed. */
   openRevision(revision: string, options?: {capped?: boolean}): Pick<ServiceSnapshot,
-    "revision" | "batch" | "getIcon" | "getSignalIcon" | "listIcons" | "getInventory" | "getLayers" | "getOriginal">;
+    "revision" | "batch" | "getIcon" | "getIcons" | "getSignalIcon" | "listIcons" | "getInventory" | "getIconMenu" | "getLayers" | "getOriginal">;
   pointer(name: string): Promise<Selection>;
   list(): Promise<readonly string[]>;
   declare(name: string, requirements: AssetRequirements | null): Promise<{application: string; installed: boolean}>;

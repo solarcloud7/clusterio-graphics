@@ -160,6 +160,20 @@ These [four test cases](../../test/selection.test.js) use `await pack.getIcon({c
 | `await image.toPNG()` | Fresh PNG Buffer. Its `length` is the encoded byte count. Original textures retain the exact file bytes. |
 | `await image.toRGBA()` | Fresh row-major, straight-alpha RGBA Buffer of `width × height × 4` bytes |
 
+## Read several icons together
+
+Use `await snapshot.getIcons(queries)` for a group of visible icons. Supply the same queries as for `getIcon`. The results follow the input order, including duplicates and `undefined` for missing artwork. The client groups up to 256 lookups per request. Pixel downloads are still lazy. A service failure rejects the request. Check the snapshot before using the result. Older controller providers and offline readers can omit this method, so check for it before use.
+
+## Read a pack's icon menu
+
+Call `await snapshot.getIconMenu?.(["item", "fluid", "entity"])` on the same snapshot as `getInventory`. Older controller providers and offline catalogs lack this method. Older services return `undefined`. In either case the inventory remains usable. A pack without item groups returns an empty `groups` list.
+
+Each group has an `id`, a `localeKey` and ordered `subgroups`. For a simple custom name the key comes from `localised_name`. Otherwise try `item-group-name.<id>`, then display the ID if translation is unavailable. When a group has an `icon`, pass it to `await snapshot.getIcon(group.icon)`. The controller caps group artwork at 128 px. Keep the text if an image is unavailable.
+
+Each subgroup has an `id` and ordered `members`. Match their `category`, concrete `type` and `name` to your inventory. The menu uses the pack's order strings, then names, compared as UTF-8 bytes. It preserves distinct references even when two icons have identical pixels. An entity with no explicit subgroup inherits one when all its placing items agree. Other unresolved placements appear in `unplaced` with reason `missing-subgroup`, `missing-artwork` or `outside-inventory` for ambiguous or overlong names. The service checks source availability without rendering. Always use the actual inventory for visual digests.
+
+Reading the menu reuses saved definitions. A missing or damaged dump on disk after a restart fails the read without starting Factorio. Recheck `snapshot.assertCurrent()` after the last image read and before using the result for a current selection. With a direct service snapshot, await this check.
+
 ## Test your program
 
 Use the test kit instead of a library that you write yourself. It runs the code of this package with generated pictures, so your tests notice when something you use changes. Its answers and errors are [compared with the real plugin and service](../../test/contracts/kit.test.js). It needs no Clusterio, service or Factorio. This test covers the [controller example above](#read-from-a-controller-plugin):

@@ -46,6 +46,7 @@ test("every route of the service is in the contract and answers as it says", asy
     "GET sources/{id}/originals/{sha256}": [id + "/originals/" + file.sha256 + "?" + new URLSearchParams({path: file.path, size: file.size})],
     "PUT applications/{name}": ["atlas", {required: [item], optional: [{...item, name: "absent"}]}], "DELETE applications/{name}": ["atlas"],
     "POST revisions/{revision}/batch": [revision + "/batch", [item, signal]], "POST revisions/{revision}/rail-profile": [revision + "/rail-profile"],
+    "POST revisions/{revision}/icon-menu": [revision + "/icon-menu", ["item", "entity"]],
     "GET revisions/{revision}/icons/{category}": [revision + "/icons/item"],
     "GET revisions/{revision}/belts": [revision + "/belts"], "GET revisions/{revision}/pipes": [revision + "/pipes"],
     "GET revisions/{revision}/vehicles": [revision + "/vehicles"],
@@ -126,6 +127,7 @@ test("the contract refuses the same requests as the service", async t => {
     artworkQuery: [value => service.listArtwork(id, value), {search: "png", offset: 0, limit: 200}],
     declarations: [value => service.declare("atlas", value), {required: queries, optional: [{kind: "icon", category: "item"}], selections: ["default"]}],
     batch: [value => service.batch(revision, value), queries],
+    iconCategories: [value => service.iconMenu(revision, value), ["item"]],
     machineQueries: [value => service.machines(revision, value), [{type: "rail-signal", name: "signal", options: {direction: 4}}, {type: "pump", name: "none"}]],
   };
   if (!supported) delete requests.account;

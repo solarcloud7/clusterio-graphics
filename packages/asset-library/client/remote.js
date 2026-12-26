@@ -3,7 +3,7 @@ import {pipeRuleVersion} from "../pipes/index.js";
 import {vehicleRuleVersion} from "../vehicles/index.js";
 import {format, isDeepStrictEqual} from "node:util";
 import {profileGap} from "../rails/index.js";
-import {digest, limits} from "../reader/internal.js";
+import {digest, iconLimit} from "../reader/internal.js";
 import {iconQuery, signalQuery} from "../reader/selection.js";
 import {uniqueIcons} from "../images/core.js";
 import {failure, invalid} from "../errors.js";
@@ -46,6 +46,26 @@ function requireSupport(supported, feature) {
 
 const requireIconLimits = supported => requireSupport(supported, "icon size limits");
 
+const menuName = value => typeof value === "string" && value.length > 0 && value.length <= 512;
+
+function validMenu({groups, unplaced}, categories) {
+  const tabs = new Set(), rows = new Set(), members = new Set();
+  function unique(set, id) {
+    if (set.has(id)) return false;
+    set.add(id);
+    return true;
+  }
+  const member = row => categories.has(row?.category) && menuName(row.type) && menuName(row.name)
+    && unique(members, JSON.stringify([row.category, row.type, row.name]));
+  const subgroup = row => menuName(row?.id) && unique(rows, row.id) && Array.isArray(row.members)
+    && row.members.every(member);
+  const group = tab => menuName(tab?.id) && unique(tabs, tab.id) && typeof tab.localeKey === "string"
+    && tab.localeKey.length > 0 && (tab.icon === undefined || tab.icon?.type === "item-group" && tab.icon.name === tab.id)
+    && Array.isArray(tab.subgroups) && tab.subgroups.every(subgroup);
+  return Array.isArray(groups) && groups.every(group) && Array.isArray(unplaced)
+    && unplaced.every(row => member(row) && menuName(row.reason));
+}
+
 function pinned(io, info, current, report, options) {
   const {name, revision, generation, packId} = info, capped = options?.capped;
   if (!sha(revision)) throw unavailable(info);
@@ -65,7 +85,7 @@ function pinned(io, info, current, report, options) {
         if (query.capped) {
           // Most types share their category's name. The limit for any other type depends on the caller.
           const category = categories[i + index] ?? query.category ?? query.type;
-          const limit = Object.hasOwn(limits, category) ? limits[category] : Infinity;
+          const limit = iconLimit(row.type, category) ?? Infinity;
           requireIconLimits(row.capped === true
             && (!row.image || row.image.width === row.image.height && row.image.width <= limit));
         }
@@ -126,8 +146,31 @@ function pinned(io, info, current, report, options) {
     return output;
   }
 
+  async function getIconMenu(categories) {
+    if (!Array.isArray(categories) || categories.length > batchSize || !categories.every(menuName)) {
+      throw invalid("Expected a list of icon categories");
+    }
+    let answer;
+    try { answer = await ask("icon-menu" + (capped ? "?capped=true" : ""), "POST", categories); }
+    catch (error) {
+      // This capability is optional. An earlier service can still serve its ordinary inventory.
+      if (error.code === "INCOMPATIBLE_SERVICE") return undefined;
+      throw error;
+    }
+    if (answer?.revision !== revision || !validMenu(answer, new Set(categories))) {
+      throw conflict("Unexpected icon menu");
+    }
+    return {groups: answer.groups, unplaced: answer.unplaced};
+  }
+
+  async function getIcons(queries) {
+    if (!Array.isArray(queries)) throw invalid("Expected a list of icon queries");
+    const rows = await batch(queries.map(query => ({...iconQuery(query), kind: "icon", capped})));
+    return rows.map(row => row.image);
+  }
+
   async function getIcon(query) {
-    return (await batch([{...iconQuery(query), kind: "icon", capped}]))[0].image;
+    return (await getIcons([query]))[0];
   }
 
   async function listIcons(category) {
@@ -173,7 +216,7 @@ function pinned(io, info, current, report, options) {
   }
   return Object.freeze({
     name, revision, identity: generation, packId, definitionIdentity: info.definitionIdentity,
-    batch: queries => batch(queries), railProfile, getBelts, getPipes, getVehicles, getMachines, getIcon, listIcons, getInventory, isCurrent,
+    batch: queries => batch(queries), railProfile, getBelts, getPipes, getVehicles, getMachines, getIcon, getIcons, listIcons, getInventory, getIconMenu, isCurrent,
     async assertCurrent() { if (!await isCurrent()) throw failure("STALE", "Stale asset snapshot"); },
     async getSignalIcon(signal) { return getIcon(signalQuery(signal)); },
     async getLayers(query) { return (await batch([{...query, kind: "sprite"}]))[0]; },
@@ -339,9 +382,9 @@ export function connectService(options) {
     // It has no selection, so there is nothing to compare for freshness or a rail profile.
     openRevision(revision, options) {
       if (!sha(revision)) throw conflict("Asset selection unavailable", "INVALID_ARGUMENT");
-      const {batch, getIcon, getSignalIcon, listIcons, getInventory, getLayers, getOriginal} =
+      const {batch, getIcon, getIcons, getSignalIcon, listIcons, getInventory, getIconMenu, getLayers, getOriginal} =
         pinned(io, {revision, generation: revision, iconLimits: true}, undefined, reportOnce, options);
-      return Object.freeze({revision, batch, getIcon, getSignalIcon, listIcons, getInventory, getLayers, getOriginal});
+      return Object.freeze({revision, batch, getIcon, getIcons, getSignalIcon, listIcons, getInventory, getIconMenu, getLayers, getOriginal});
     },
     list: () => io.request("selections"),
     dashboard: () => io.request("dashboard"),

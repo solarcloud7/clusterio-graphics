@@ -130,6 +130,35 @@ test("same retained sources, new definitions, old revision still readable, no re
   await assert.rejects(service.retry("default", a.generation), /changed/);
 });
 
+for (const timing of ["pending", "complete"]) test("an unfinished icon pass cannot publish when withdrawal is " + timing, async t => {
+  const {dir} = await installation(t);
+  const started = Promise.withResolvers(), resume = Promise.withResolvers();
+  const manager = await selections({root: dir}, {
+    installation: async () => ({id: "test", builtins: ["base"]}), repairs: () => [],
+    registry: {confirm() {}, list: () => [], async look() {}, replaced: () => false},
+  }, {resolve: async () => ({revision: "a".repeat(64), definitionIdentity: {}})}, {
+    async prepareIcons(pack, current) {
+      started.resolve(current);
+      await resume.promise;
+    },
+  }, {status: () => []}, {prepareIcons: true});
+  const pending = manager.select("default", {game: "2.1.25", mods: [{name: "base", version: "2.1.25"}]}, {packId: 42});
+  const current = await started.promise;
+  assert.ok(current());
+  const resolving = manager.pointer("default");
+  assert.equal(resolving.revision, undefined);
+  const withdrawal = manager.remove("default", resolving.generation);
+  if (timing === "complete") {
+    await withdrawal;
+    assert.ok(!current());
+  }
+  resume.resolve();
+  await withdrawal;
+  await assert.rejects(pending, {status: 409});
+  assert.equal(manager.pointer("default").phase, "unselected");
+  assert.deepEqual(manager.dashboard("default").prepared, []);
+});
+
 test("a retry never answers for a generation selected while it was waiting", async t => {
   const {dir} = await installation(t);
   const base = {name: "base", version: "2.1.25"}, sha1 = "a".repeat(40);

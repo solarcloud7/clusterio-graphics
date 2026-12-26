@@ -6,6 +6,14 @@ The Clusterio plugin [runs this library by itself](clusterio.md#setup). Use this
 
 One private service manages verified sources, Factorio runs and the processing cache for all connected applications. An administrator can supply a single read-only client installation for each build. A standalone import and a controller selection use the same resolver. The workspace supplies a Node 24 application. No service, client installation or game data is bundled in the public npm package.
 
+## Shared icons on first selection
+
+When a new selection resolves, the Clusterio service and the standalone CLI prepare shared icons before publishing the revision. This includes the supported inventory categories and item groups. Large packs take longer to appear the first time. Missing icons remain gaps, and applications can still read the rest. The service reuses prepared image operations and digests across consumers. Reopening an unchanged selection skips this pass. Applications choose their own display sizes.
+
+This starts when the library receives the pack, including a controller default or an explicit export. Adding a pack to Clusterio alone does not select it. Programs that embed the service directly can enable the same behavior with `openService({directory, prepareIcons: true})`.
+
+The service needs verified game and mod files and matching resolved definitions. A definition cache miss still requires Factorio to run `--dump-data`. A save's prototype names alone do not specify the icon layers.
+
 ## First registration
 
 Install the workspace with `pnpm install --frozen-lockfile`. Choose storage on a private local filesystem with hard links and directory links. Keep it outside the checkout, the Factorio installation and cluster data directories. Run these PowerShell examples from the workspace root.

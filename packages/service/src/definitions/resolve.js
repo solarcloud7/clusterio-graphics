@@ -23,7 +23,7 @@ export function definitions(store, sources, {run, timeoutMs} = {}) {
   const pending = new Map(), recent = new Map();
   const file = revision => join(store.root, "revisions", revision + ".json");
 
-  async function resolve(spec, {game, mods}, attempt = {}) {
+  async function resolve(spec, {game, mods}, attempt = {}, cacheOnly = false) {
     const enabled = spec.mods.map(({name, version}) => ({name, version}));
     const settings = spec.settings ? Buffer.from(spec.settings, "base64") : undefined;
     const pins = {installation: game.id, mods: mods.map(mod => mod.id), enabled, settings: spec.settings};
@@ -34,12 +34,13 @@ export function definitions(store, sources, {run, timeoutMs} = {}) {
     let result = recent.get(inputKey);
     if (result) { stats.hits++; attempt.outcome = "reused"; }
     else {
-      if (pending.has(inputKey)) { stats.joined++; attempt.outcome = "joined"; }
-      result = await once(pending, inputKey, async () => {
+      const job = cacheOnly ? "read/" + inputKey : inputKey;
+      if (pending.has(job)) { stats.joined++; attempt.outcome = "joined"; }
+      result = await once(pending, job, async () => {
         const defines = categories(await store.read(api), game.game);
         const names = new Set(enabled.map(mod => mod.name));
         const manifest = [...new Set([...game.builtins, ...names])].map(name => ({name, enabled: names.has(name)}));
-        const request = {inputs, inputKey, defines, manifest, schedule, requireFull: true, privateHome: game.external,
+        const request = {inputs, inputKey, cacheOnly, defines, manifest, schedule, requireFull: true, privateHome: game.external,
           measured: ms => { attempt.runMs = ms; }, prepare: async dir => {
           const paths = await materializer.prepare(game, mods, dir);
           stats.runs++;
@@ -53,7 +54,7 @@ export function definitions(store, sources, {run, timeoutMs} = {}) {
         const {definitionIdentity, prototypes} = resolved;
         const record = {pins, definitionIdentity};
         const revision = identity(record);
-        await writeRecord(file(revision), record);
+        if (!cacheOnly) await writeRecord(file(revision), record);
         const roots = sourceRoots(game, mods, enabled);
         const value = {revision, roots, prototypes, defines, definitionIdentity, dumpPath: resolved.dumpPath};
         // Full data dumps can be very large. Pinned readers outside this
@@ -79,7 +80,7 @@ export function definitions(store, sources, {run, timeoutMs} = {}) {
     const game = await sources.load(installation);
     const mods = await Promise.all(ids.map(id => sources.load(id)));
     if (scope === "originals") return {revision, roots: sourceRoots(game, mods, enabled)};
-    const result = await resolve({mods: enabled, settings}, {game, mods});
+    const result = await resolve({mods: enabled, settings}, {game, mods}, {}, scope === "cached");
     check(result.revision === revision, "Resolved definitions changed under a pinned revision");
     return result;
   }

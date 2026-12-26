@@ -25,7 +25,7 @@ try {
 
 `client.principal()` follows the standalone selection `default`. `client.forPack(name)` follows a named assignment. Use `await pack.status()` for coverage. An installed application with the corresponding credential can call `await client.declare("atlas", {required: [{kind: "sprite", type: "rail-signal"}]})`. A disconnect preserves the declaration. Passing `null` withdraws it.
 
-A service snapshot pins a revision for the whole job. It supports `getIcon`, `getSignalIcon`, `getLayers`, `getOriginal`, `batch`, `listIcons` and `getInventory`. Listing names and input identities never prepares images. Explicit inventory requests compute visual digests. A first byte request verifies the downloaded PNG, then reuses it by digest. Call `await snapshot.assertCurrent()` before acting on the current selection. It rejects on a switch or a lost connection. A render can continue on its pinned revision.
+A service snapshot pins a revision for the whole job. It supports `getIcon`, `getSignalIcon`, `getLayers`, `getOriginal`, `batch`, `listIcons` and `getInventory`. Use [`getIconMenu`](../../docs/consumers/integrating.md#read-a-packs-icon-menu) for ordered groups, subgroups and icon references. Listing names and input identities never prepares images. Explicit inventory requests compute visual digests. A first byte request verifies the downloaded PNG, then reuses it by digest. Call `await snapshot.assertCurrent()` before acting on the current selection. It rejects on a switch or a lost connection. A render can continue on its pinned revision.
 
 ## Controller compatibility and offline use
 

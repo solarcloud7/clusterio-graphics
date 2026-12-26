@@ -3,6 +3,7 @@ import fsPromises from "node:fs/promises";
 import {syncBuiltinESMExports} from "node:module";
 import test from "node:test";
 import * as lib from "@clusterio/lib";
+import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {limits} from "@solarcloud7/clusterio-asset-library/offline";
 import {words} from "../controller/items.js";
 import {ArtworkRequest, ExportRequest, LibraryCommand, LibraryStatusRequest, itemCategories, pictureBatch} from "../index.js";
@@ -34,6 +35,29 @@ function intercept(t, matches, answer) {
   return t.mock.method(globalThis, "fetch", (url, options) => matches(url, options)
     ? answer(() => fetch(url, options)) : fetch(url, options)).mock;
 }
+
+test("a controller snapshot batches icons in order, preserves gaps and checks revocation", async t => {
+  const f = await fixture(t);
+  await f.available();
+  const connection = await AssetLibrary.connect({controller: f.controller, plugins: {
+    checkEnabled: () => true, waitFor: async () => f.provider,
+  }});
+  t.after(() => connection.close());
+  const reader = await connection.principal().snapshot();
+  let requests = 0;
+  intercept(t, url => { if (url.endsWith("/batch")) requests++; });
+  const item = {type: "item", name: "iron-plate"};
+  assert.deepEqual(await reader.getIcons([]), []);
+  const [a, missing, b, again] = await reader.getIcons([item, {...item, name: "unknown"},
+    {category: "fluid", name: "water"}, item]);
+  assert.equal(requests, 1);
+  assert.equal(missing, undefined);
+  assert.deepEqual(await a.toRGBA(), await again.toRGBA());
+  assert.notDeepEqual(await a.toPNG(), await b.toPNG());
+  await f.choose(2);
+  await assert.rejects(reader.getIcons([item]), {code: "STALE"});
+  assert.equal(requests, 1);
+});
 
 test("the page offers every category whose icon size the library limits", () => {
   assert.deepEqual([...itemCategories].sort(), Object.keys(limits).sort());

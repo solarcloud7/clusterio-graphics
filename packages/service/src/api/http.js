@@ -129,6 +129,9 @@ async function route(service, request, role) {
     if (read && action === "vehicles" && parts.length === 4) return service.vehicles(name);
     if (post && action === "machines" && parts.length === 4) return service.machines(name, await body(request));
     if (post && action === "batch" && parts.length === 4) return service.batch(name, await body(request));
+    if (post && action === "icon-menu" && parts.length === 4) {
+      return service.iconMenu(name, await body(request), {capped: url.searchParams.get("capped") === "true"});
+    }
     if (read && action === "icons" && parts.length === 5) {
       return service.listIcons(name, id, {capped: url.searchParams.get("capped") === "true"});
     }

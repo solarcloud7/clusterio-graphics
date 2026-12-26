@@ -85,7 +85,12 @@ async function initialize(store, options) {
     async railProfile(revision) { return railProfile(await resolver.open(revision), measure); },
     async batch(revision, requests) {
       const originals = Array.isArray(requests) && requests.every(query => query?.kind === "original");
-      return library.batch(await resolver.open(revision, originals ? "originals" : "definitions"), requests);
+      const navigation = Array.isArray(requests) && requests.every(query =>
+        query?.kind === "icon" && (query.type === "item-group" || query.category === "item-group"));
+      return library.batch(await resolver.open(revision, originals ? "originals" : navigation ? "cached" : "definitions"), requests);
+    },
+    async iconMenu(revision, categories, options) {
+      return library.menu(await resolver.open(revision, "cached"), categories, options);
     },
     async listIcons(revision, category, options) { return library.list(await resolver.open(revision), category, options); },
     async image(revision, sha256, path) {

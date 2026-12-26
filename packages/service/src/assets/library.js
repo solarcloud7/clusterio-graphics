@@ -1,10 +1,12 @@
 import {isDeepStrictEqual} from "node:util";
+import {limits} from "@solarcloud7/clusterio-asset-library/offline";
 import {accept, passing} from "../refusal.js";
 import {identity} from "../storage/store.js";
 import {forEachLimit, limitConcurrency} from "../concurrency.js";
 import {original} from "../processing/images.js";
+import {iconMenu} from "./menu.js";
 import {railway} from "./sprites.js";
-import {expand, members, planAsset, sourceFile, validateBatch, validateQuery} from "./selection.js";
+import {expand, members, planAsset, sourceFile, validName, validateBatch, validateQuery} from "./selection.js";
 
 function publicLayer({entry, path, ...properties}, image) {
   return {...properties, source: {path, sha256: entry.sha256, ...entry.png}, image};
@@ -118,6 +120,25 @@ export function assets(store, engine) {
     return ordered.map(job => job.result);
   }
 
+  // Resolve concrete prototypes, including ambiguous names and menu artwork. Keep the normal
+  // batch pipeline so other consumers reuse the same caps, visual digests and stored operations.
+  async function prepareIcons(pack, current) {
+    const queries = [];
+    const families = [...Object.keys(limits).map(category => ({category})), {type: "item-group"}];
+    for (const family of families) {
+      for (const {type, name} of members(pack, {kind: "icon", ...family})) {
+        if (!validName(type) || !validName(name)) continue;
+        queries.push({kind: "icon", type, name, capped: true, digest: true});
+        if (queries.length === 256) {
+          if (!current()) return;
+          await batch(pack, queries);
+          queries.length = 0;
+        }
+      }
+    }
+    if (queries.length && current()) await batch(pack, queries);
+  }
+
   async function image(pack, sha, path) {
     if (!path) return engine.readPrepared(sha);
     validateQuery({kind: "original", path});
@@ -189,5 +210,16 @@ export function assets(store, engine) {
     return {ready: coverage.state === "complete", gaps, checked: seen.size, coverage, applications: summaries};
   }
 
-  return {batch, list, image, coverage};
+  function menu(pack, categories, {capped} = {}) {
+    const checked = new Map();
+    return iconMenu(pack, categories, async match => {
+      const query = {kind: "icon", type: match.type, name: match.name, capped};
+      const plan = await verify(planAsset(pack, query, match), checked);
+      const id = output(pack, query, plan);
+      return !plan.gaps.length && !failures.layers.has(id) && !failures.image.has(id)
+        && (match.type === "item-group" || !failures.digest.has(id));
+    });
+  }
+
+  return {batch, list, image, coverage, menu, prepareIcons};
 }
